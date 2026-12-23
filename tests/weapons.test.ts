@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import type { Match } from '../src/state/Match';
+import type { Combatant } from '../src/state/Combatant';
+import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
+import { currentInaccuracy, maxSpeedOf } from '../src/weapons/WeaponSystem';
+import { U } from '../src/physics/PlayerMovement';
+import { aimAt, arm, place, puppetMatch, run, runUntil, type Script } from './helpers';
+
+interface Duel { m: Match; script: Script; t: Combatant; ct: Combatant }
+
+/** Pojedynek na środku mapy; T patrzy na północ, CT na południe. */
+function duel(dist = 12, armor = true): Duel {
+  const { m, script } = puppetMatch();
+  run(m, 0.2);
+  const t = m.team('T')[0];
+  const ct = m.team('CT')[0];
+  place(t, 49.5, 56, 0);
+  place(ct, 49.5, 56 - dist, Math.PI);
+  ct.armor = armor ? 100 : 0;
+  ct.helmet = armor;
+  run(m, 0.1);
+  return { m, script, t, ct };
+}
+
+/** Jeden precyzyjny strzał: zerujemy losowość, żeby sprawdzać obrażenia, nie szczęście. */
+function shootOnce(d: Duel, gun: GunId, part: 'head' | 'chest'): number {
+  arm(d.m, d.t, gun);
+  if (GUNS[gun].zoom) d.t.arms.zoom = 1;
+  (d.m.rng as { next: () => number }).next = () => 0;
+  const before = d.ct.hp;
+  d.script.set(d.t.id, { ...aimAt(d.t, d.ct, part), attack: true });
+  d.m.tick(1 / 64);
+  d.script.set(d.t.id, { ...aimAt(d.t, d.ct, part) });
+  d.m.tick(1 / 64);
+  return before - d.ct.hp;
+}
+
+describe('obrażenia', () => {
+  it('AK zabija jednym strzałem w głowę przez hełm, M4 i pistolety startowe nie', () => {
+    expect(shootOnce(duel(), 'ak47', 'head')).toBe(100);
+    for (const g of ['m4a4', 'usp', 'glock', 'mp9', 'mac10'] as GunId[]) {
+      const dmg = shootOnce(duel(), g, 'head');
+      expect(dmg, g).toBeGreaterThan(40);
+      expect(dmg, g).toBeLessThan(100);
+    }
+  });
+  it('USP i Glock zabijają w głowę bez hełmu, Deagle także w hełmie', () => {
+    expect(shootOnce(duel(8, false), 'usp', 'head')).toBe(100);
+    expect(shootOnce(duel(8, false), 'glock', 'head')).toBe(100);
+    expect(shootOnce(duel(8), 'deagle', 'head')).toBe(100);
+  });
+  it('AWP zabija w tułów, karabiny potrzebują 4 trafień w pancerz', () => {
+    expect(shootOnce(duel(16), 'awp', 'chest')).toBe(100);
+    const ak = shootOnce(duel(), 'ak47', 'chest');
+    expect(ak).toBeGreaterThanOrEqual(25);
+    expect(ak).toBeLessThan(34);
+  });
+  it('pancerz zużywa się, a obrażenia maleją z odległością', () => {
+    const near = duel(6);
+    const nearDmg = shootOnce(near, 'mac10', 'chest');
+    expect(near.ct.armor).toBeLessThan(100);
+    expect(shootOnce(duel(17), 'mac10', 'chest')).toBeLessThan(nearDmg);
+  });
+  it('ściana zatrzymuje pocisk', () => {
+    const d = duel();
+    place(d.t, 49.5, 56, 0);
+    place(d.ct, 20, 56, Math.PI / 2);
+    expect(shootOnce(d, 'ak47', 'head')).toBe(0);
+  });
+});
+
+describe('odrzut i celność', () => {
+  it('ogień ciągły podnosi lufę, a puszczenie spustu zeruje wzorzec', () => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 1);
+    expect(d.t.arms.punch.pitch).toBeGreaterThan(4);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, 0.9);
+    expect(d.t.arms.punch.pitch).toBeLessThan(0.1);
+    expect(d.t.arms.recoilIndex).toBeLessThan(0.1);
+  });
+  it('każda broń automatyczna ma własny wzorzec', () => {
+    const autos = Object.values(GUNS).filter((g) => g.auto);
+    expect(new Set(autos.map((g) => JSON.stringify(g.pattern))).size).toBe(autos.length);
+    for (const g of autos) expect(g.pattern.length).toBe(g.mag);
+  });
+  it('bieg i skok psują celność, a counter-strafe ją przywraca', () => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    run(d.m, 0.5);
+    const still = currentInaccuracy(d.t);
+    d.script.set(d.t.id, { side: 1 });
+    run(d.m, 0.5);
+    const running = currentInaccuracy(d.t);
+    expect(running).toBeGreaterThan(still * 15);
+    d.script.set(d.t.id, { side: -1 });
+    const stopped = runUntil(d.m, 0.15, () => currentInaccuracy(d.t) < still * 1.05);
+    expect(stopped).toBe(true);
+    d.script.set(d.t.id, { jump: true });
+    run(d.m, 0.15);
+    expect(currentInaccuracy(d.t)).toBeGreaterThan(running);
+  });
+  it('AWP bez lunety jest bezużyteczna, a luneta spowalnia', () => {
+    const d = duel();
+    arm(d.m, d.t, 'awp');
+    const hip = currentInaccuracy(d.t);
+    d.t.arms.zoom = 1;
+    expect(hip).toBeGreaterThan(currentInaccuracy(d.t) * 20);
+    expect(maxSpeedOf(d.t)).toBeCloseTo(100 * U);
+  });
+});
+
+describe('obsługa broni', () => {
+  it('szybkostrzelność zgadza się z definicją, a pusty magazynek przeładowuje się sam', () => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 1);
+    expect(d.t.arms.shots).toBeGreaterThanOrEqual(9);
+    expect(d.t.arms.shots).toBeLessThanOrEqual(11);
+    run(d.m, 2.4);
+    expect(d.t.arms.primary!.ammo).toBe(0);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, 2.6);
+    expect(d.t.arms.primary).toMatchObject({ ammo: 30, reserve: 60 });
+  });
+  it('pistolet strzela raz na kliknięcie', () => {
+    const d = duel();
+    arm(d.m, d.t, 'glock');
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 1);
+    expect(d.t.arms.shots).toBe(1);
+  });
+  it('zmiana broni przerywa przeładowanie i wymaga czasu na wyciągnięcie', () => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    d.t.arms.primary!.ammo = 5;
+    d.script.set(d.t.id, { reload: true });
+    run(d.m, 0.1);
+    expect(d.t.arms.reloadEnd).toBeGreaterThan(0);
+    d.script.set(d.t.id, { select: 'secondary' });
+    d.m.tick(1 / 64);
+    d.script.set(d.t.id, { attack: true });
+    run(d.m, 0.3);
+    expect(d.t.arms.active).toBe('glock');
+    expect(d.t.arms.secondary!.ammo).toBe(20);
+    d.script.delete(d.t.id);
+    run(d.m, 3);
+    expect(d.t.arms.primary!.ammo).toBe(5);
+  });
+  it('AWP po strzale wraca do przybliżenia', () => {
+    const d = duel();
+    arm(d.m, d.t, 'awp');
+    d.t.arms.zoom = 2;
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 0.1);
+    expect(d.t.arms.zoom).toBe(0);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, 1.6);
+    expect(d.t.arms.zoom).toBe(2);
+  });
+  it('nóż: pchnięcie w plecy zabija, z przodu nie; sięga tylko na wyciągnięcie ręki', () => {
+    for (const [dist, yaw, dead, hurt] of [[1.1, 0, true, true], [1.1, Math.PI, false, true], [2.6, 0, false, false]] as const) {
+      const d = duel(dist);
+      place(d.ct, 49.5, 56 - dist, yaw);
+      Object.assign(d.t.arms, { active: 'knife', readyAt: 0, nextAttack: 0 });
+      d.script.set(d.t.id, { ...aimAt(d.t, d.ct, 'chest'), attack2: true });
+      run(d.m, 0.05);
+      expect(d.ct.alive).toBe(!dead);
+      expect(d.ct.hp < 100).toBe(hurt);
+    }
+  });
+  it('z nożem biega się najszybciej', () => {
+    const d = duel();
+    const speeds = (['ak47', 'm4a4', 'awp', 'deagle'] as GunId[]).map((g) => {
+      arm(d.m, d.t, g);
+      return maxSpeedOf(d.t);
+    });
+    d.t.arms.active = 'knife';
+    expect(maxSpeedOf(d.t)).toBeGreaterThan(Math.max(...speeds));
+  });
+});

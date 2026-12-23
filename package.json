@@ -1,0 +1,27 @@
+{
+  "name": "piaskowiec-fps",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Taktyczny FPS 5v5 (Bomb Defusal) w przeglądarce — TypeScript, Vite, Three.js",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "e2e": "node tools/e2e.mjs",
+    "sim": "tsx tools/sim.ts"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}
