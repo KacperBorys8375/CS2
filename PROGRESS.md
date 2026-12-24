@@ -4,6 +4,10 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Płynność.** Gra nie rysuje tego, co zasłaniają mury (klatka tańsza o ok. 20%), w kolejce do karty czekają najwyżej dwie klatki (mniejsze opóźnienie myszy), jest skalowanie obrazu jak FSR, a w trakcie gry nie przełącza się już żaden shader.
+- **Sieć: zegar gracza.** Serwer liczy tempo ognia czasem gracza, więc spóźniona komenda nie zmienia rozrzutu kuli.
+- **Ciche przeładowanie** (przytrzymane `R`) i **lądowanie**, które nie zwalnia biegu, tylko obniża następny skok.
+- **Boty CT oddają zalany bombsite** i odbijają go razem, więc bomba leży w ponad połowie rund.
 - **Dźwięk jak w CS2.** Zasięgi i spadek głośności według CS2 (kroki słychać do 28 m, chód z Shiftem wcale), po trzy wersje każdego strzału, metaliczny stuk przy końcówce magazynka, osobne odgłosy granatów i wyciągania broni, szybszy sygnał bomby w ostatnich 10 s.
 - **Muzyka i lektor.** Dwanaście własnych utworów zgranych z zegarem rundy: menu, prezentacja, zakupy, start, bomba, odliczanie, wygrana, przegrana, MVP, śmierć i finał. Lektor korzysta z polskiego głosu Windows.
 - **Menu główne jak w CS2.** Na środku stoi Twój agent na tle mapy, pod nim karta gracza, po lewej skróty, po prawej ranga i wyzwania. Każda strona ma po trzech agentów do wyboru.
@@ -23,7 +27,7 @@ Rozgrywka:
 - [x] Ruch: porównany z cvarami CS2, poprawiony skok z kucnięciem (66 jednostek) i tempo kucania.
 - [x] Mecz zaczyna się od razu zakupami: brakuje rozgrzewki, prezentacji drużyny i przerwy w połowie.
 - [x] Ekonomia: sprawdzić każdą kwotę, osobno w Skrzydłowych 2 na 2.
-- [ ] Boty T podkładają bombę tylko w co trzeciej rundzie; w CS-ie mniej więcej w co drugiej.
+- [x] Boty T podkładały bombę tylko w co trzeciej rundzie; teraz w 44–70% rund, zależnie od poziomu.
 
 Obraz i dźwięk:
 
@@ -32,5 +36,5 @@ Obraz i dźwięk:
 
 Płynność i sieć:
 
-- [ ] Koszt klatki bez limitu odświeżania oraz pamięć przydzielana w trakcie gry.
+- [x] Koszt klatki bez limitu odświeżania (ok. 13,4 → 11 ms w 1080p na wysokiej jakości) oraz pamięć przydzielana w trakcie gry.
 - [ ] Trafienia i ruch przy opóźnieniu 50–120 ms.
