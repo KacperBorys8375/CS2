@@ -43,6 +43,8 @@ export interface Settings {
   announcer: boolean;
   quality: Quality;
   dynRes: boolean;
+  /** Rozdzielczość rysowania; mniejszy obraz jest powiększany z wyostrzeniem. */
+  upscale: Upscale;
   fullscreen: boolean;
   showFps: boolean;
   /** Skala całego HUD-u (1 = domyślna). */
@@ -103,6 +105,7 @@ export const DEFAULTS: Settings = {
   announcer: true,
   quality: 'high',
   dynRes: true,
+  upscale: 'off',
   fullscreen: true,
   showFps: false,
   hudScale: 1,
@@ -139,11 +142,16 @@ const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
   hudColor: ['team', 'white', 'green', 'amber', 'blue', 'pink'],
   map: ['piaskowiec', 'arena'],
   quality: ['low', 'medium', 'high'],
+  upscale: ['off', 'ultra', 'quality', 'balanced', 'fast'],
   vmPos: ['desktop', 'couch', 'classic'],
   xhStyle: ['static', 'dynamic', 'split'],
 };
 
 /** Zintegrowane karty startują na średniej jakości; zawsze można ją zmienić w ustawieniach. */
+export type Upscale = keyof typeof UPSCALE;
+/** Te same stopnie co FSR w CS2. */
+export const UPSCALE = { off: 1, ultra: 0.77, quality: 0.67, balanced: 0.59, fast: 0.5 } as const;
+
 function defaultQuality(): Settings['quality'] {
   try {
     const gl = document.createElement('canvas').getContext('webgl2');

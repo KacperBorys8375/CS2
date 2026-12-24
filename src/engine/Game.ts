@@ -32,7 +32,7 @@ import { rehearse } from '../ui/Rehearsal';
 import { Inventory } from '../ui/Inventory';
 import { EndScreen, Menu } from '../ui/Menu';
 import { Scoreboard, adr, hsRate, rankOf, roundsPlayed } from '../ui/Scoreboard';
-import { SettingsStore } from '../ui/Settings';
+import { SettingsStore, UPSCALE } from '../ui/Settings';
 import { ICON } from '../ui/dom';
 import { MEDALS } from '../state/Medals';
 import { TRAITS } from '../state/Rival';
@@ -544,6 +544,7 @@ export class Game {
     this.audio.setVolume(s.volume);
     this.audio.announcer.level = s.announcer ? s.volume * 1.2 : 0;
     this.gr.dynamicResolution = s.dynRes;
+    this.gr.upscale = UPSCALE[s.upscale];
     this.gr.setWeaponFov(s.vmFov);
     this.vm.place(s.vmPos);
     this.hud.applySettings();

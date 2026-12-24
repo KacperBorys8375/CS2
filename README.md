@@ -60,6 +60,8 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 
 **Muzyka i lektor:** muzyka rund, muzyka w menu i lektor mają osobne ustawienia w **USTAWIENIA → Dźwięk**. Lektor czyta przez polski głos zainstalowany w Windows.
 
+**Więcej FPS:** w **USTAWIENIA → Obraz** jest „Skalowanie obrazu”, odpowiednik FSR z CS2: gra rysuje mniejszy obraz i powiększa go z wyostrzeniem. Przy 77% różnicy prawie nie widać, a klatka jest tańsza o ok. 20%; przy 67% o ok. 35%.
+
 **Wyzwania:** trzy na dzień i trzy na tydzień, widoczne w menu. Za każde jest doświadczenie, za komplet skrzynka. Dzień bez gry niczego nie zabiera.
 
 **Ranga:** wybierz boty **Dobrane**, a ich poziom będzie rósł i malał razem z Twoimi punktami: 10 000 to Weteran, 20 000 Elita, 30 000 Global. Po trzech meczach wstępnych poznasz rangę od Brązu do Legendy. Punkty zależą od wyniku, a w mniejszym stopniu od rund i zadanych obrażeń. Wyjście w trakcie meczu liczy się jak przegrana. Przetrwanie, Strzelnica i gra przez sieć rangi nie zmieniają.

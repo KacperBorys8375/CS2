@@ -27,15 +27,35 @@ void main() {
 }`;
 
 const FINAL = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tScene, tBloom; uniform vec2 uTexel; uniform float uSharp, uBloom, uExposure, uTime;
+varying vec2 vUv; uniform sampler2D tScene, tBloom; uniform vec2 uTexel; uniform float uSharp, uGrow, uBloom, uExposure, uTime;
 ${TONEMAP_GLSL}
+/* Jasności ściśnięte do 0..1: bez tego jeden piksel nieba rozlewałby się przy powiększaniu na ciemną ścianę. */
+vec3 tap(float x, float y) { vec3 c = textureLod(tScene, vec2(x, y), 0.0).rgb; return c / (1.0 + max(c.r, max(c.g, c.b))); }
+/*
+ * Powiększanie obrazu narysowanego w mniejszej rozdzielczości: krzywa Catmulla-Roma w pięciu próbkach i wyostrzenie na tych samych próbkach.
+ * Wynik nie wychodzi poza zakres sąsiadów, więc krawędzie są ostre i nie mają obwódek.
+ */
+vec3 grow(vec2 uv) {
+  vec2 p = uv / uTexel - 0.5, b = floor(p), f = p - b;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2;
+  vec2 a = (b - 0.5) * uTexel, m = (b + 0.5 + w2 / w) * uTexel, z = (b + 2.5) * uTexel;
+  vec3 c = tap(m.x, m.y), l = tap(a.x, m.y), r = tap(z.x, m.y), u = tap(m.x, a.y), d = tap(m.x, z.y);
+  float kc = w.x * w.y, kl = w0.x * w.y, kr = w3.x * w.y, ku = w.x * w0.y, kd = w.x * w3.y;
+  vec3 o = (c * kc + l * kl + r * kr + u * ku + d * kd) / (kc + kl + kr + ku + kd);
+  o = clamp(o + (c * 4.0 - l - r - u - d) * uSharp * 0.5, min(c, min(min(l, r), min(u, d))), max(c, max(max(l, r), max(u, d))));
+  return o / max(1.0 - max(o.r, max(o.g, o.b)), 0.01);
+}
 void main() {
-  vec3 c = texture2D(tScene, vUv).rgb;
+  vec3 c;
+  if (uGrow > 0.5) c = grow(vUv);
+  else {
+  c = textureLod(tScene, vUv, 0.0).rgb;
   /* Wyostrzenie z ograniczeniem do zakresu sąsiadów: przywraca detal po MSAA i skalowaniu bez obwódek. */
-  vec3 a = texture2D(tScene, vUv + vec2(uTexel.x, 0.0)).rgb, b = texture2D(tScene, vUv - vec2(uTexel.x, 0.0)).rgb;
-  vec3 d = texture2D(tScene, vUv + vec2(0.0, uTexel.y)).rgb, e = texture2D(tScene, vUv - vec2(0.0, uTexel.y)).rgb;
+  vec3 a = textureLod(tScene, vUv + vec2(uTexel.x, 0.0), 0.0).rgb, b = textureLod(tScene, vUv - vec2(uTexel.x, 0.0), 0.0).rgb;
+  vec3 d = textureLod(tScene, vUv + vec2(0.0, uTexel.y), 0.0).rgb, e = textureLod(tScene, vUv - vec2(0.0, uTexel.y), 0.0).rgb;
   vec3 lo = min(c, min(min(a, b), min(d, e))), hi = max(c, max(max(a, b), max(d, e)));
   c = clamp(c + (c * 4.0 - a - b - d - e) * uSharp, lo, hi);
+  }
   #ifdef BLOOM
     c += texture2D(tBloom, vUv).rgb * uBloom;
   #endif
@@ -72,7 +92,7 @@ export class PostFx {
     this.up.blendEquation = AddEquation;
     this.up.blendSrc = this.up.blendDst = OneFactor;
     this.final = mk(FINAL, {
-      tScene: { value: null }, tBloom: { value: null }, uTexel: { value: new Vector2() }, uSharp: { value: 0.12 }, uBloom: { value: 0.055 },
+      tScene: { value: null }, tBloom: { value: null }, uTexel: { value: new Vector2() }, uSharp: { value: 0.12 }, uGrow: { value: 0 }, uBloom: { value: 0.055 },
       uExposure: { value: 1 }, uTime: { value: 0 },
     });
     this.final.defines = { BLOOM: 1 };
@@ -138,7 +158,9 @@ export class PostFx {
     this.pass(this.final, this.target.texture, this.w, this.h, null);
   }
 
-  set sharpness(v: number) {
-    this.final.uniforms.uSharp.value = v;
+  /** Wyostrzenie i sposób kopiowania na ekran: `grow` włącza dokładne powiększanie mniejszego obrazu. */
+  finish(sharpness: number, grow: boolean): void {
+    this.final.uniforms.uSharp.value = sharpness;
+    this.final.uniforms.uGrow.value = grow ? 1 : 0;
   }
 }

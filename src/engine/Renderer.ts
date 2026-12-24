@@ -79,6 +79,7 @@ export class GameRenderer {
   private quality: Quality = 'high';
   private readonly dyn = new AdaptiveScale();
   private dynOn = true;
+  private shrink = 1;
   private readonly dynCam = new OrthographicCamera(-DYN_HALF, DYN_HALF, DYN_HALF, -DYN_HALF, 1, 130);
   private dynMap!: WebGLRenderTarget;
   private readonly caster = new DepthOnly(DoubleSide);
@@ -239,6 +240,14 @@ export class GameRenderer {
     this.scaleBuffer();
   }
 
+  /** Skalowanie wybrane w ustawieniach: rysujemy mniejszy obraz i powiększamy go z wyostrzeniem, jak FSR w CS2. */
+  set upscale(k: number) {
+    if (k === this.shrink) return;
+    this.shrink = k;
+    this.dyn.reset();
+    this.scaleBuffer();
+  }
+
   adapt(dt: number): void {
     if (this.dynOn && this.dyn.update(dt)) this.scaleBuffer();
   }
@@ -248,9 +257,9 @@ export class GameRenderer {
   }
 
   private scaleBuffer(): void {
-    const k = PRESETS[this.quality].pixel * this.dyn.scale;
+    const k = PRESETS[this.quality].pixel * this.dyn.scale * this.shrink;
     this.post.setSize(this.canvas.width * k, this.canvas.height * k);
-    this.post.sharpness = 0.1 + 0.18 * (1 - k);
+    this.post.finish(0.1 + 0.18 * (1 - k), k < 0.99);
   }
 
   resize(): void {
