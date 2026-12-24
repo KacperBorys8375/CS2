@@ -24,7 +24,7 @@ export class OfferPanel {
     const on = c !== null && c.alive && m.phase === 'freeze' && c.offer.length > 0 && !busy && !(m.mode.perks && c.pick >= 0);
     setClass(this.root, 'on', on);
     if (!on) return;
-    const key = `${m.round}:${c.team}:${c.offer.join()}`;
+    const key = `${m.mode.id}:${m.round}:${c.team}:${c.offer.join()}`;
     if (key !== this.key) {
       this.key = key;
       this.cards = c.offer.map((id, i) => (m.mode.perks ? this.perk(id, i) : this.kit(id, i, c)));
