@@ -145,6 +145,8 @@ export class Game {
   yaw = 0;
   pitch = 0;
   private acc = 0;
+  /** Mecz właśnie podłączono i nie narysowano jeszcze ani jednej klatki. */
+  private fresh = false;
   private last = 0;
   private fps = 60;
   private target: Combatant | null = null;
@@ -336,19 +338,35 @@ export class Game {
     }
   }
 
-  /** Pierwsze pojawienie się panelu w grze nie może zaciąć obrazu, więc każdy rysujemy raz przy wczytywaniu. */
+  /**
+   * Pierwsze pojawienie się czegoś w grze nie może zaciąć obrazu, więc pod ekranem wczytywania gramy krótki mecz na próbę
+   * i rysujemy raz każdy panel. Bez tego zaraz po „Graj” obraz stawał na ok. 0,2 s. Próba nie dotyka profilu gracza.
+   */
   private async rehearse(): Promise<void> {
-    const m = this.match!;
+    const { map, nav } = this.ground(this.map.id);
+    const m = new Match(map, nav, { playerTeam: 'CT', playerName: this.store.data.name, difficulty: 'hard', loadout: this.gear(), seed: 1, freezeTime: 0.05 });
     const none = (): void => {};
+    this.match!.dispose();
+    this.menuMatch = false;
+    this.attach(m);
+    m.start();
+    this.state = 'playing';
+    const mate = m.team('CT').find((c) => c !== m.human)!;
+    const [site] = map.siteIds, zone = map.sites[site];
+    m.bomb.pos.set((zone.x0 + zone.x1) / 2, 0, (zone.z0 + zone.z1) / 2);
+    Object.assign(m.bomb, { state: 'planted', site, carrier: null, explodeAt: 60 });
     const clear = this.hud.rehearse(m);
     this.board.update(m, true);
-    this.buy.show(m, m.team('CT')[0]);
+    this.buy.show(m, m.human!);
     this.end.show(m, false, none, none, none, none);
-    await rehearse(this.ui);
+    await rehearse(this.ui, () => {
+      mate.alive = false;
+      this.frame(1 / 60);
+      this.board.update(m, true);
+    });
     clear();
-    this.board.update(null, false);
     this.buy.hide();
-    this.end.hide();
+    this.toMenu();
   }
 
   // --- mapy ----------------------------------------------------------------------
@@ -507,9 +525,11 @@ export class Game {
       requestAnimationFrame(loop);
       const now = performance.now();
       if (this.gr.queue.full(now) || (now - this.drawn < IDLE_FRAME && this.idle())) return;
-      const dt = Math.min(MAX_FRAME, Math.max(0, (t - this.last) / 1000));
+      // Czas spędzony na budowaniu meczu nie należy do niego: nadrabianie go kilkoma krokami naraz tylko wydłużało pierwszą klatkę.
+      const dt = this.fresh ? 1 / 60 : Math.min(MAX_FRAME, Math.max(0, (t - this.last) / 1000));
       this.last = t;
       if (dt <= 0 || this.hold || this.staging) return;
+      this.fresh = false;
       this.fps = lerp(this.fps, 1 / dt, 0.05);
       const s = (this.drawn = performance.now());
       // Przed rysowaniem: zmiana rozmiaru bufora czyści obraz.
@@ -592,6 +612,7 @@ export class Game {
     this.radio?.toggle(false);
     this.match = match;
     this.acc = 0;
+    this.fresh = true;
     this.stepOff = 0;
     this.killer = null;
     this.deathAt = this.diedAt = -100;

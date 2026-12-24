@@ -10,14 +10,15 @@ import { ICON, clock, el, setClass, setStyle, setText, svg } from './dom';
 
 interface Card {
   c: Combatant;
+  /** Dla kogo zbudowano kartę: w sieci miejsce bota może zająć gracz, a po połowie zmieniają się strony. */
+  name: string;
+  team: Team;
   root: HTMLElement;
   bar: HTMLElement;
   /** W czasie zakupów: pieniądze i broń kolegi, żeby wiedzieć, kto może kupić, a komu brakuje. */
   buy: HTMLElement | null;
   buyKey: string;
 }
-
-const rosterKey = (m: Match): string => m.combatants.map((c) => c.name).join('|');
 
 const SIDES: Team[] = ['CT', 'T'];
 
@@ -34,17 +35,28 @@ export class TopBar {
   private readonly side: Record<Team, HTMLElement> = { T: el('div', 'cards t'), CT: el('div', 'cards ct') };
   private cards: Card[] = [];
   private friendly: Team | null = null;
-  private names = '';
+  private match: Match | null = null;
 
   constructor(private readonly icons: WeaponIcons) {
     this.root = el('div', 'top',
       this.side.CT, el('div', 'mid', this.clockBox, el('div', 'scores', this.score.CT, this.score.T, this.wave), this.alive), this.side.T);
   }
 
+  /** Czy karty nadal opisują ten sam skład. */
+  private fits(m: Match): boolean {
+    if (this.match !== m || this.cards.length !== m.combatants.length || this.friendly !== (m.human?.team ?? null)) return false;
+    for (const k of this.cards) if (k.name !== k.c.name || k.team !== k.c.team) return false;
+    return true;
+  }
+
   build(match: Match): void {
+    if (this.fits(match)) {
+      for (const { root } of this.cards) root.querySelector('.pc-dmg')?.remove();
+      return;
+    }
+    this.match = match;
     this.friendly = match.human?.team ?? null;
     this.cards = [];
-    this.names = rosterKey(match);
     for (const t of SIDES) {
       const list = match.team(t);
       // Gracz zawsze najbliżej zegara, po obu stronach lustrzanie.
@@ -60,7 +72,7 @@ export class TopBar {
         const root = el('div', `pc${c === match.me ? ' me' : ''}${known ? '' : ' foe'}`, avatar(c), svg(ICON.skull, 'ico skull'), c === match.rival && svg(ICON.duel, 'ico rv'), known && el('div', 'pc-hp', bar), svg(ICON.bomb, 'ico pc-c4'), buy);
         root.style.setProperty('--pc', this.friendly === null ? `var(--${t.toLowerCase()})` : playerColor(c));
         box.append(root);
-        this.cards.push({ c, root, bar, buy, buyKey: '' });
+        this.cards.push({ c, name: c.name, team: c.team, root, bar, buy, buyKey: '' });
       }
     }
   }
@@ -96,7 +108,7 @@ export class TopBar {
 
   update(m: Match, target: Combatant | null): void {
     // W sieci gracz może w trakcie rundy zająć miejsce bota.
-    if (this.names !== rosterKey(m)) this.build(m);
+    if (!this.fits(m)) this.build(m);
     const planted = (m.bomb.state === 'planted' || m.bomb.state === 'exploded') && m.phase !== 'freeze';
     const { waves = false } = m.mode;
     setClass(this.root, 'waves', waves);

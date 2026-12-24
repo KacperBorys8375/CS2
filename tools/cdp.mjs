@@ -58,9 +58,11 @@ async function attach(page, width, height) {
   let id = 0;
   const wait = new Map();
   const errors = [];
+  const hooks = new Map();
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data);
     if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); }
+    hooks.get(m.method)?.(m.params);
     if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
   };
@@ -83,5 +85,7 @@ async function attach(page, width, height) {
   await send('Page.bringToFront');
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  return { send, js, until, shot, errors, detach: () => ws.close() };
+  /** Nasłuch zdarzenia przeglądarki, np. `Tracing.dataCollected`. */
+  const on = (method, fn) => hooks.set(method, fn);
+  return { send, js, until, shot, on, errors, detach: () => ws.close() };
 }
