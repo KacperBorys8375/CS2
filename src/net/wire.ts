@@ -15,8 +15,8 @@ import { MATS, WEAPONS, weaponIndex } from './fields';
 const FORMAT = 10;
 export const TICK_RATE = 64;
 export const TICK = 1 / TICK_RATE;
-/** Co ile ticków serwer wysyła stan. */
-export const SNAP_EVERY = 2;
+/** Co ile ticków serwer wysyła stan. Przy każdym ticku przeciwników widać z opóźnieniem ok. 35 ms ponad łącze, a przy co drugim było to 66 ms. */
+export const SNAP_EVERY = 1;
 export const NAME_MAX = 14;
 
 // --- zdarzenia ----------------------------------------------------------------

@@ -86,7 +86,8 @@ try {
     await a.key('KeyW', 'w', true);
     await sleep(1200);
     await a.key('KeyW', 'w', false);
-    await sleep(500);
+    // Wolne łącze i wyhamowanie: przy 120 ms drugi gracz widzi postać w miejscu dopiero po ok. 0,65 s.
+    await sleep(700);
     const own = await a.js(pos(ida));
     const seen = await b.js(pos(ida));
     check('ruch Ali widać u Bartka', Math.hypot(seen[0] - p0[0], seen[2] - p0[2]) > 1, `${Math.hypot(seen[0] - p0[0], seen[2] - p0[2]).toFixed(1)} m`);

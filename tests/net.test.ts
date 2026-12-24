@@ -181,6 +181,8 @@ describe('multiplayer', () => {
     expect(shots).toBeGreaterThan(8);
     console.log(`trafienia ${hits}/${shots}`);
     expect(hits / shots).toBeGreaterThan(0.85);
+    // Na równym łączu obraz przeciwnika czeka tylko na dwie migawki.
+    expect(a.match!.delay).toBeLessThan(0.04);
   });
 
   it('zakup widać od razu i nie znika, zanim potwierdzi go serwer', () => {
