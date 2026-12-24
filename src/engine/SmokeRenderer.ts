@@ -299,7 +299,7 @@ export class SmokeRenderer {
     nx0 = Math.max(-1, nx0); ny0 = Math.max(-1, ny0);
     nx1 = Math.min(1, nx1); ny1 = Math.min(1, ny1);
     if (nx0 >= nx1 || ny0 >= ny1) return;
-    const near = Math.max(0.12, Math.hypot(Math.max(x0 - e.x, 0, e.x - x1), Math.max(y0 - e.y, 0, e.y - y1), Math.max(z0 - e.z, 0, e.z - z1)));
+    const near = Math.max(0.12, sm.pocket(e), Math.hypot(Math.max(x0 - e.x, 0, e.x - x1), Math.max(y0 - e.y, 0, e.y - y1), Math.max(z0 - e.z, 0, e.z - z1)));
 
     const holes = this.setHoles(un, sm, match);
     if (holes) s.reach = 100;
@@ -342,6 +342,7 @@ export class SmokeRenderer {
 
   private measureReach(s: Slot, sm: SmokeVolume, e: Vector3): number {
     let r = 0;
+    const skip = sm.pocket(e);
     for (let n = this.frame % 2; n < sm.count; n += 2) {
       const i = sm.filled[n];
       if (s.shown[i] < 0.03) continue;
@@ -349,7 +350,7 @@ export class SmokeRenderer {
       const d = p.distanceTo(e);
       if (d <= r) continue;
       u.copy(p).sub(e).divideScalar(d || 1);
-      if (sm.thickness(e, u, d, HIDDEN, NO_HOLES, 0) <= HIDDEN) r = d;
+      if (sm.thickness(e, u, d, HIDDEN, NO_HOLES, 0, skip) <= HIDDEN) r = d;
     }
     return r + SMOKE_CELL;
   }

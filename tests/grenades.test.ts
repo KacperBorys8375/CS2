@@ -162,6 +162,52 @@ describe('dym wolumetryczny', () => {
     expect(m.grenades.smokeBlocks(a, b)).toBe(true);
     expect(m.grenades.holes.length).toBe(0);
   });
+  it('ze środka chmury widać na kilka kroków, a krok dalej już nic', () => {
+    const { m } = grown(49.5, 51);
+    const { grenades: g } = m;
+    const c = g.smokes[0].pos;
+    const eye = (dx: number): Vector3 => new Vector3(c.x + dx, c.y + 1.5, c.z);
+    expect(g.smokeBlocks(eye(0), eye(2.8))).toBe(false);
+    expect(g.smokeBlocks(eye(0), eye(3.6))).toBe(true);
+    expect(g.smokeBlocks(eye(0), eye(12))).toBe(true);
+    // Z brzegu nie widać tego, kto stoi w środku, ani odległego o te same kilka kroków.
+    expect(g.smokeBlocks(eye(2.8), eye(0))).toBe(true);
+    expect(g.smokeBlocks(eye(1.6), eye(-1.2))).toBe(true);
+    expect(g.smokePocketAt(eye(0))).toBe(1);
+    expect(g.smokePocketAt(eye(1.6))).toBe(0);
+  });
+  it('przepada chwilę po zatrzymaniu, trwa ok. 18 s, płynnie rośnie i płynnie rzednie', () => {
+    const { m } = puppetMatch();
+    run(m, 0.2);
+    const who = m.team('T')[0];
+    place(who, 49.5, 58, 0);
+    m.grenades.throw(m, who, 'smoke', 0);
+    let rest = -1, pop = -1;
+    for (let k = 0; k < 64 * 8 && pop < 0; k++) {
+      m.tick(1 / 64);
+      const p = m.grenades.projectiles[0];
+      if (p && rest < 0 && p.vel.lengthSq() < 0.05) rest = m.now;
+      if (m.grenades.smokes.length) pop = m.now;
+    }
+    expect(rest).toBeGreaterThan(0);
+    expect(pop - rest).toBeGreaterThan(0);
+    expect(pop - rest).toBeLessThan(0.6);
+    const s = m.grenades.smokes[0];
+    const total = (): number => s.density.reduce((a, v) => a + v, 0);
+    let last = 0, jump = 0;
+    const seen: number[] = [];
+    while (m.grenades.smokes.length) {
+      run(m, 0.1);
+      const v = total();
+      if (m.grenades.smokes.length) jump = Math.max(jump, Math.abs(v - last));
+      last = v;
+      seen.push(v);
+    }
+    const full = Math.max(...seen);
+    expect(m.now - pop).toBeCloseTo(SMOKE_TIME, 0);
+    expect(jump / full).toBeLessThan(0.35);
+    expect(seen[Math.round((SMOKE_TIME - 1) * 10)] / full).toBeLessThan(0.5);
+  });
   it('strzał w dym sam otwiera tunel', () => {
     const { m, script } = scene();
     const t = m.team('T')[0];

@@ -6,7 +6,7 @@ import { SOLID_PLAYER, SOLID_SIGHT, createTrace, type CollisionWorld } from '../
 import { eyePos, type Combatant } from '../state/Combatant';
 import type { SimContext } from '../state/Sim';
 import { FireSystem, type Fire } from './Fire';
-import { HOLE_TIME, SmokeVolume, type SmokeHole } from './SmokeVolume';
+import { HOLE_TIME, POCKET, SmokeVolume, type SmokeHole } from './SmokeVolume';
 import { GUNS, NADES, startPistol, type GunId, type NadeId } from './WeaponDefs';
 
 /** Jak w CS2: granat spada 0,4 raza wolniej niż gracz, a pełny rzut ma 675 jednostek na sekundę. */
@@ -262,7 +262,7 @@ export class GrenadeSystem {
       if (!c.alive) continue;
       eyePos(c, eye);
       const d = a.distanceTo(eye);
-      if (d > FLASH_FAR || !ctx.world.clear(a, eye, SOLID_SIGHT) || this.smokeBlocks(a, eye)) continue;
+      if (d > FLASH_FAR || !ctx.world.clear(a, eye, SOLID_SIGHT) || this.smokeBlocks(eye, a)) continue;
       b.copy(a).sub(eye).normalize();
       dirFromAngles(c.yaw, c.pitch, look);
       const ang = (Math.acos(clamp(b.dot(look), -1, 1)) * 180) / Math.PI;
@@ -279,7 +279,7 @@ export class GrenadeSystem {
     }
   }
 
-  /** Metry gęstego dymu na odcinku, liczone do `limit`. */
+  /** Metry gęstego dymu między okiem `from` a celem, liczone do `limit`. Kolejność ma znaczenie: ze środka chmury widać kawałek dalej. */
   smokeThickness(from: Vector3, to: Vector3, limit = Infinity): number {
     if (this.smokes.length === 0) return 0;
     ray.copy(to).sub(from);
@@ -288,7 +288,9 @@ export class GrenadeSystem {
     ray.divideScalar(len);
     let sum = 0;
     for (const s of this.smokes) {
-      sum += s.thickness(from, ray, len, limit - sum, this.holes, this.now);
+      const near = s.pocket(from);
+      // Prześwit działa tylko na parę kroków. Bez tej granicy ze środka chmury widać by było ludzi stojących już poza nią.
+      sum += s.thickness(from, ray, len, limit - sum, this.holes, this.now, len < near + 1 ? near : 0);
       if (sum > limit) break;
     }
     return sum;
@@ -296,6 +298,13 @@ export class GrenadeSystem {
 
   smokeBlocks(from: Vector3, to: Vector3): boolean {
     return this.smokes.length > 0 && this.smokeThickness(from, to, SMOKE_OPAQUE) > SMOKE_OPAQUE;
+  }
+
+  /** Jak bardzo oko stojące w środku dymu widzi otoczenie: 0 wcale, 1 na kilka kroków. */
+  smokePocketAt(p: Vector3): number {
+    let k = 0;
+    for (const s of this.smokes) k = Math.max(k, s.pocket(p) / POCKET);
+    return k;
   }
 
   /** Czy punkt jest wewnątrz dymu; 0..1. */

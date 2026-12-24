@@ -1531,7 +1531,7 @@ export class Game {
         {
           aimed: fp && c && !film ? this.lookFor(c) : null,
           target: c, camYaw: this.camYaw(), camX: this.gr.camera.position.x, camZ: this.gr.camera.position.z,
-          spreadPx: Math.tan(inacc) * focal, recoilX: (punch.yaw - this.camPunch.yaw) * DEG * focal, recoilY: (this.camPunch.pitch - punch.pitch) * DEG * focal, mode: this.mode, scoped: fp && c !== null && c.arms.zoom > 0, smokeInside: m.grenades.smokeDensityAt(this.gr.camera.position) * SMOKE_VEIL, fps: this.fps, buyOpen: this.buy.open, board,
+          spreadPx: Math.tan(inacc) * focal, recoilX: (punch.yaw - this.camPunch.yaw) * DEG * focal, recoilY: (this.camPunch.pitch - punch.pitch) * DEG * focal, mode: this.mode, scoped: fp && c !== null && c.arms.zoom > 0, smokeInside: m.grenades.smokeDensityAt(this.gr.camera.position) * SMOKE_VEIL * (1 - 0.8 * m.grenades.smokePocketAt(this.gr.camera.position)), fps: this.fps, buyOpen: this.buy.open, board,
           covered: this.buy.open || board || this.state === 'paused',
         },
         dt,

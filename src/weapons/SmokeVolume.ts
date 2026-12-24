@@ -27,6 +27,14 @@ const REFILL = 2.5;
 const REFILL_FROM = 0.5;
 const REFILL_SPREAD = 2;
 
+/**
+ * Kto stoi w samym środku chmury, widzi na parę kroków wokół siebie; krok dalej otacza go już pełna szarość.
+ * Od tylu metrów od środka prześwit zaczyna się otwierać, na tylu jest pełny i taki ma promień.
+ */
+const CORE_FROM = 1.5;
+const CORE_FULL = 0.8;
+export const POCKET = 2.1;
+
 export const HOLE_TIME = 0.6;
 export const HOLE_RADIUS = 0.24;
 
@@ -264,10 +272,21 @@ export class SmokeVolume {
     this.nextRefresh = 0;
   }
 
-  /** Metry gęstego dymu na odcinku (p + u·s dla s w 0..len); przerywa po przekroczeniu `limit`. */
-  thickness(p: Vector3, u: Vector3, len: number, limit: number, holes: readonly SmokeHole[], now: number): number {
+  /** Promień prześwitu wokół oka `p`: 0 poza środkiem chmury, `POCKET` w samym środku. */
+  pocket(p: Vector3): number {
+    const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z);
+    if (d >= CORE_FROM || p.y < this.pos.y - 0.2 || p.y > this.pos.y + 2.4) return 0;
+    // Za ścianą, po drugiej stronie której padł granat, środka nie ma.
+    const i = this.indexAt(p.x, p.y, p.z);
+    if (i < 0 || !this.state[i] || this.cost[i] > (CORE_FROM / SMOKE_CELL) * 2) return 0;
+    const k = clamp((CORE_FROM - d) / (CORE_FROM - CORE_FULL), 0, 1);
+    return POCKET * k * k * (3 - 2 * k);
+  }
+
+  /** Metry gęstego dymu na odcinku (p + u·s dla s w skip..len); przerywa po przekroczeniu `limit`. */
+  thickness(p: Vector3, u: Vector3, len: number, limit: number, holes: readonly SmokeHole[], now: number, skip = 0): number {
     if (!this.count) return 0;
-    let t0 = 0;
+    let t0 = skip;
     let t1 = len;
     for (let k = 0; k < 3; k++) {
       const o = k === 0 ? p.x : k === 1 ? p.y : p.z;
