@@ -1,8 +1,11 @@
 /** Profil gracza: doświadczenie, statystyki, osiągnięcia i ostatnie mecze. Zapis w localStorage, liczenie z szyny zdarzeń. */
 import type { Difficulty } from '../ai/Difficulty';
 import type { MapId } from '../map/MapData';
+import type { Rng } from '../engine/math';
+import type { Loadout } from '../weapons/Skins';
 import { GUNS, isGun, type WeaponId } from '../weapons/WeaponDefs';
 import { blindness, type Combatant } from './Combatant';
+import { cleanLoot, openCrate, owns, reward, startLoot, unlock, type CrateKind, type Drop, type Loot, type Reward } from './Crates';
 import type { Match } from './Match';
 import type { ModeId } from './Modes';
 import { BOSS_EVERY } from './Waves';
@@ -64,12 +67,14 @@ export interface ProfileData {
   guns: Partial<Record<WeaponId, number>>;
   feats: Partial<Record<FeatId, number>>;
   recent: MatchRecord[];
+  /** Skrzynki, części i odblokowany wygląd. */
+  loot: Loot;
 }
 
 const KEY = 'strefa13.profile';
 const RECENT = 12;
 const empty = (): ProfileData => ({
-  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, recent: [],
+  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, recent: [], loot: startLoot([], 1, 0),
 });
 
 const TITLES = ['Rekrut', 'Szeregowy', 'Kapral', 'Plutonowy', 'Sierżant', 'Chorąży', 'Porucznik', 'Kapitan', 'Major', 'Pułkownik', 'Generał'];
@@ -100,7 +105,11 @@ export class Profile {
   readonly data: ProfileData = empty();
   /** Zdobyte w bieżącym meczu. */
   gained = 0;
+  /** Skrzynki z ostatniego skończonego meczu. */
+  earned: Reward[] = [];
   onFeat: (id: FeatId) => void = () => {};
+  /** Ubyło skrzynek do otwarcia. */
+  onCrates: () => void = () => {};
   private match: Match | null = null;
   private factor = 1;
   private roundKills = 0;
@@ -109,7 +118,9 @@ export class Profile {
   private lastNade = { weapon: '', at: -10 };
   private base: Combatant['stats'] | null = null;
 
-  constructor(private readonly storage: Storage | null) {
+  /** `worn` to wyposażenie i zestawy gracza: przy pierwszym uruchomieniu ze skrzynkami trafiają do kolekcji. */
+  constructor(private readonly storage: Storage | null, worn: readonly (Loadout | null)[] = []) {
+    let loot: Loot | null = null;
     try {
       const raw = JSON.parse(storage?.getItem(KEY) ?? '{}') as Record<string, unknown>;
       for (const k of Object.keys(this.data) as (keyof ProfileData)[]) {
@@ -119,13 +130,48 @@ export class Profile {
           (this.data as unknown as Record<string, unknown>)[k] = v;
       }
       this.data.recent = this.data.recent.filter((r) => r && typeof r.at === 'number' && typeof r.mode === 'string').slice(0, RECENT);
+      loot = cleanLoot(raw.loot);
     } catch {
       // Uszkodzony zapis: zaczynamy od nowa.
     }
+    const { level } = this.rank, { featCount } = this;
+    this.data.loot = loot ?? startLoot(worn, level, featCount);
+    // Po częściowo uszkodzonym zapisie dorobek mógł zmaleć, a skrzynki za odrabiany nadal się należą.
+    this.data.loot.level = Math.min(this.data.loot.level, level);
+    this.data.loot.feats = Math.min(this.data.loot.feats, featCount);
+    // Od razu, bo przy następnym uruchomieniu gracz może nosić już coś innego.
+    if (!loot) this.save();
   }
 
   get rank(): Rank {
     return rankFor(this.data.xp);
+  }
+
+  private get featCount(): number {
+    return FEAT_IDS.filter((id) => this.data.feats[id]).length;
+  }
+
+  // --- skrzynki -------------------------------------------------------------------
+
+  /** Ile skrzynek czeka na otwarcie. */
+  get crates(): number {
+    return this.data.loot.plain + this.data.loot.better;
+  }
+  readonly has = (id: string): boolean => owns(this.data.loot, id);
+
+  /** Wynik jest zapisany, zanim gracz zobaczy animację, więc odświeżenie strony niczego nie zmienia. */
+  openCrate(kind: CrateKind, rng: Rng): Drop | null {
+    const drop = openCrate(this.data.loot, kind, rng);
+    if (drop) {
+      this.save();
+      this.onCrates();
+    }
+    return drop;
+  }
+  unlock(id: string): boolean {
+    const ok = unlock(this.data.loot, id);
+    if (ok) this.save();
+    return ok;
   }
 
   private save(): void {
@@ -155,6 +201,7 @@ export class Profile {
   bind(match: Match): void {
     this.close();
     this.gained = 0;
+    this.earned = [];
     if (match.mode.id === 'training') return;
     this.match = match;
     this.factor = FACTOR[match.config.difficulty];
@@ -207,7 +254,7 @@ export class Profile {
       this.give(XP.bomb);
       if (match.bomb.explodeAt - match.now < 2) this.feat('defuse');
     });
-    bus.on('matchEnd', ({ winner }) => this.finish(match, winner === null ? null : winner === match.human?.team, winner !== null));
+    bus.on('matchEnd', ({ winner }) => this.finish(match, winner === null ? null : winner === match.human?.team, winner !== null, true));
   }
 
   private onKill(match: Match, me: Combatant, e: { weapon: WeaponId | 'bomb' | 'fall'; headshot: boolean; wallbang: boolean; throughSmoke: boolean }): void {
@@ -240,7 +287,8 @@ export class Profile {
     this.alone = match.aliveCount(me.team === 'T' ? 'CT' : 'T');
   }
 
-  private finish(match: Match, won: boolean | null, whole: boolean): void {
+  /** `ended` = mecz dograny do końca, także zremisowany; tylko taki wydaje skrzynki. */
+  private finish(match: Match, won: boolean | null, whole: boolean, ended = false): void {
     if (this.match !== match) return;
     this.match = null;
     const me = match.me;
@@ -273,6 +321,8 @@ export class Profile {
       at: Date.now(), mode: match.mode.id, map: match.map.id, won, mine, theirs, kills, deaths: s.deaths - this.base.deaths, assists: s.assists - this.base.assists,
     });
     data.recent.length = Math.min(data.recent.length, RECENT);
+    // Poziomy i osiągnięcia z meczu przerwanego czekają na następny dograny.
+    if (ended) this.earned = reward(data.loot, this.rank.level, this.featCount, match.mode.waves ? Math.floor(mine / BOSS_EVERY) : Number(won === true));
     this.save();
   }
 

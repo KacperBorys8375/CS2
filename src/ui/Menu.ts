@@ -107,6 +107,8 @@ export class Menu {
   private readonly lobby: Lobby;
   /** Ekran ekwipunku; tylko w menu głównym. */
   gear: Inventory | null = null;
+  /** Liczba nieotwartych skrzynek przy zakładce ekwipunku. */
+  private readonly unopened = el('i', 'm-count');
 
   constructor(
     private readonly store: SettingsStore,
@@ -129,6 +131,17 @@ export class Menu {
   showLobby(): void {
     this.mode = 'main';
     this.open('multi');
+  }
+  showCrates(): void {
+    this.mode = 'main';
+    this.open('gear');
+    this.gear?.showCrates();
+  }
+  countCrates(): void {
+    const n = this.profile.crates;
+    this.unopened.textContent = String(n);
+    this.unopened.title = 'Skrzynki do otwarcia';
+    this.unopened.hidden = !n;
   }
   /** Stan sieci się zmienił: odświeżamy tylko to, co go pokazuje. */
   netChanged(): void {
@@ -191,6 +204,8 @@ export class Menu {
     const nav = el('nav');
     const items: [Tab, string][] = [['main', this.mode === 'main' ? 'GRAJ' : 'MECZ'], ...(this.mode === 'main' ? [['multi', 'MULTIPLAYER'], ['gear', 'EKWIPUNEK'], ['profile', 'PROFIL']] as [Tab, string][] : []), ['settings', 'USTAWIENIA'], ['controls', 'STEROWANIE']];
     for (const [id, label] of items) nav.append(this.btn(label, `tab${this.tab === id ? ' on' : ''}`, () => this.open(id)));
+    nav.querySelectorAll('button')[items.findIndex(([id]) => id === 'gear')]?.append(this.unopened);
+    this.countCrates();
     if (this.tab === 'multi') this.lobby.update();
     const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons) : this.mode === 'main' ? this.mainPage() : this.pausePage();
     this.root.replaceChildren(

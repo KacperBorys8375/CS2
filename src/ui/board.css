@@ -74,8 +74,13 @@
 .end-panel footer { display: flex; justify-content: flex-end; align-items: center; gap: 0.75em; padding: 0.75em 0 0; }
 
 /* Postęp poziomu na ekranie końca meczu */
-.end-xp { display: flex; align-items: center; gap: 0.75em; margin-right: auto; }
+.end-xp { display: flex; align-items: center; gap: 0.75em; min-width: 0; margin-right: auto; white-space: nowrap; }
 .end-xp .xp-bar { width: 14em; }
+.btn.end-crates { display: flex; align-items: center; gap: 0.75em; height: 3.25em; padding: 0 1em; background: rgba(234, 190, 84, 0.9); color: var(--ink); text-align: left; }
+.btn.end-crates:hover { background: var(--t); }
+.end-crates .ico { width: 1.625em; height: 1.625em; }
+.end-crates b, .end-crates small { display: block; line-height: 1.2; }
+.end-crates small { font-weight: 500; }
 
 /* --- atuty --- */
 .board-perks { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25em 1em; margin-top: 0.375em; padding: 0.625em 0.75em; background: rgba(12, 15, 18, 0.86); }

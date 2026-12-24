@@ -1,5 +1,6 @@
 /** Koniec meczu: wynik, wyróżnienia i pełna tabela. */
 import type { Combatant } from '../state/Combatant';
+import type { Reward } from '../state/Crates';
 import type { Match } from '../state/Match';
 import type { Profile } from '../state/Profile';
 import { TEAM_NAME, avatar } from './Avatar';
@@ -12,7 +13,7 @@ export class EndScreen {
 
   constructor(private readonly profile: Profile) {}
 
-  show(match: Match, online: boolean, again: () => void, menu: () => void, click: () => void): void {
+  show(match: Match, online: boolean, again: () => void, menu: () => void, click: () => void, crates: () => void): void {
     const w = match.winner;
     const rounds = match.mode.respawn === 0;
     const my = match.human?.team;
@@ -32,7 +33,7 @@ export class EndScreen {
           !match.mode.waves && el('div', 'end-score', el('b', 'ct', String(match.score.CT)), el('i', '', ':'), el('b', 't', String(match.score.T)))),
         el('div', 'awards', ...awards(match)),
         el('div', 'board-panel', boardBody(match, true)),
-        el('footer', '', this.progress(), btn(online ? 'Wyjdź z pokoju' : 'Menu główne', '', menu), btn(online ? 'Wróć do pokoju' : 'Zagraj ponownie', 'go', again))),
+        el('footer', '', this.progress(), this.crates(match, btn('Otwórz', 'end-crates', crates)), btn(online ? 'Wyjdź z pokoju' : 'Menu główne', '', menu), btn(online ? 'Wróć do pokoju' : 'Zagraj ponownie', 'go', again))),
     );
     this.root.classList.add('on');
   }
@@ -48,6 +49,20 @@ export class EndScreen {
     if (!this.profile.gained) return false;
     const r = this.profile.rank;
     return el('div', 'end-xp', levelBadge(r.level), el('b', '', `+${this.profile.gained} PD`), xpBar(r.have, r.need));
+  }
+
+  /** Skrzynki za ten mecz: za co i przycisk, który prowadzi prosto do otwierania. */
+  private crates(match: Match, open: HTMLElement): HTMLElement | false {
+    const { earned } = this.profile;
+    if (!earned.length) return false;
+    const n = (why: Reward['why']): number => earned.filter((r) => r.why === why).length;
+    const levels = n('level'), feats = n('feat');
+    const why = [
+      n('win') && (match.mode.waves ? `${n('win')} ${plural(n('win'), 'pokonanego szefa', 'pokonanych szefów', 'pokonanych szefów')}` : 'wygraną'), levels && (levels === 1 ? 'awans' : `${levels} ${plural(levels, 'awans', 'awanse', 'awansów')}`),
+      feats && (feats === 1 ? 'osiągnięcie' : `${feats} ${plural(feats, 'osiągnięcie', 'osiągnięcia', 'osiągnięć')}`),
+    ].filter((t) => typeof t === 'string');
+    open.prepend(svg(ICON.crate), el('span', '', el('b', '', `${earned.length} ${plural(earned.length, 'skrzynka', 'skrzynki', 'skrzynek')}`), el('small', '', `za ${new Intl.ListFormat('pl').format(why)}`)));
+    return open;
   }
 
   hide(): void {

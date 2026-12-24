@@ -67,7 +67,7 @@ interface Ground {
 
 export class Game {
   readonly store = new SettingsStore();
-  readonly profile = new Profile(localStorage);
+  readonly profile = new Profile(localStorage, [this.store.data.loadout, ...this.store.data.sets]);
   readonly gr: GameRenderer;
   readonly input: Input;
   /** Opis mapy, którą widać. Obiekt jest stały, a jego zawartość podmienia `stage()`. */
@@ -210,7 +210,8 @@ export class Game {
       this.hud.feat(FEATS[id].name, FEATS[id].desc);
       this.audio.ui('ui_ping', 0.6);
     };
-    this.menu.gear = new Inventory(this.store, icons, this.gr, { click: () => this.audio.ui('ui_click', 0.7), hover: () => this.audio.ui('ui_hover', 0.5) }, (id) => this.profile.data.guns[id] ?? 0);
+    this.menu.gear = new Inventory(this.store, icons, this.gr, { click: () => this.audio.ui('ui_click', 0.7), hover: () => this.audio.ui('ui_hover', 0.5), play: (id, gain) => this.audio.ui(id, gain) }, this.profile);
+    this.profile.onCrates = () => this.menu.countCrates();
     this.chat = new Chat(this.net, 'game');
     this.chat.onClose = () => {
       this.input.reset();
@@ -265,7 +266,7 @@ export class Game {
     const clear = this.hud.rehearse(m);
     this.board.update(m, true);
     this.buy.show(m, m.team('CT')[0]);
-    this.end.show(m, false, none, none, none);
+    this.end.show(m, false, none, none, none, none);
     await rehearse(this.ui);
     clear();
     this.board.update(null, false);
@@ -587,6 +588,9 @@ export class Game {
     this.end.show(this.match, online, again, () => this.quit(), () => {
       this.audio.unlock();
       this.audio.ui('ui_click', 0.7);
+    }, () => {
+      this.toMenu();
+      this.menu.showCrates();
     });
   }
 

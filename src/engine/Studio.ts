@@ -7,17 +7,19 @@ import {
   type Object3D, type WebGLRenderer,
 } from 'three';
 import type { Team } from '../map/MapData';
+import type { CrateKind } from '../state/Crates';
 import { hasCounter, isKnifeModel, type ModelId } from '../weapons/Skins';
 import { isGun } from '../weapons/WeaponDefs';
 import { createWeaponModel, type WeaponModel } from '../weapons/WeaponModels';
 import { Counter } from '../weapons/models/Counter';
+import { Crate } from '../weapons/models/Crate';
 import { HandRig, OPEN, RELAXED, clonePose, mixPose, useGloves } from '../weapons/models/Hands';
 import { gunPaint } from '../weapons/models/Materials';
 import { paintLayer, paints, type Extent } from '../weapons/models/Paints';
 import type { GameRenderer, Stage } from './Renderer';
 
 /** Co stoi na podeście; `kills` to liczba na liczniku, jeśli broń go ma. */
-export type Exhibit = { model: ModelId; skin: number; tune?: number; kills?: number } | { gloves: number; team: Team };
+export type Exhibit = { model: ModelId; skin: number; tune?: number; kills?: number } | { gloves: number; team: Team } | { crate: CrateKind; open: boolean };
 
 interface Prop {
   group: Group;
@@ -44,6 +46,10 @@ export class Studio implements Stage {
   private readonly back: ShaderMaterial;
   private readonly props = new Map<ModelId, Prop>();
   private readonly counter = new Counter();
+  private readonly crates: Partial<Record<CrateKind, Crate>> = {};
+  /** Uchylenie wieka 0..1 i jego prędkość. */
+  private lid = 0;
+  private lidV = 0;
   private hands: { group: Group; rigs: HandRig[] } | null = null;
   private shot: WebGLRenderTarget | null = null;
   private session = 0;
@@ -102,7 +108,9 @@ export class Studio implements Stage {
       // Szkło, metal i dłonie naraz, żeby żaden shader nie powstawał przy kliknięciu.
       const awp = this.prop('awp');
       this.counter.mount('awp', awp.model, 0);
-      this.stand.add(awp.group, this.handProp().group);
+      const crate = this.crate('plain');
+      crate.open(1);
+      this.stand.add(awp.group, this.handProp().group, crate.group);
       const prev = r.getRenderTarget();
       r.setRenderTarget(this.shot);
       const done = r.compileAsync(this.scene, this.camera);
@@ -140,7 +148,7 @@ export class Studio implements Stage {
     this.current = what;
     this.tintTo.set(color);
     if (keep) return;
-    this.shown = 0;
+    this.shown = this.lid = this.lidV = 0;
     this.reset();
   }
   /** Pokazuje lewy bok, czyli ten, który gracz widzi w grze i na którym siedzi licznik zabójstw. */
@@ -151,7 +159,8 @@ export class Studio implements Stage {
   }
   reset(): void {
     this.yaw = 0.42;
-    this.pitch = 0.16;
+    // Skrzynię widać z góry, żeby po otwarciu było widać wnętrze.
+    this.pitch = this.current && 'crate' in this.current ? 0.42 : 0.16;
     this.spin.set(0, 0);
     this.zoomTo = 1;
     this.touched = false;
@@ -170,9 +179,9 @@ export class Studio implements Stage {
     this.pitch = Math.min(1.35, Math.max(-1.35, this.pitch + this.spin.y));
   }
 
-  /** Zamawia miniaturę; pojawi się na płótnie po kilku klatkach. */
-  photo(what: Exhibit, color: string, canvas: HTMLCanvasElement): void {
-    this.queue.push({ what, color, canvas });
+  /** Zamawia miniaturę; pojawi się na płótnie po kilku klatkach. `now` = przed pozostałymi. */
+  photo(what: Exhibit, color: string, canvas: HTMLCanvasElement, now = false): void {
+    this.queue[now ? 'unshift' : 'push']({ what, color, canvas });
   }
   /** Rezygnuje z miniatury, która wyjechała z ekranu; bez argumentu czyści całą kolejkę. */
   skip(canvas?: HTMLCanvasElement): void {
@@ -182,6 +191,15 @@ export class Studio implements Stage {
   }
 
   // --- rekwizyty ------------------------------------------------------------------
+
+  private crate(kind: CrateKind): Crate {
+    let c = this.crates[kind];
+    if (!c) {
+      c = this.crates[kind] = new Crate(kind);
+      this.shadows(c.group);
+    }
+    return c;
+  }
 
   private prop(id: ModelId): Prop {
     let p = this.props.get(id);
@@ -240,6 +258,12 @@ export class Studio implements Stage {
       this.stand.add(group);
       return size.set(0.3, 0.25, 0.12);
     }
+    if ('crate' in e) {
+      const c = this.crate(e.crate);
+      c.open(this.lid);
+      this.stand.add(c.group);
+      return size.set(0.46, 0.37, 0.2);
+    }
     const p = this.prop(e.model);
     gunPaint.set(paintLayer(e.skin), p.extent, isKnifeModel(e.model), e.tune, small);
     this.stand.add(p.group);
@@ -294,6 +318,10 @@ export class Studio implements Stage {
     this.zoom += (this.zoomTo - this.zoom) * (1 - Math.exp(-dt * 12));
     this.stand.rotation.set(this.pitch, this.yaw + sway - enter * 0.7, 0);
     this.tint.lerp(this.tintTo, 1 - Math.exp(-dt * 8));
+
+    // Wieko odskakuje jak na sprężynie i lekko odbija od ogranicznika.
+    this.lidV += ((('crate' in this.current && this.current.open ? 1 : 0) - this.lid) * 160 - this.lidV * 17) * Math.min(dt, 0.02);
+    this.lid += this.lidV * Math.min(dt, 0.02);
 
     const { x, y, w, h } = this.rect;
     const W = target.width, H = target.height;

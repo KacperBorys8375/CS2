@@ -82,3 +82,73 @@
 .gear-sets .seg .btn.on { color: var(--ink); }
 .m-bottom .gear-all { gap: 0.5em; }
 .gear-all .btn { color: var(--text); }
+
+/* Rzeczy zablokowane: przyciemnione z kłódką, a na podglądzie cena w częściach zamiast ustawień sztuki. */
+.gear-lock { display: none; }
+.locked > .gear-lock { display: inline-flex; position: absolute; width: 1.375em; height: 1.375em; color: #fff; filter: drop-shadow(0 0 0.1875em rgba(0, 0, 0, 0.9)); }
+.gear-card > .gear-lock { left: 0.5em; top: 0.5em; }
+.gear-row > .gear-lock { right: 0.75em; top: calc(50% - 0.5625em); width: 1.125em; height: 1.125em; opacity: 0.7; }
+.gear-card.locked:not(.peek) canvas { filter: brightness(0.38) saturate(0.6); }
+.gear-card.locked b { color: #b9c0c6; }
+.btn.gear-card.peek { background: rgba(255, 255, 255, 0.2); box-shadow: 0 0 0 0.125em var(--c); }
+.gear-row.locked { color: #b9c0c6; }
+.gear-row.locked .gear-ico { opacity: 0.4; }
+.btn.gear-row.locked b { padding-right: 1.75em; }
+.gear-row.on > .gear-lock { color: var(--ink); filter: none; }
+.gear-row.on.locked { color: var(--ink); }
+.gear-locks { flex: none; background: rgba(14, 18, 22, 0.86); }
+.gear-locks[hidden] { display: none; }
+.gear-locks > div { display: flex; align-items: center; gap: 1em; padding: 0.625em 1.5em; }
+.gear-locks > div + div { padding-top: 0; }
+.gear-locks > div > div { flex: 1; min-width: 0; }
+.gear-locks b, .gear-locks small { display: block; }
+.gear-locks b { font-size: 1.125em; }
+.gear-locks small { color: var(--dim); }
+.btn.gear-unlock { background: #e9eced; color: var(--ink); }
+.btn.gear-unlock:hover { background: #fff; }
+.btn.gear-unlock:disabled { background: rgba(255, 255, 255, 0.1); color: var(--text); cursor: default; }
+.btn.gear-chip:first-child { width: auto; padding: 0 0.75em; }
+
+/* Skrzynki: stan posiadania, podest z taśmą i tabela szans. */
+.m-gear .m-bottom[hidden], .crates .gear-name { display: none; }
+.crates .gear-cols { grid-template-columns: 19em minmax(0, 1fr) 31em; }
+
+.crate-kind .crate-ico { grid-row: 1 / 5; justify-self: center; width: 1.75em; height: 1.75em; color: #8d9468; }
+.crate-kind.better .crate-ico { color: #d32ce6; }
+.btn.gear-row.crate-kind { grid-template-columns: 2.5em minmax(0, 1fr) max-content; height: 3.75em; }
+.crate-kind strong { grid-row: 1 / 5; grid-column: 3; font-size: 1.625em; }
+.gear-list .crate-wallet h3 { margin-top: 1em; }
+.gear-list .crate-wallet p { display: grid; grid-template-columns: auto 1fr; gap: 0.75em; align-items: center; margin: 0; }
+.crate-wallet p strong { font-size: 2em; line-height: 1; }
+.crate-how { margin: 0; padding: 0; list-style: none; line-height: 1.6; }
+
+.crate-odds { padding: 1em 1.25em; overflow: auto; pointer-events: auto; scrollbar-width: thin; }
+.crate-odds p { margin: 0.875em 0 0; }
+.crate-odds table { width: 100%; border-collapse: collapse; }
+.crate-odds th, .crate-odds td { height: 2.25em; padding: 0 0.25em; text-align: right; font-weight: 500; }
+.crate-odds thead th { font-size: max(0.8125em, 11px); color: var(--dim); }
+.crate-odds th:first-child { padding-left: 0; text-align: left; font-weight: 600; }
+.crate-odds tbody tr { box-shadow: inset 0 0.0625em 0 var(--line); }
+.crate-odds tbody i { display: inline-block; width: 0.75em; height: 0.75em; margin-right: 0.625em; border-radius: 0.125em; background: var(--c); }
+.crate-odds .none { color: #6d757c; }
+
+.crate-deck { flex: none; background: rgba(14, 18, 22, 0.86); }
+.crate-belt { position: relative; height: 7.75em; overflow: hidden; pointer-events: auto; background: rgba(0, 0, 0, 0.35); }
+.crate-strip { position: absolute; left: 50%; top: 0.625em; display: flex; will-change: transform; }
+.crate-cell { flex: none; width: calc(var(--w) - 0.5em); margin: 0 0.25em; border-bottom: 0.25em solid var(--c); background: rgba(255, 255, 255, 0.06); }
+.crate-cell canvas { display: block; width: 100%; aspect-ratio: 272 / 156; }
+.crate-cell.won { box-shadow: 0 0 0 0.125em var(--c); }
+/* Przyciemnione końce taśmy i znacznik pośrodku. */
+.crate-belt::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, rgba(10, 13, 16, 0.95), transparent 22%, transparent 78%, rgba(10, 13, 16, 0.95)); }
+.crate-belt::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; z-index: 1; width: 0.125em; margin-left: -0.0625em; background: #fff; box-shadow: 0 0 0.5em rgba(0, 0, 0, 0.8); }
+.crate-belt:has(.won)::after { opacity: 0; }
+.crate-bar { display: flex; align-items: center; gap: 0.75em; height: 5em; padding: 0 1.25em; }
+.crate-bar > .btn { flex: none; }
+.crate-bar > .btn[hidden] { display: none; }
+.crate-card { flex: 1; min-width: 0; }
+.crate-won { padding-left: 0.75em; border-left: 0.3125em solid var(--c); }
+.crate-won strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.5em; line-height: 1.2; }
+.crate-won span { display: flex; gap: 0.75em; white-space: nowrap; color: var(--dim); }
+.crate-won span b { color: var(--text); }
+.crate-won em { font-style: normal; color: var(--t); }
+.crate-won em.fresh { color: var(--green); }

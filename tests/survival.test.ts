@@ -112,6 +112,7 @@ describe('przetrwanie: przebieg fal', () => {
     expect(runUntil(m, 6, () => m.phase === 'matchEnd')).toBe(true);
     expect(m.score.CT).toBe(BOSS_EVERY);
     expect(p.data).toMatchObject({ bestWave: BOSS_EVERY, wins: 1, matches: 1 });
+    expect(p.earned.filter((r) => r.why === 'win')).toHaveLength(1);
     expect(p.data.recent[0]).toMatchObject({ mode: 'survival', mine: BOSS_EVERY, won: true });
   });
 });

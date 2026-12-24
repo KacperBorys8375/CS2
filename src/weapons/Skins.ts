@@ -6,25 +6,25 @@ export type KnifeId =
   | 'standard' | 'karambit' | 'butterfly' | 'm9' | 'bayonet' | 'flip' | 'gut' | 'huntsman' | 'falchion' | 'bowie' | 'talon' | 'stiletto' | 'kukri'
   | 'tanto' | 'kris' | 'kindjal' | 'navaja' | 'cleaver';
 
-export const KNIVES: Record<KnifeId, { id: KnifeId; name: string }> = {
-  standard: { id: 'standard', name: 'Nóż bojowy' },
-  karambit: { id: 'karambit', name: 'Karambit' },
-  butterfly: { id: 'butterfly', name: 'Nóż motylkowy' },
-  m9: { id: 'm9', name: 'Bagnet M9' },
-  bayonet: { id: 'bayonet', name: 'Bagnet' },
-  flip: { id: 'flip', name: 'Nóż składany' },
-  gut: { id: 'gut', name: 'Nóż z hakiem' },
-  huntsman: { id: 'huntsman', name: 'Nóż myśliwski' },
-  falchion: { id: 'falchion', name: 'Falchion' },
-  bowie: { id: 'bowie', name: 'Nóż Bowie' },
-  talon: { id: 'talon', name: 'Szpon' },
-  stiletto: { id: 'stiletto', name: 'Stylet' },
-  kukri: { id: 'kukri', name: 'Kukri' },
-  tanto: { id: 'tanto', name: 'Tanto' },
-  kris: { id: 'kris', name: 'Kris' },
-  kindjal: { id: 'kindjal', name: 'Kindżał' },
-  navaja: { id: 'navaja', name: 'Navaja' },
-  cleaver: { id: 'cleaver', name: 'Tasak' },
+export const KNIVES: Record<KnifeId, { id: KnifeId; name: string; rarity: Rarity }> = {
+  standard: { id: 'standard', name: 'Nóż bojowy', rarity: 0 },
+  karambit: { id: 'karambit', name: 'Karambit', rarity: 6 },
+  butterfly: { id: 'butterfly', name: 'Nóż motylkowy', rarity: 6 },
+  m9: { id: 'm9', name: 'Bagnet M9', rarity: 5 },
+  bayonet: { id: 'bayonet', name: 'Bagnet', rarity: 3 },
+  flip: { id: 'flip', name: 'Nóż składany', rarity: 3 },
+  gut: { id: 'gut', name: 'Nóż z hakiem', rarity: 3 },
+  huntsman: { id: 'huntsman', name: 'Nóż myśliwski', rarity: 4 },
+  falchion: { id: 'falchion', name: 'Falchion', rarity: 4 },
+  bowie: { id: 'bowie', name: 'Nóż Bowie', rarity: 4 },
+  talon: { id: 'talon', name: 'Szpon', rarity: 5 },
+  stiletto: { id: 'stiletto', name: 'Stylet', rarity: 4 },
+  kukri: { id: 'kukri', name: 'Kukri', rarity: 4 },
+  tanto: { id: 'tanto', name: 'Tanto', rarity: 4 },
+  kris: { id: 'kris', name: 'Kris', rarity: 5 },
+  kindjal: { id: 'kindjal', name: 'Kindżał', rarity: 5 },
+  navaja: { id: 'navaja', name: 'Navaja', rarity: 3 },
+  cleaver: { id: 'cleaver', name: 'Tasak', rarity: 3 },
 };
 export const KNIFE_IDS = Object.keys(KNIVES) as KnifeId[];
 
@@ -156,6 +156,11 @@ export const GLOVES: readonly GloveDef[] = [
   { id: 'tigress', name: 'Złota tygrysica', rarity: 6 },
 ];
 
+/** Klucze rzeczy w kolekcji i w ulubionych; malowanie ma sam identyfikator. */
+export const skinKey = (k: number): string => SKINS[k].id;
+export const gloveKey = (k: number): string => `g:${GLOVES[k].id}`;
+export const knifeKey = (id: KnifeId): string => `k:${id}`;
+
 /** Stan broni, od najlepszego: przetarcia, rysy i zmatowienie. */
 export const WEARS: readonly string[] = ['Fabrycznie nowy', 'Mało używany', 'Używany', 'Mocno zużyty', 'Zniszczony'];
 /** Ile jest ułożeń wzoru. */
@@ -265,10 +270,16 @@ export function rollLoadout(rng: Rng): Loadout {
   };
 }
 
-/** Losowe wyposażenie z całej puli — przycisk „Losuj wszystko”. Stan i liczniki zostają, jak ustawił je gracz. */
-export function shuffleLoadout(rng: Rng, old: Loadout = DEFAULT_LOADOUT): Loadout {
-  const any = (knife: boolean): number => rng.pick(SKINS.map((_, i) => i).filter((i) => i > 0 && skinFits(i, knife)));
+/** Losowe wyposażenie z tego, co gracz ma (`has`) — przycisk „Losuj wszystko”. Stan i liczniki zostają, jak ustawił je gracz. */
+export function shuffleLoadout(rng: Rng, old: Loadout = DEFAULT_LOADOUT, has: (key: string) => boolean = () => true): Loadout {
+  const skins = SKINS.map((_, i) => i).filter((i) => i > 0 && has(skinKey(i)));
+  const any = (knife: boolean): number => rng.pick(skins.filter((i) => skinFits(i, knife))) ?? 0;
   const guns: Loadout['guns'] = {};
   for (const id of Object.keys(GUNS) as GunId[]) guns[id] = any(false);
-  return { knife: rng.pick(KNIFE_IDS), knifeSkin: any(true), gloves: rng.int(1, GLOVES.length - 1), guns, tune: old.tune };
+  return {
+    knife: rng.pick(KNIFE_IDS.filter((id) => has(knifeKey(id)))) ?? 'standard',
+    knifeSkin: any(true),
+    gloves: rng.pick(GLOVES.map((_, i) => i).filter((i) => i > 0 && has(gloveKey(i)))) ?? 0,
+    guns, tune: old.tune,
+  };
 }

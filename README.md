@@ -46,7 +46,7 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 
 **Rozkazy:** klawisz Z otwiera listę (za mną, atak na A lub B, trzymać pozycję, rozejść się, rzuć broń), a środkowy przycisk myszy pokazuje drużynie miejsce.
 
-**Profil i ekwipunek:** poziom, statystyki, osiągnięcia, celownik, noże, rękawice i skiny (ze stanem, ułożeniem wzoru i licznikiem zabójstw, w trzech zestawach) zapisują się w przeglądarce. Są tylko ozdobą, nie dają przewagi.
+**Profil i ekwipunek:** poziom, statystyki, osiągnięcia, celownik, noże, rękawice i skiny (ze stanem, ułożeniem wzoru i licznikiem zabójstw, w trzech zestawach) zapisują się w przeglądarce. Są tylko ozdobą, nie dają przewagi. Nowe odblokowujesz skrzynkami za wygrane mecze, szefów w Przetrwaniu, awanse i osiągnięcia albo za części z duplikatów.
 
 ## Multiplayer
 

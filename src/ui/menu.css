@@ -237,3 +237,7 @@ button.m-user:hover { background: rgba(255, 255, 255, 0.08); }
 .feat.on { background: rgba(234, 190, 84, 0.14); }
 .feat.on .ico { color: var(--t); }
 .feat.on b { color: #fff; }
+
+/* Liczba nieotwartych skrzynek przy zakładce ekwipunku. */
+.m-count { display: inline-block; min-width: 1.5em; margin-left: 0.5em; padding: 0 0.375em; border-radius: 0.75em; background: var(--t); font-size: max(0.75em, 11px); font-style: normal; font-weight: 700; line-height: 1.5; letter-spacing: 0; text-align: center; color: var(--ink); vertical-align: 0.0625em; }
+.m-count[hidden] { display: none; }

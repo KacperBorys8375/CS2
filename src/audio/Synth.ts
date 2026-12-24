@@ -652,6 +652,16 @@ export function recipes(): [SoundId, () => Float32Array][] {
   // Kliknięcie krótkofalówki: otwarcie kanału i krótki szum.
   r.push(['ui_radio', () => { const d = buf(0.12); click(d, 0, 2100, 0.7, 0.01); click(d, 0.055, 1500, 0.5, 0.03); return normalize(d, 0.3); }]);
   r.push(['ui_ping', () => tone([1320, 1980], 0.22, 0.07, 'sine', 0.3)]);
+  // Skrzynka: dwa zatrzaski, skrzypnięcie wieka i głuche oparcie o ścianę.
+  r.push(['ui_crate', () => {
+    const d = buf(0.55);
+    click(d, 0, 2100, 0.9, 0.018);
+    click(d, 0.09, 1800, 0.8, 0.02);
+    burst(d, 0.16, 0.2, 700, 1500, 0.25, 0.07, 0.6, 'bp', 0.05);
+    thump(d, 0.34, 170, 80, 0.015, 0.05, 1);
+    click(d, 0.34, 900, 0.5, 0.03);
+    return normalize(d, 0.5);
+  }]);
   r.push(['ui_deny', () => tone([196, 208], 0.18, 0.08, 'square', 0.3)]);
   r.push(['buy', () => { const d = buf(0.34); click(d, 0, 1700, 0.9, 0.025); click(d, 0.08, 2300, 0.8, 0.02); modes(d, 0.12, [[2637, 0.07, 0.3], [3951, 0.06, 0.2]]); return normalize(d, 0.5); }]);
   r.push(['money', () => { const d = buf(0.3); modes(d, 0, [[2349, 0.06, 0.5]]); modes(d, 0.07, [[3136, 0.09, 0.5]]); return normalize(d, 0.3); }]);

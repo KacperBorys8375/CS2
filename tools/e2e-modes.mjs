@@ -87,10 +87,26 @@ try {
       check('  pasek szefa', await until(`!!document.querySelector('.boss.on')`, 8000));
       await sleep(1500);
       await shot('szef');
-      await js(`(()=>{const m=game.match;for(const c of m.team('CT'))m.damage(c,null,{amount:99999,group:'chest',armorPen:1,weapon:'fall',dir:c.body.pos.clone().normalize()})})()`);
+      await js(`(()=>{const m=game.match;m.score.CT=5;for(const c of m.team('CT'))m.damage(c,null,{amount:99999,group:'chest',armorPen:1,weapon:'fall',dir:c.body.pos.clone().normalize()})})()`);
       check('  koniec gry z rekordem', await until(`document.querySelector('.end-head h1')?.textContent==='Fala 5'`, 12000), await js(`document.querySelector('.end-head span')?.textContent??''`));
       await sleep(600);
       await shot('fale-koniec');
+      // Prosto z ekranu końca do otwierania; wynik musi być zapisany, zanim taśma stanie.
+      const loot = `JSON.parse(localStorage.getItem('strefa13.profile')).loot`;
+      const before = await js(loot);
+      await js(`document.querySelector('.end-crates').click()`);
+      check('  skrzynki za szefa na ekranie końca', await until(`game.state==='menu'&&!!document.querySelector('.crate-deck')?.offsetParent`, 5000), `do otwarcia: ${before.plain + before.better}`);
+      await sleep(800);
+      await click('Otwórz zwykłą skrzynkę');
+      const after = await js(loot);
+      check('  otwarta skrzynka od razu zapisana', after.plain === before.plain - 1 && (after.owned.length === before.owned.length + 1 || after.parts > before.parts));
+      await sleep(700);
+      await shot('skrzynka-tasma');
+      await click('Pomiń');
+      check('  wynik na ekranie', await until(`!!document.querySelector('.crate-won')`, 2000), await js(`document.querySelector('.crate-won')?.textContent??''`));
+      await sleep(900);
+      await shot('skrzynka-wynik');
+      await click('GRAJ');
     }
 
     if (id === 'classic') {
