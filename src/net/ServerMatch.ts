@@ -16,8 +16,11 @@ const QUEUE_MAX = 48;
 const QUEUE_CATCH_UP = 5;
 /** Ile ticków zaległości wolno odrobić po przestoju łącza. */
 const CREDIT_MAX = 32;
-/** Po tylu tickach bez komend postać nie wisi w powietrzu, tylko stoi bezczynnie. */
-const STARVE_IDLE = 16;
+/**
+ * Po tylu tickach bez komend postać nie wisi w powietrzu, tylko staje. Nie wcześniej, niż kończy się zaległość do odrobienia:
+ * wyhamowana za wcześnie i tak odrabiała potem cały bieg, a droga hamowania szarpała graczowi kamerą nawet o 30 cm.
+ */
+const STARVE_IDLE = CREDIT_MAX;
 const HISTORY = 40;
 /** Najdalsze cofnięcie przeciwników (s). */
 const MAX_REWIND = 0.4;

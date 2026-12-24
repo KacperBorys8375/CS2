@@ -26,6 +26,35 @@ function started(mode: 'classic' | 'deathmatch' = 'classic'): { net: Net; a: Fak
   return { net, a, b };
 }
 
+describe('krótka przerwa w biegu', () => {
+  it.each(['łącze', 'klatki'])('pół sekundy bez komend nie szarpie kamerą (%s)', (what) => {
+    const { net, a } = started();
+    place(net.server.combatants[a.match!.human!.id], 88, 62);
+    net.run(0.4);
+    let worst = 0;
+    a.before = (m) => {
+      m.humanCmd.forward = 1;
+      m.humanCmd.yaw = 0;
+      worst = Math.max(worst, m.correction);
+    };
+    net.run(0.6);
+    worst = 0;
+    if (what === 'łącze') {
+      a.link = { lag: LINK.lag + 0.45, jitter: 0 };
+      net.run(0.04);
+      a.link = LINK;
+      net.run(1.4);
+    } else {
+      const { frame } = a;
+      a.frame = () => {};
+      net.run(0.5);
+      a.frame = frame;
+      net.run(0.8);
+    }
+    expect(worst).toBeLessThan(0.01);
+  }, 20000);
+});
+
 describe('powrót po zerwaniu łącza', () => {
   it.each([true, false])('ta sama strona wraca do swojej postaci i może chodzić (serwer zauważył zerwanie: %s)', (noticed) => {
     const { net, b } = started();
