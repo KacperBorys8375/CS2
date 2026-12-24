@@ -68,10 +68,15 @@ interface HitDir {
   until: number;
 }
 
+/** Po ilu sekundach trzymania granatu pojawiają się linie do rzutu, jak w CS2. */
+const LINEUP_DELAY = 1.5;
+
 export class Hud {
   readonly root = el('div', 'hud');
   readonly radar: Radar;
   private readonly crosshair = new Crosshair();
+  /** Długie linie do ustawiania rzutu, gdy gracz trzyma odbezpieczony granat. */
+  private readonly lineup = el('div', 'lineup');
   private readonly topBar: TopBar;
   private readonly feed: KillFeed;
   private readonly arms: WeaponPanel;
@@ -187,7 +192,7 @@ export class Hud {
     this.offer = new OfferPanel(icons);
     for (let i = 0; i < 4; i++) this.dirs.push({ yaw: 0, until: 0 });
     this.root.append(
-      this.smokeVeil, this.flash, ...this.scope.nodes, this.hurtVeil, this.crosshair.canvas, this.feats, this.aimName, this.hitmark,
+      this.smokeVeil, this.flash, ...this.scope.nodes, this.hurtVeil, this.lineup, this.crosshair.canvas, this.feats, this.aimName, this.hitmark,
       ...this.arcs,
       this.topBar.root,
       el('div', 'left-top', el('div', 'place', this.place), this.radar.canvas),
@@ -512,6 +517,9 @@ export class Hud {
     const gun = c ? activeGun(c) : null;
     const sniper = gun !== null && GUNS[gun.id].kind === 'sniper';
     this.crosshair.update(s, v.spreadPx, live && !v.scoped && !sniper && !v.buyOpen && !v.board, dt);
+    const lining = s.nadeLineup && live && c.arms.nadeState === 1 && m.now - c.arms.nadePullAt > LINEUP_DELAY;
+    setClass(this.lineup, 'on', lining);
+    if (lining) setStyle(this.lineup, 'color', s.xhColor);
     setStyle(this.crosshair.canvas, 'transform', s.xhRecoil && live ? `translate(-50%,-50%) translate(${v.recoilX.toFixed(1)}px,${v.recoilY.toFixed(1)}px)` : 'translate(-50%,-50%)');
 
     this.updateSpectator(v, c);

@@ -70,6 +70,8 @@ export interface Settings {
   xhTee: boolean;
   xhSplit: number;
   xhRecoil: boolean;
+  /** Długie linie przy trzymaniu odbezpieczonego granatu. */
+  nadeLineup: boolean;
   /** Broń w sklepie: po pięć sztuk w kolumnie dla każdej strony. */
   arsenal: Arsenal;
   /** Wybrany agent każdej strony (numer w `AGENTS`). */
@@ -130,6 +132,7 @@ export const DEFAULTS: Settings = {
   xhTee: false,
   xhSplit: 5,
   xhRecoil: false,
+  nadeLineup: true,
   arsenal: DEFAULT_ARSENAL,
   agents: { T: 0, CT: 0 },
   loadout: starterLoadout(),

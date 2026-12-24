@@ -495,6 +495,7 @@ export class Menu {
       this.toggle('Kropka na środku', 'xhDot'),
       this.toggle('Kształt T', 'xhTee'),
       this.toggle('Podążaj za odrzutem', 'xhRecoil'),
+      this.toggle('Linie do rzutu granatem', 'nadeLineup', 'Pojawiają się, gdy dłużej trzymasz odbezpieczony granat.'),
     ];
   }
 

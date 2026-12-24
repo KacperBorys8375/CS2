@@ -137,6 +137,11 @@
 .no-body .vitals, .no-body .arms, .no-body .ammo, .watching .vitals, .watching .ammo { display: none; }
 
 /* --- celownik, trafienia, nakładki --- */
+.lineup { left: 50%; top: 50%; width: 62em; height: 42em; transform: translate(-50%, -50%); opacity: 0; transition: opacity 0.25s; }
+.lineup.on { opacity: 0.72; }
+.lineup::before, .lineup::after { content: ''; position: absolute; }
+.lineup::before { left: 0; right: 0; top: calc(50% - 0.5px); height: 1px; background: linear-gradient(90deg, transparent, currentColor 12%, currentColor 47%, transparent 47%, transparent 53%, currentColor 53%, currentColor 88%, transparent); }
+.lineup::after { top: 0; bottom: 0; left: calc(50% - 0.5px); width: 1px; background: linear-gradient(transparent, currentColor 12%, currentColor 45.5%, transparent 45.5%, transparent 54.5%, currentColor 54.5%, currentColor 88%, transparent); }
 .crosshair { left: 50%; top: 50%; width: 320px; height: 320px; transform: translate(-50%, -50%); }
 .aim-name { position: absolute; left: 50%; top: calc(50% + 4em); transform: translateX(-50%); white-space: nowrap; font-weight: 600; text-shadow: 0 0.0625em 0.25em rgba(0, 0, 0, 0.95); opacity: 0; transition: opacity 0.12s; }
 .aim-name.on { opacity: 1; }
