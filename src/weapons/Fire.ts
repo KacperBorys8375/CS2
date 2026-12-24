@@ -1,16 +1,22 @@
 /** Ogień po granacie zapalającym: rozlewa się po podłodze, parzy, gaśnie sam albo zduszony dymem. */
 import { Vector3 } from 'three';
 import { SOLID_PLAYER, createTrace, type CollisionWorld } from '../physics/CollisionWorld';
+import type { Team } from '../map/MapData';
+import { U } from '../physics/PlayerMovement';
 import type { Combatant } from '../state/Combatant';
 import type { SimContext } from '../state/Sim';
 
-export const FIRE_TIME = 7;
-export const FIRE_RADIUS = 3.6;
+/** Koktajl T pali się dłużej i szerzej, ale rozlewa się powoli; granat CT od razu zajmuje cały swój obszar. */
+export const FIRE: Record<Team, { time: number; radius: number; spread: number }> = {
+  T: { time: 7, radius: 150 * U, spread: 1.8 },
+  CT: { time: 5.5, radius: 110 * U, spread: 0.18 },
+};
 export const FIRE_CELL = 0.5;
 /** Pełna moc w HP/s; ogień dochodzi do niej po `RAMP` s stania w płomieniach. */
 export const FIRE_DPS = 40;
 const RAMP = 1;
-const SPREAD = 1.1;
+/** Ogień gaśnie, gdy dym zasłoni więcej niż jedną trzecią plamy. */
+const SMOTHER = 2 / 3;
 const BURN_STEP = 0.2;
 
 export interface FireCell {
@@ -23,6 +29,8 @@ export interface FireCell {
 export interface Fire {
   id: number;
   owner: Combatant;
+  /** Strona rzucającego w chwili zapłonu: od niej zależą czas i zasięg. */
+  team: Team;
   pos: Vector3;
   start: number;
   end: number;
@@ -51,7 +59,7 @@ export class FireSystem {
     const pos = at.clone();
     const y = floorUnder(ctx.world, pos.x, pos.y + 0.3, pos.z, 0, 2);
     if (y !== null) pos.y = y;
-    const f: Fire = { id, owner, pos, start, end: start + FIRE_TIME, cells: [], edge: [], seen: new Set(), peak: 0 };
+    const f: Fire = { id, owner, team: owner.team, pos, start, end: start + FIRE[owner.team].time, cells: [], edge: [], seen: new Set(), peak: 0 };
     // Butelka mogła pęknąć przy samej ścianie: zaczynamy od najbliższej komórki w wolnej przestrzeni.
     let best = Infinity;
     const seed = { x: pos.x, y: pos.y, z: pos.z, d: 0 };
@@ -77,7 +85,7 @@ export class FireSystem {
   at(pos: Vector3, pad = 0): Fire | null {
     const r = FIRE_CELL * 0.75 + pad;
     for (const f of this.fires) {
-      const reach = FIRE_RADIUS + 0.6 + pad;
+      const reach = FIRE[f.team].radius + 0.6 + pad;
       if (Math.abs(pos.x - f.pos.x) > reach || Math.abs(pos.z - f.pos.z) > reach) continue;
       for (const c of f.cells) {
         if (Math.abs(pos.x - c.x) < r && Math.abs(pos.z - c.z) < r && pos.y > c.y - 0.6 && pos.y < c.y + 1.1) return f;
@@ -100,8 +108,8 @@ export class FireSystem {
       f.peak = Math.max(f.peak, n);
       f.cells = f.cells.filter((c) => !smoked(p.set(c.x, c.y + 0.35, c.z)));
       if (f.cells.length < n) f.edge.length = 0;
-      // Dym przykrył większość plamy — reszta dogasa razem z nią.
-      if (f.cells.length < f.peak * 0.45) this.out(ctx, i, true);
+      // Dym przykrył dość dużą część plamy — reszta dogasa razem z nią.
+      if (f.cells.length < f.peak * SMOTHER) this.out(ctx, i, true);
     }
     this.burn(ctx);
   }
@@ -114,8 +122,9 @@ export class FireSystem {
 
   private spread(ctx: SimContext, f: Fire): void {
     if (!f.edge.length) return;
-    const t = Math.min(1, (ctx.now - f.start) / SPREAD);
-    const reach = FIRE_RADIUS * (1 - (1 - t) * (1 - t));
+    const { radius, spread } = FIRE[f.team];
+    const t = Math.min(1, (ctx.now - f.start) / spread);
+    const reach = radius * (1 - (1 - t) * (1 - t));
     for (;;) {
       let k = -1;
       for (let i = 0; i < f.edge.length; i++) if (f.edge[i].d <= reach && (k < 0 || f.edge[i].d < f.edge[k].d)) k = i;
@@ -131,7 +140,7 @@ export class FireSystem {
           const z = e.z + dz * FIRE_CELL;
           // Mierzymy od środka w linii prostej, ale droga musi prowadzić przez sąsiadów.
           const d = Math.max(e.d + 0.05, Math.hypot(x - f.pos.x, z - f.pos.z) * (0.88 + 0.24 * jag(x, z, f.id)));
-          if (d > FIRE_RADIUS || f.seen.has(key(x, z))) continue;
+          if (d > radius || f.seen.has(key(x, z))) continue;
           const y = floorUnder(ctx.world, x, e.y, z, 0.5, 1.2);
           if (y === null) continue;
           const h = Math.max(y, e.y) + 0.12;

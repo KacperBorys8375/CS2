@@ -1,6 +1,6 @@
 /** Logika broni dla dowolnego zawodnika: strzelanie, odrzut, przeładowanie, zoom, nóż i granaty. */
 import { Vector3 } from 'three';
-import { DEG, dirFromAngles, wrapAngle } from '../engine/math';
+import { DEG, clamp, dirFromAngles, wrapAngle } from '../engine/math';
 import { U } from '../physics/PlayerMovement';
 import { SOLID_BULLET, createTrace } from '../physics/CollisionWorld';
 import { activeGun, eyePos, ownedWeapons, type Combatant, type UserCmd } from '../state/Combatant';
@@ -219,7 +219,7 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
     if ((cmd.attack || cmd.attack2) && !frozen && !busy && ctx.now >= a.readyAt && ctx.now >= a.nextAttack)
       knife(ctx, c, !cmd.attack);
   } else if (isNade(a.active)) {
-    updateNade(ctx, c, cmd, frozen || busy);
+    updateNade(ctx, c, cmd, dt, frozen || busy);
   }
   a.triggerHeld = cmd.attack;
   a.trigger2Held = cmd.attack2;
@@ -325,7 +325,11 @@ function knife(ctx: SimContext, c: Combatant, stab: boolean): void {
   } else ctx.bus.emit('knife', { who: c, stab, hit: 'none' });
 }
 
-function updateNade(ctx: SimContext, c: Combatant, cmd: UserCmd, blocked: boolean): void {
+/** O tyle na sekundę siła rzutu zbliża się do tej z wciśniętych przycisków; dzięki temu puszczenie ich niejednocześnie nie psuje rzutu. */
+const POWER_RATE = 1.3;
+const nadePower = (cmd: UserCmd): number => (cmd.attack && cmd.attack2 ? 0.5 : cmd.attack ? 1 : 0);
+
+function updateNade(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: number, blocked: boolean): void {
   const a = c.arms;
   const kind = a.active as NadeId;
   if (a.nadeThrownAt > a.drawStart) {
@@ -352,14 +356,13 @@ function updateNade(ctx: SimContext, c: Combatant, cmd: UserCmd, blocked: boolea
     if (held && ctx.now >= a.readyAt && !a.triggerHeld && !a.trigger2Held) {
       a.nadeState = 1;
       a.nadePullAt = ctx.now;
-      a.nadePower = cmd.attack ? 1 : 0.3;
+      a.nadePower = nadePower(cmd);
       ctx.bus.emit('nadePin', { who: c });
     }
     return;
   }
   if (held) {
-    const target = cmd.attack && cmd.attack2 ? 0.62 : cmd.attack ? 1 : 0.3;
-    a.nadePower = target;
+    a.nadePower += clamp(nadePower(cmd) - a.nadePower, -POWER_RATE * dt, POWER_RATE * dt);
     return;
   }
   if (ctx.now - a.nadePullAt < 0.32) return;

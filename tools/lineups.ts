@@ -37,7 +37,7 @@ for (const l of map.lineups) {
     from.y = map.groundAt(from.x, from.z);
     if (!stands(from) && (ox || oz)) continue;
     const straight = Math.atan2(from.x - l.target.x, from.z - l.target.z);
-    for (const power of [1, 0.62, 0.3])
+    for (const power of [1, 0.5, 0])
       for (let dy = -0.12; dy <= 0.121; dy += 0.03)
         for (let pitch = -0.2; pitch <= 1.2; pitch += 0.03) {
           const yaw = straight + dy;
@@ -59,7 +59,7 @@ for (const n of map.nades) {
   const kinds: NadeId[] = n.kind ? [n.kind] : ['smoke', 'flash'];
   const err = kinds.map((k) => {
     let m = Infinity;
-    for (const power of [1, 0.62, 0.3]) for (let pitch = -0.15; pitch <= 1.05; pitch += 0.09) m = Math.min(m, miss(k, n.from, n.to, yaw, pitch, power));
+    for (const power of [1, 0.5, 0]) for (let pitch = -0.15; pitch <= 1.05; pitch += 0.05) m = Math.min(m, miss(k, n.from, n.to, yaw, pitch, power));
     return `${k} ${m.toFixed(1)}${m > (k === 'molotov' ? 2 : 2.6) ? ' ZA DALEKO' : ''}`;
   });
   console.log(`${n.id}: ${err.join(', ')}`);

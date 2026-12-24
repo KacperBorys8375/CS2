@@ -22,7 +22,10 @@ const RISE = 1;
 /** Grubość miękkiego brzegu w komórkach. */
 const EDGE = 1.9;
 const REFRESH = 1 / 20;
-const REFILL = 1.3;
+/** Dziura po HE zaczyna zarastać po pół sekundy, a po pięciu nie ma po niej śladu. */
+const REFILL = 2.5;
+const REFILL_FROM = 0.5;
+const REFILL_SPREAD = 2;
 
 export const HOLE_TIME = 0.6;
 export const HOLE_RADIUS = 0.24;
@@ -253,11 +256,11 @@ export class SmokeVolume {
       const amp = clamp((r - d) / (r * 0.22), 0, 1);
       if (amp < this.blast[i] * 0.5) continue;
       this.blast[i] = amp;
-      this.blastAt[i] = now + 0.35 + 1.1 * (1 - d / r);
+      this.blastAt[i] = now + REFILL_FROM + REFILL_SPREAD * (1 - d / r);
       hit = true;
     }
     if (!hit) return;
-    this.changeUntil = Math.max(this.changeUntil, now + 0.35 + 1.1 + REFILL);
+    this.changeUntil = Math.max(this.changeUntil, now + REFILL_FROM + REFILL_SPREAD + REFILL);
     this.nextRefresh = 0;
   }
 

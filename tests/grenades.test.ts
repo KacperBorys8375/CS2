@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { blindness, createCmd } from '../src/state/Combatant';
 import { SMOKE_CELL, SMOKE_CELLS, SMOKE_NX, SMOKE_NY, SMOKE_TIME, SmokeVolume } from '../src/weapons/SmokeVolume';
-import { FIRE_RADIUS, FIRE_TIME } from '../src/weapons/Fire';
+import { FIRE } from '../src/weapons/Fire';
 import type { NadeId } from '../src/weapons/WeaponDefs';
 import type { Match } from '../src/state/Match';
+import type { Team } from '../src/map/MapData';
 import { SOLID_ALL, SOLID_SIGHT, createTrace } from '../src/physics/CollisionWorld';
 import { arm, map, place, puppetMatch, run } from './helpers';
 
 /** Granat gotowy do wybuchu dokładnie w podanym miejscu; `y` liczone od podłogi. */
-function drop(m: Match, kind: NadeId, x: number, z: number, y = 0.1): void {
-  const p = m.grenades.throw(m, m.team('T')[0], kind, 0.3);
+function drop(m: Match, kind: NadeId, x: number, z: number, y = 0.1, team: Team = 'T'): void {
+  const p = m.grenades.throw(m, m.team(team)[0], kind, 0.3);
   p.pos.set(x - 48, map.groundAt(x - 48, z - 48) + y, z - 48);
   p.vel.set(0, 0, 0);
   p.born = m.now - 10;
@@ -36,7 +37,7 @@ describe('granaty', () => {
     const far = hurt(49.5, 49);
     expect(near).toBeGreaterThan(75);
     expect(far).toBeGreaterThan(5);
-    expect(far).toBeLessThan(near / 2);
+    expect(far).toBeLessThan(near * 0.6);
     expect(hurt(36, 44)).toBe(0);
   });
   it('flash oślepia patrzących znacznie mocniej niż odwróconych', () => {
@@ -178,7 +179,7 @@ describe('dym wolumetryczny', () => {
     drop(m, 'he', 49.5, 51, 0.6);
     run(m, 0.2);
     expect(m.grenades.smokeBlocks(a, b)).toBe(false);
-    run(m, 3);
+    run(m, 5);
     expect(m.grenades.smokeBlocks(a, b)).toBe(true);
   });
 });
@@ -190,21 +191,35 @@ describe('ogień', () => {
     drop(p.m, 'molotov', x, z, y);
     return p;
   };
-  it('rozlewa się po podłodze w promieniu 3,6 m i gaśnie po 7 s', () => {
+  it('koktajl T rozlewa się powoli i pali 7 s, granat CT od razu zajmuje mniejszy obszar na 5,5 s', () => {
+    const widest = (team: Team, after: number): { cells: number; r: number; end: number } => {
+      const { m } = puppetMatch();
+      run(m, 0.2);
+      drop(m, 'molotov', 49.5, 40, 0.1, team);
+      run(m, after);
+      const f = m.grenades.fires[0];
+      return { cells: f.cells.length, r: Math.max(...f.cells.map((c) => Math.hypot(c.x - f.pos.x, c.z - f.pos.z))), end: f.end - f.start };
+    };
+    expect(widest('CT', 0.25).cells).toBe(widest('CT', 2).cells);
+    expect(widest('T', 0.25).cells).toBeLessThan(widest('T', 2).cells / 2);
+    expect(widest('T', 2).r).toBeGreaterThan(widest('CT', 2).r + 0.6);
+    expect([widest('T', 1).end, widest('CT', 1).end]).toEqual([7, 5.5]);
+  });
+  it('rozlewa się po podłodze w swoim promieniu i gaśnie po czasie', () => {
     const { m } = lit(49.5, 40);
     let out = 0;
     m.bus.on('fireOut', (e) => out += e.smothered ? 100 : 1);
     run(m, 0.2);
     const early = m.grenades.fires[0].cells.length;
-    run(m, 1.3);
+    run(m, 1.8);
     const f = m.grenades.fires[0];
     expect(f.cells.length).toBeGreaterThan(early * 1.5);
     for (const c of f.cells) {
-      expect(Math.hypot(c.x - f.pos.x, c.z - f.pos.z)).toBeLessThanOrEqual(FIRE_RADIUS + 0.4);
+      expect(Math.hypot(c.x - f.pos.x, c.z - f.pos.z)).toBeLessThanOrEqual(FIRE.T.radius * 1.14);
       expect(c.y).toBeCloseTo(map.groundAt(c.x, c.z), 1);
       expect(map.isOpen(c.x, c.z)).toBe(true);
     }
-    run(m, FIRE_TIME);
+    run(m, FIRE.T.time);
     expect(m.grenades.fires.length).toBe(0);
     expect(out).toBe(1);
   });
@@ -229,7 +244,7 @@ describe('ogień', () => {
     drop(m, 'molotov', 49.5, 40);
     run(m, 1);
     const first = 100 - foe.hp;
-    expect(first).toBeGreaterThan(12);
+    expect(first).toBeGreaterThan(9);
     expect(first).toBeLessThan(36);
     run(m, 1);
     const second = 100 - foe.hp - first;

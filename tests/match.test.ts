@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BOMB_TIME, DEFUSE_KIT_TIME, DEFUSE_TIME, PLANT_TIME, type Match } from '../src/state/Match';
-import { SHOP, denyReason, lossBonus, priceFor, purchase, settleRound, START_MONEY } from '../src/state/Economy';
+import { SHOP, denyReason, lossBonus, moneyRules, priceFor, purchase, settleRound, winReward, START_MONEY } from '../src/state/Economy';
 import { weaponName } from '../src/weapons/WeaponDefs';
 import { createCombatant, freshGun, type Combatant } from '../src/state/Combatant';
 import type { Team } from '../src/map/MapData';
@@ -186,16 +186,32 @@ describe('rundy', () => {
 
 describe('ekonomia', () => {
   it('bonus za porażki rośnie do $3400', () => {
-    expect([0, 1, 2, 3, 4, 9].map(lossBonus)).toEqual([1400, 1900, 2400, 2900, 3400, 3400]);
+    expect([0, 1, 2, 3, 4, 9].map((n) => lossBonus(n))).toEqual([1400, 1900, 2400, 2900, 3400, 3400]);
   });
-  it('T z podłożoną bombą dostają $800 więcej po porażce', () => {
+  it('skrzydłowi mają własne stawki i niższy limit kasy', () => {
+    const rules = moneyRules('wingman');
+    expect([lossBonus(1, rules), winReward('elimination', rules), winReward('defuse', rules)]).toEqual([2300, 2750, 3000]);
+    const c = createCombatant(0, 'c', 'CT', false);
+    c.money = 7000;
+    settleRound([c], 'CT', 'defuse', true, { T: 1, CT: 1 }, rules);
+    expect(c.money).toBe(8000);
+  });
+  it('każdy poległy T daje na koniec rundy $50 każdemu z CT, także po przegranej', () => {
+    const [t1, t2, ct] = [createCombatant(0, 'a', 'T', false), createCombatant(1, 'b', 'T', false), createCombatant(2, 'c', 'CT', false)];
+    for (const c of [t1, t2, ct]) c.money = 0;
+    t1.alive = false;
+    settleRound([t1, t2, ct], 'T', 'bomb', true, { T: 1, CT: 1 });
+    expect(ct.money).toBe(1900 + 50);
+    expect(t1.money).toBe(3500);
+  });
+  it('T z podłożoną bombą dostają $600 więcej po porażce', () => {
     const pay = (bomb: boolean): number => {
       const t = createCombatant(0, 't', 'T', false);
       t.money = 0;
       settleRound([t], 'CT', 'defuse', bomb, { T: 1, CT: 1 });
       return t.money;
     };
-    expect(pay(true) - pay(false)).toBe(800);
+    expect(pay(true) - pay(false)).toBe(600);
   });
   it('sklep pilnuje drużyny, pieniędzy, limitów i dopłaty do hełmu', () => {
     const c = createCombatant(0, 'x', 'CT', false);
@@ -235,14 +251,16 @@ describe('ekonomia', () => {
     t.money = 6000;
     expect(denyReason(t, 'm4a1s')).toMatch(/drużyny/);
   });
-  it('za każdego zabitego T cała drużyna CT dostaje $50', () => {
+  it('nagroda za zabójstwo jest od razu, a $50 za poległego T dopiero z końcem rundy', () => {
     const { m } = puppetMatch({ teamSize: 2 });
     run(m, 0.2);
     const [a, b] = m.team('CT');
     a.money = b.money = 0;
     kill(m, m.team('T')[0], a);
-    expect(a.money).toBe(350);
-    expect(b.money).toBe(50);
+    expect([a.money, b.money]).toEqual([300, 0]);
+    kill(m, m.team('T')[1], a);
+    run(m, 0.1);
+    expect(b.money).toBe(3250 + 100);
   });
   it('kupować można tylko w strefie i w czasie zakupów', () => {
     const { m } = puppetMatch();

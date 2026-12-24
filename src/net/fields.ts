@@ -105,7 +105,7 @@ export const PUBLIC: readonly Field[] = [
   f('u16', (c) => c.arms.penalty, (c, v) => (c.arms.penalty = v), 60),
   f('f32', (c) => c.flashStart, (c, v) => (c.flashStart = v)),
   f('f32', (c) => c.flashUntil, (c, v) => (c.flashUntil = v)),
-  f('u8', (c) => c.flashPower, (c, v) => (c.flashPower = v), 200),
+  f('u8', (c) => c.flashPower, (c, v) => (c.flashPower = v), 120),
   f('u16', (c) => c.planting, (c, v) => (c.planting = v), 4000),
   f('u16', (c) => c.defusing, (c, v) => (c.defusing = v), 4000),
   f('f32', (c) => c.spottedUntil, (c, v) => (c.spottedUntil = v)),

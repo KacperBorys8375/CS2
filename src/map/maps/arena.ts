@@ -321,12 +321,12 @@ export function buildArena(): MapDef {
       ],
     },
     lineups: [
-      lineup('Dym na zachodnie wyjście CT', 'smoke', 'A', [40.2, 54, 0], [41.4, 34.6, 1], [-0.062, -0.08, 0.62], 'Spod ściany hali: odcina połowę obrony od bombsite’u.'),
-      lineup('Dym na wschodnie wyjście CT', 'smoke', 'A', [56, 52.4, 0], [54.6, 34.6, 1], [0.078, -0.02, 0.62], 'Lustrzany rzut spod blaszanej ściany.'),
-      lineup('Dym z bazy T na rampę', 'smoke', 'A', [50.2, 67.6, 0], [48, 42.4, 1], [0.087, 0.88, 0.62], 'Nad bramą, prosto pod wiszący kontener. Dobry na start rundy.'),
-      lineup('Flash z nabrzeża', 'flash', 'A', [62.2, 53.4, 0], [51.4, 41, 1], [0.717, 0.82, 1], 'Przelatuje nad blaszaną ścianą i oślepia cały bombsite.'),
-      lineup('Mołotow za skrzynie', 'molotov', 'A', [44, 49.2, 0], [48, 37.4, 1], [-0.267, 0.28, 0.62], 'Pali kryjówkę między skrzyniami a zielonym kontenerem.'),
-      lineup('Dym na bramę T', 'smoke', 'A', [55.4, 33.8, 1], [48.6, 58, 0], [2.988, 0.43, 1], 'Obrona: zatrzymuje szybkie wejście placem.'),
+      lineup('Dym na zachodnie wyjście CT', 'smoke', 'A', [40.2, 54, 0], [41.4, 34.6, 1], [-0.062, 0.16, 0.5], 'Spod ściany hali: odcina połowę obrony od bombsite’u.'),
+      lineup('Dym na wschodnie wyjście CT', 'smoke', 'A', [56, 52.4, 0], [54.6, 34.6, 1], [0.078, 0.07, 0.5], 'Lustrzany rzut spod blaszanej ściany.'),
+      lineup('Dym z bazy T na rampę', 'smoke', 'A', [50.2, 67, 0], [48, 42.4, 1], [0.089, 1.06, 1], 'Nad bramą, prosto pod wiszący kontener. Dobry na start rundy.'),
+      lineup('Flash z nabrzeża', 'flash', 'A', [63.4, 53.4, 0], [51.4, 41, 1], [0.769, 0.76, 1], 'Przelatuje nad blaszaną ścianą i oślepia cały bombsite.'),
+      lineup('Mołotow za skrzynie', 'molotov', 'A', [44, 49.2, 0], [48, 37.4, 1], [-0.267, 0.46, 0.5], 'Pali kryjówkę między skrzyniami a zielonym kontenerem.'),
+      lineup('Dym na bramę T', 'smoke', 'A', [55.4, 33.8, 1], [48.6, 58, 0], [2.988, 0.37, 1], 'Obrona: zatrzymuje szybkie wejście placem.'),
     ],
     shots: [
       [[48, 8, 71], [48, 6.5, 58], [48, 2, 44], [48, 3.5, 36]],

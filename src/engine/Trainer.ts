@@ -148,7 +148,7 @@ export class Trainer {
       this.stand.position.copy(l.from).setY(l.from.y + 0.03);
       this.stand.scale.setScalar(0.45);
       this.stand.visible = true;
-      this.tip.replaceChildren(el('b', '', `${this.lineup + 1}/${list.length} ${l.name}`), el('span', '', l.tip), el('span', 'how', l.power < 0.6 ? 'Podrzut: prawy przycisk' : 'Pełny rzut: lewy przycisk'));
+      this.tip.replaceChildren(el('b', '', `${this.lineup + 1}/${list.length} ${l.name}`), el('span', '', l.tip), el('span', 'how', l.power > 0.75 ? 'Pełny rzut: lewy przycisk' : l.power > 0.25 ? 'Pół siły: oba przyciski myszy' : 'Podrzut: prawy przycisk'));
       return l;
     } else return null;
     return true;

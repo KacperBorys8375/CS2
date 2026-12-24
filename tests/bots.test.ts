@@ -286,6 +286,7 @@ describe('zakupy', () => {
         c.money = money;
         c.armor = 0;
         c.helmet = c.kit = false;
+        c.receipts.length = 0;
         Object.assign(c.arms, { primary: null, secondary: freshGun(team === 'T' ? 'glock' : 'usp'), taser: null, nades: { he: 0, flash: 0, smoke: 0, molotov: 0, decoy: 0 } });
         botBuy(m, c, plan, false, rollTaste(m.rng));
         expect(c.money).toBeGreaterThanOrEqual(0);

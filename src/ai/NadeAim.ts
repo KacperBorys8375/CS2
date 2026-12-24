@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { yawTo } from '../engine/math';
 import type { CollisionWorld } from '../physics/CollisionWorld';
+import { U } from '../physics/PlayerMovement';
 import { NADE_GRAVITY, predictThrow } from '../weapons/Grenades';
 import { NADES, type NadeId } from '../weapons/WeaponDefs';
 
@@ -12,7 +13,7 @@ export interface NadeThrow {
   power: number;
 }
 
-const POWERS = [1, 0.62, 0.3];
+const POWERS = [1, 0.5, 0];
 /** Próbnych lotów na tick. */
 const PER_TICK = 2;
 const at = new Vector3();
@@ -39,8 +40,8 @@ export class NadeAim {
     const dist = Math.hypot(to.x - from.x, to.z - from.z);
     // Zaczynamy od rzutów, które na płaskim terenie doleciałyby mniej więcej tam, gdzie trzeba.
     for (const power of POWERS) {
-      const v = 17 * (0.3 + 0.7 * power);
-      for (let pitch = -0.15; pitch <= 1.05; pitch += 0.1) {
+      const v = 675 * U * (0.3 + 0.7 * power);
+      for (let pitch = -0.15; pitch <= 1.05; pitch += 0.05) {
         const up = pitch + 0.17 * (1 - Math.abs(pitch) / 1.57);
         const vy = v * Math.sin(up);
         const drop = Math.max(0.2, from.y - to.y);
@@ -52,7 +53,7 @@ export class NadeAim {
     }
     this.tries.sort((a, b) => a.miss - b.miss);
     // Reszta to odbicia od ścian; sprawdzamy tylko najbliższe trafienia.
-    this.tries.length = Math.min(this.tries.length, 22);
+    this.tries.length = Math.min(this.tries.length, 28);
   }
 
   /** `null` = jeszcze szuka, `false` = nie da się dorzucić. */

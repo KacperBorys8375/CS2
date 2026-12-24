@@ -962,8 +962,8 @@ export class Bot {
       return;
     }
     if (n.stage === 1) {
-      if (n.power > 0.5) cmd.attack = true;
-      if (n.power < 0.9) cmd.attack2 = true;
+      if (n.power > 0.25) cmd.attack = true;
+      if (n.power < 0.75) cmd.attack2 = true;
       if (c.arms.nadeState === 1 && match.now - c.arms.nadePullAt > 0.38 && off < 1.2 * DEG) {
         cmd.attack = cmd.attack2 = false;
         n.stage = 2;

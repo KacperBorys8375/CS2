@@ -1,6 +1,7 @@
 /** Granaty: lot z odbiciami, HE, flash, dym i ogień. Kształt dymu i ognia liczą SmokeVolume i Fire. */
 import { Vector3 } from 'three';
 import { clamp, dirFromAngles } from '../engine/math';
+import { U } from '../physics/PlayerMovement';
 import { SOLID_PLAYER, SOLID_SIGHT, createTrace, type CollisionWorld } from '../physics/CollisionWorld';
 import { eyePos, type Combatant } from '../state/Combatant';
 import type { SimContext } from '../state/Sim';
@@ -8,8 +9,11 @@ import { FireSystem, type Fire } from './Fire';
 import { HOLE_TIME, SmokeVolume, type SmokeHole } from './SmokeVolume';
 import { GUNS, NADES, startPistol, type GunId, type NadeId } from './WeaponDefs';
 
-export const NADE_GRAVITY = 8.4;
-const THROW_SPEED = 17;
+/** Jak w CS2: granat spada 0,4 raza wolniej niż gracz, a pełny rzut ma 675 jednostek na sekundę. */
+export const NADE_GRAVITY = 320 * U;
+const THROW_SPEED = 675 * U;
+/** Rzut przejmuje więcej niż całą prędkość rzucającego — stąd siła rzutu z rozbiegu i z wyskoku. */
+const RUN_THROW = 1.25;
 const RADIUS = 0.06;
 const BOUNCE = 0.45;
 /** Tyle metrów gęstego dymu całkowicie zasłania widok. */
@@ -17,7 +21,14 @@ export const SMOKE_OPAQUE = 1.1;
 /** Tyle sekund granat pozorujący udaje strzelaninę. */
 const DECOY_TIME = 15;
 /** Promień, w którym HE wymiata dym. */
-export const HE_CLEAR = 4.2;
+export const HE_CLEAR = 240 * U;
+const HE_DAMAGE = 99;
+const HE_RADIUS = 350 * U;
+/** Kąt od błysku (stopnie), ile trwa pełna biel i całe oślepienie z bliska. */
+const FLASH_TABLE: readonly [number, number, number][] = [[53, 1.88, 4.87], [72, 0.45, 3.4], [101, 0.08, 1.95], [181, 0.08, 0.95]];
+/** Od tylu metrów flash zaczyna słabnąć i na takiej odległości przestaje działać. */
+const FLASH_NEAR = 6;
+const FLASH_FAR = 70;
 const MAX_HOLES = 24;
 
 export interface Projectile {
@@ -64,20 +75,16 @@ export class GrenadeSystem {
     return this.fire.fires;
   }
 
-  /** Prędkość początkowa rzutu; `power` 1 = pełny rzut, 0.35 = podrzut. */
+  /** Prędkość początkowa rzutu; `power` 1 = pełny rzut, 0.5 = oba przyciski, 0 = podrzut. */
   static throwVelocity(yaw: number, pitch: number, power: number, playerVel: Vector3, out: Vector3): Vector3 {
     // Jak w CS: rzut leci nieco powyżej celownika, tym bardziej im bliżej horyzontu.
     const p = pitch + (10 * Math.PI) / 180 * (1 - Math.abs(pitch) / (Math.PI / 2));
     dirFromAngles(yaw, p, out).multiplyScalar(THROW_SPEED * (0.3 + 0.7 * power));
-    return out.addScaledVector(playerVel, 1.1);
+    return out.addScaledVector(playerVel, RUN_THROW);
   }
 
   throw(ctx: SimContext, who: Combatant, kind: NadeId, power: number): Projectile {
-    eyePos(who, eye);
-    dirFromAngles(who.yaw, who.pitch, look);
-    b.copy(eye).addScaledVector(look, 0.4);
-    if (power < 0.6) b.y -= 0.3;
-    ctx.world.traceBox(eye, b, ext, SOLID_PLAYER, tr);
+    release(ctx.world, eyePos(who, eye), who.yaw, who.pitch, power);
     const vel = GrenadeSystem.throwVelocity(who.yaw, who.pitch, power, who.body.vel, new Vector3());
     const p: Projectile = {
       id: this.nextId++,
@@ -168,7 +175,7 @@ export class GrenadeSystem {
     });
     if (ctx.now >= d.end) {
       ctx.bus.emit('decoyEnd', { pos: p.pos.clone() });
-      this.hurtAround(ctx, p, 6, 2);
+      this.hurtAround(ctx, p, 5, 3);
       return true;
     }
     if (ctx.now < d.nextAt) return false;
@@ -216,30 +223,30 @@ export class GrenadeSystem {
   private explode(ctx: SimContext, p: Projectile): void {
     this.blowSmoke(ctx, p.pos, HE_CLEAR);
     ctx.bus.emit('explosion', { pos: p.pos.clone(), big: false });
-    this.hurtAround(ctx, p, 98, 3.1);
+    this.hurtAround(ctx, p, HE_DAMAGE, HE_RADIUS);
   }
 
-  /** Obrażenia obszarowe: `peak` w środku, zanik gaussowski o szerokości `sigma` metrów. */
-  private hurtAround(ctx: SimContext, p: Projectile, peak: number, sigma: number): void {
+  /** Obrażenia obszarowe: `peak` w środku, malejące równo do zera na odległości `reach` metrów. */
+  private hurtAround(ctx: SimContext, p: Projectile, peak: number, reach: number): void {
     a.copy(p.pos);
     a.y += 0.15;
     for (const c of ctx.combatants) {
       if (!c.alive || (c.team === p.owner.team && c !== p.owner)) continue;
       b.set(c.body.pos.x, c.body.pos.y + c.body.height * 0.6, c.body.pos.z);
       const d = a.distanceTo(b);
-      if (d > 9) continue;
+      if (d >= reach) continue;
       let vis = ctx.world.clear(a, b, SOLID_SIGHT) ? 1 : 0;
       if (!vis) {
         eyePos(c, b);
         vis = ctx.world.clear(a, b, SOLID_SIGHT) ? 0.7 : 0;
       }
       if (!vis) continue;
-      const dmg = peak * Math.exp(-(d * d) / (2 * sigma * sigma)) * vis;
+      const dmg = peak * (1 - d / reach) * vis;
       if (dmg < 1) continue;
       ctx.damage(c, p.owner, {
         amount: dmg,
         group: 'chest',
-        armorPen: 0.6,
+        armorPen: 0.575,
         weapon: p.kind,
         tag: 0.6,
         dir: b.clone().sub(a).normalize(),
@@ -255,24 +262,19 @@ export class GrenadeSystem {
       if (!c.alive) continue;
       eyePos(c, eye);
       const d = a.distanceTo(eye);
-      if (d > 40 || !ctx.world.clear(a, eye, SOLID_SIGHT) || this.smokeBlocks(a, eye)) continue;
+      if (d > FLASH_FAR || !ctx.world.clear(a, eye, SOLID_SIGHT) || this.smokeBlocks(a, eye)) continue;
       b.copy(a).sub(eye).normalize();
       dirFromAngles(c.yaw, c.pitch, look);
       const ang = (Math.acos(clamp(b.dot(look), -1, 1)) * 180) / Math.PI;
-      let dur: number;
-      let power: number;
-      if (ang < 53) [dur, power] = [4.6, 1];
-      else if (ang < 72) [dur, power] = [3.2, 0.95];
-      else if (ang < 101) [dur, power] = [1.8, 0.7];
-      else [dur, power] = [0.7, 0.35];
-      const fall = clamp(1.15 - d / 36, 0, 1);
-      dur *= fall;
-      power *= Math.min(1, fall * 1.4);
+      const [, full, total] = FLASH_TABLE.find((r) => ang < r[0])!;
+      const fall = clamp((FLASH_FAR - d) / (FLASH_FAR - FLASH_NEAR), 0, 1);
+      const dur = total * fall;
       if (dur < 0.15 || ctx.now + dur < c.flashUntil) continue;
       c.flashStart = ctx.now;
       c.flashUntil = ctx.now + dur;
-      c.flashPower = power;
-      ctx.bus.emit('flashed', { who: c, amount: power * Math.min(1, dur / 2) });
+      // Nachylenie zaniku: biel trzyma się przez `full` sekund, potem równo gaśnie. Z daleka od razu jest słabsza.
+      c.flashPower = (total / (total - full)) * Math.min(1, fall * 1.6);
+      ctx.bus.emit('flashed', { who: c, amount: Math.min(1, dur / 2.6) });
     }
   }
 
@@ -308,6 +310,14 @@ export class GrenadeSystem {
     this.holes.length = 0;
     this.fire.clear();
   }
+}
+
+/** Miejsce, w którym granat opuszcza rękę (wynik w `tr.end`); im słabszy rzut, tym niżej. */
+function release(world: CollisionWorld, from: Vector3, yaw: number, pitch: number, power: number): void {
+  dirFromAngles(yaw, pitch, look);
+  b.copy(from).addScaledVector(look, 16 * U);
+  b.y -= 12 * U * (1 - power);
+  world.traceBox(from, b, ext, SOLID_PLAYER, tr);
 }
 
 /** Czy w ostatnim kroku granat dotknął podłoża (a nie ściany). */
@@ -357,8 +367,8 @@ export function predictThrow(
   out: Vector3,
   shatters = false,
 ): Vector3 {
-  dirFromAngles(yaw, pitch, look);
-  simPos.copy(from).addScaledVector(look, 0.4);
+  release(world, from, yaw, pitch, power);
+  simPos.copy(tr.end);
   GrenadeSystem.throwVelocity(yaw, pitch, power, ZERO, simVel);
   const dt = 1 / 32;
   for (let t = 0; t < time; t += dt) {
@@ -370,11 +380,7 @@ export function predictThrow(
 
 /** Tor rzutu, jaki wyszedłby w tej chwili z ręki; zwraca liczbę zapisanych punktów. Ostatni to miejsce wybuchu. */
 export function previewThrow(world: CollisionWorld, who: Combatant, kind: NadeId, power: number, out: Vector3[]): number {
-  eyePos(who, eye);
-  dirFromAngles(who.yaw, who.pitch, look);
-  b.copy(eye).addScaledVector(look, 0.4);
-  if (power < 0.6) b.y -= 0.3;
-  world.traceBox(eye, b, ext, SOLID_PLAYER, tr);
+  release(world, eyePos(who, eye), who.yaw, who.pitch, power);
   simPos.copy(tr.end);
   GrenadeSystem.throwVelocity(who.yaw, who.pitch, power, who.body.vel, simVel);
   const { fuse } = NADES[kind];

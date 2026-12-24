@@ -4,29 +4,42 @@ import { GUNS, NADES, NADE_LIMIT, NADE_ORDER, isGun, isNade, nadePrice, startPis
 import { freshGun, heldGun, type Combatant, type GunState } from './Combatant';
 import { magOf } from './Perks';
 import type { RoundEndReason } from './Events';
+import type { ModeId } from './Modes';
 
 export const START_MONEY = 800;
 export const OVERTIME_MONEY = 10000;
 export const MAX_MONEY = 16000;
 export const PLANT_REWARD = 300;
 export const DEFUSE_REWARD = 300;
-export const PLANT_LOSS_BONUS = 800;
-/** Każdy zabity T dokłada tyle do kasy każdemu z CT. */
+export const PLANT_LOSS_BONUS = 600;
+/** Za każdego T, który zginął w rundzie, tyle dostaje na jej koniec każdy z CT — także po przegranej. */
 export const CT_TEAM_REWARD = 50;
-const LOSS_BASE = 1400;
-const LOSS_STEP = 500;
 const LOSS_MAX = 4;
+/** Tyle granatów można kupić w jednej rundzie, nawet jeśli wcześniejsze już poleciały. */
+const NADES_PER_ROUND = 4;
 
-export function lossBonus(streak: number): number {
-  return LOSS_BASE + LOSS_STEP * Math.min(LOSS_MAX, Math.max(0, streak));
+/** Stawki trybu: wygrana, wygrana bombą, bonus za przegraną, jego wzrost i największa kasa. */
+export interface MoneyRules {
+  win: number;
+  bombWin: number;
+  loss: number;
+  lossStep: number;
+  max: number;
+}
+const CLASSIC_MONEY: MoneyRules = { win: 3250, bombWin: 3500, loss: 1400, lossStep: 500, max: MAX_MONEY };
+const WINGMAN_MONEY: MoneyRules = { win: 2750, bombWin: 3000, loss: 2000, lossStep: 300, max: 8000 };
+export const moneyRules = (mode: ModeId): MoneyRules => (mode === 'wingman' ? WINGMAN_MONEY : CLASSIC_MONEY);
+
+export function lossBonus(streak: number, rules = CLASSIC_MONEY): number {
+  return rules.loss + rules.lossStep * Math.min(LOSS_MAX, Math.max(0, streak));
 }
 
-export function winReward(reason: RoundEndReason): number {
-  return reason === 'bomb' || reason === 'defuse' ? 3500 : 3250;
+export function winReward(reason: RoundEndReason, rules = CLASSIC_MONEY): number {
+  return reason === 'bomb' || reason === 'defuse' ? rules.bombWin : rules.win;
 }
 
-export function addMoney(c: Combatant, amount: number): void {
-  c.money = Math.min(MAX_MONEY, Math.max(0, c.money + amount));
+export function addMoney(c: Combatant, amount: number, max = MAX_MONEY): void {
+  c.money = Math.min(max, Math.max(0, c.money + amount));
 }
 
 /**
@@ -39,15 +52,18 @@ export function settleRound(
   reason: RoundEndReason,
   bombPlanted: boolean,
   streaks: Record<Team, number>,
+  rules = CLASSIC_MONEY,
 ): Record<Team, number> {
   const loser: Team = winner === 'T' ? 'CT' : 'T';
-  const lost = lossBonus(streaks[loser]);
+  const lost = lossBonus(streaks[loser], rules);
+  const fallen = CT_TEAM_REWARD * players.filter((c) => c.team === 'T' && !c.alive).length;
   for (const c of players) {
-    if (c.team === winner) addMoney(c, winReward(reason));
+    if (c.team === 'CT') addMoney(c, fallen, rules.max);
+    if (c.team === winner) addMoney(c, winReward(reason, rules), rules.max);
     else {
       // T, którzy przeżyli do końca czasu bez bomby, nie dostają nic.
       if (reason === 'time' && c.team === 'T' && c.alive) continue;
-      addMoney(c, lost + (c.team === 'T' && bombPlanted ? PLANT_LOSS_BONUS : 0));
+      addMoney(c, lost + (c.team === 'T' && bombPlanted ? PLANT_LOSS_BONUS : 0), rules.max);
     }
   }
   return {
@@ -111,7 +127,7 @@ export const SHOP: ShopItem[] = [
   { id: 'flash', name: 'Flashbang', category: 'nades', team: 'both', desc: 'Oślepia (maks. 2)' },
   { id: 'smoke', name: 'Granat dymny', category: 'nades', team: 'both', desc: 'Zasłona dymna 18 s' },
   { id: 'molotov', name: 'Koktajl Mołotowa', category: 'nades', team: 'T', desc: 'Podpala teren na 7 s' },
-  { id: 'molotov', name: 'Granat zapalający', category: 'nades', team: 'CT', desc: 'Podpala teren na 7 s' },
+  { id: 'molotov', name: 'Granat zapalający', category: 'nades', team: 'CT', desc: 'Rozlewa się od razu, pali 5,5 s' },
   { id: 'decoy', name: 'Granat pozorujący', category: 'nades', team: 'both', desc: 'Udaje strzały Twojej broni' },
 ];
 
@@ -137,6 +153,7 @@ export function denyReason(c: Combatant, id: ItemId): string | null {
   } else if (isNade(id)) {
     if (a.nades[id] >= NADES[id].max) return 'Maksymalna liczba';
     if (nadeCount(c) >= NADE_LIMIT) return `Limit ${NADE_LIMIT} granatów`;
+    if (c.receipts.filter((r) => isNade(r.id)).length >= NADES_PER_ROUND) return `Limit ${NADES_PER_ROUND} granatów na rundę`;
   } else if (id === 'kevlar') {
     if (c.armor >= 100) return 'Już posiadasz';
   } else if (id === 'helmet') {
@@ -146,7 +163,6 @@ export function denyReason(c: Combatant, id: ItemId): string | null {
   return null;
 }
 
-/** Realizuje zakup; zwraca broń, którą trzeba upuścić (zastąpioną), albo null. */
 /** Czy rzecz jest nadal nieużywana, czyli czy sklep przyjmie ją z powrotem. */
 export function unused(c: Combatant, id: ItemId): boolean {
   if (isGun(id)) {
@@ -180,6 +196,7 @@ export function refund(c: Combatant, id: ItemId): boolean {
   return true;
 }
 
+/** Realizuje zakup; zwraca broń, którą trzeba upuścić (zastąpioną), albo null. */
 export function purchase(c: Combatant, id: ItemId): { ok: boolean; replaced: GunState | null } {
   if (denyReason(c, id)) return { ok: false, replaced: null };
   const price = priceFor(c, id);

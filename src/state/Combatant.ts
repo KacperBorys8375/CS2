@@ -283,5 +283,5 @@ export function blindness(c: Combatant, now: number): number {
   if (now >= c.flashUntil) return 0;
   const total = c.flashUntil - c.flashStart;
   const left = (c.flashUntil - now) / total;
-  return Math.min(1, left * 1.8) * c.flashPower;
+  return Math.min(1, left * c.flashPower);
 }

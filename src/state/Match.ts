@@ -12,10 +12,11 @@ import { Perception } from '../ai/Perception';
 import { BotDirector } from '../ai/BotDirector';
 import { studies } from '../ai/Study';
 import type { Difficulty } from '../ai/Difficulty';
-import { createArms, createCmd, createCombatant, eyePos, freshGun, ownedWeapons, type Combatant, type GunState, type UserCmd } from './Combatant';
+import { Blast, BLAST_REACH, BLAST_SPEED, blastDamage } from './Blast';
+import { blindness, createArms, createCmd, createCombatant, eyePos, freshGun, ownedWeapons, type Combatant, type GunState, type UserCmd } from './Combatant';
 import type { RadioLine, RadioOrder } from './Radio';
 import {
-  CT_TEAM_REWARD, DEFUSE_REWARD, MAX_MONEY, OVERTIME_MONEY, PLANT_REWARD, START_MONEY, addMoney, denyReason, purchase, refund, settleRound, type ItemId,
+  DEFUSE_REWARD, MAX_MONEY, OVERTIME_MONEY, PLANT_REWARD, START_MONEY, addMoney, denyReason, moneyRules, purchase, refund, settleRound, type ItemId,
 } from './Economy';
 import { EventBus, type RoundEndReason } from './Events';
 import { MODES, type ModeDef, type ModeId } from './Modes';
@@ -79,6 +80,8 @@ const END_DELAY = 6;
 const WAVE_END_DELAY = 3.5;
 const WAVE_DROPS = 10;
 const BOMB_RADIUS = 1.7;
+/** Tak oślepiony strzelec dostaje znaczek przy zabójstwie. */
+const BLIND_KILL = 0.7;
 /** Prędkość upadku (m/s), od której boli — ok. 5,4 m wysokości. */
 const SAFE_FALL = 580 * U;
 
@@ -134,6 +137,10 @@ export class Match implements SimContext {
   /** Która dogrywka trwa; 0 = regulaminowy czas. */
   overtime = 0;
   private wasPlanted = false;
+  private blast: Blast | null = null;
+  /** Chwila wybuchu i zawodnicy, do których fala już dotarła. */
+  private blastAt = 0;
+  private readonly blasted = new Set<number>();
   /** Przetrwanie: ilu wrogów zostało w tej fali, razem z tymi, którzy dopiero wejdą. */
   foesLeft = 0;
   private foesQueued = 0;
@@ -256,6 +263,7 @@ export class Match implements SimContext {
     this.liveStart = this.phaseEnd;
     this.lastEnd = null;
     this.wasPlanted = false;
+    this.blast = null;
     this.grenades.clear();
     if (this.mode.waves) return this.startBreak(resetGear);
     this.drops.length = 0;
@@ -401,7 +409,7 @@ export class Match implements SimContext {
       c.helmet = true;
     }
     if (on('nades')) for (const n of ['flash', 'he'] as const) c.arms.nades[n] = Math.max(1, c.arms.nades[n]);
-    if (on('cash')) addMoney(c, PERK_CASH);
+    if (on('cash')) this.pay(c, PERK_CASH);
     if (on('mag')) {
       for (const s of GUN_SLOTS) {
         const g = c.arms[s];
@@ -607,8 +615,8 @@ export class Match implements SimContext {
     // Bot prowadzony przez gracza gra na jego konto.
     mvp = mvp?.pilot ?? mvp;
     if (mvp) mvp.stats.mvps++;
-    if (this.mode.waves) for (const c of this.team('CT')) addMoney(c, winner === 'CT' ? waveReward(this.round) : 0);
-    else this.lossStreak = settleRound(this.combatants, winner, reason, this.wasPlanted, this.lossStreak);
+    if (this.mode.waves) for (const c of this.team('CT')) this.pay(c, winner === 'CT' ? waveReward(this.round) : 0);
+    else this.lossStreak = settleRound(this.combatants, winner, reason, this.wasPlanted, this.lossStreak, moneyRules(this.mode.id));
     this.lastEnd = { winner, reason, mvp };
     this.bus.emit('roundEnd', { winner, reason, mvp });
   }
@@ -652,6 +660,10 @@ export class Match implements SimContext {
       this.bus.emit('halfTime', {});
     }
     this.startRound(swap);
+  }
+
+  private pay(c: Combatant, amount: number): void {
+    addMoney(c, amount, moneyRules(this.mode.id).max);
   }
 
   private resetGearAll(money: number): void {
@@ -873,7 +885,7 @@ export class Match implements SimContext {
     this.bomb.state = 'defused';
     this.bomb.carrier = c;
     c.stats.defuses++;
-    addMoney(c, DEFUSE_REWARD);
+    this.pay(c, DEFUSE_REWARD);
     this.bus.emit('bombDefused', { who: c });
     this.endRound('CT', 'defuse');
   }
@@ -884,7 +896,7 @@ export class Match implements SimContext {
     c.arms.c4 = false;
     switchTo(this, c, bestWeapon(c));
     c.stats.plants++;
-    addMoney(c, PLANT_REWARD);
+    this.pay(c, PLANT_REWARD);
     const b = this.bomb;
     b.state = 'planted';
     b.carrier = null;
@@ -924,6 +936,7 @@ export class Match implements SimContext {
       }
       return;
     }
+    if (b.state === 'exploded') return this.spreadBlast();
     if (b.state !== 'planted') return;
     if (this.now >= b.explodeAt) {
       this.explodeBomb();
@@ -947,15 +960,36 @@ export class Match implements SimContext {
     this.bus.emit('explosion', { pos: b.pos.clone(), big: true });
     const over = this.phase === 'over';
     if (!over) this.endRound('T', 'bomb');
+    this.blastAt = this.now;
+    this.blasted.clear();
+    this.spreadBlast();
+  }
+
+  /** Droga fali od podłożonej bomby; liczona raz, przy pierwszym pytaniu. */
+  private blastField(): Blast {
+    if (!this.blast || !this.blast.from.equals(this.bomb.pos)) this.blast = new Blast(this.nav, this.bomb.pos.clone());
+    return this.blast;
+  }
+
+  /** Ile zdrowia zabrałby zawodnikowi wybuch w miejscu, w którym teraz stoi. */
+  blastHurt(c: Combatant): number {
+    const { state } = this.bomb;
+    return state === 'planted' || state === 'exploded' ? Math.floor(blastDamage(this.blastField().pathTo(c.body.pos))) : 0;
+  }
+
+  /** Czoło fali dociera do kolejnych zawodników. */
+  private spreadBlast(): void {
+    const front = (this.now - this.blastAt) * BLAST_SPEED;
+    if (front > BLAST_REACH + BLAST_SPEED) return;
+    const field = this.blastField();
     for (const c of this.combatants) {
-      if (!c.alive) continue;
-      const d = c.body.pos.distanceTo(b.pos);
-      const dmg = 500 * Math.exp(-(d * d) / (2 * 10 * 10));
-      if (dmg > 1) {
-        this.damage(c, null, {
-          amount: dmg, group: 'chest', armorPen: 0.6, weapon: 'bomb', dir: v1.copy(c.body.pos).sub(b.pos).normalize().clone(),
-        });
-      }
+      if (!c.alive || this.blasted.has(c.id)) continue;
+      const path = field.pathTo(c.body.pos);
+      if (path > front) continue;
+      this.blasted.add(c.id);
+      const amount = blastDamage(path);
+      if (amount < 1) continue;
+      this.damage(c, null, { amount, group: 'chest', armorPen: 1, weapon: 'bomb', dir: v1.copy(c.body.pos).sub(this.bomb.pos).setY(0.4).normalize().clone() });
     }
   }
 
@@ -1198,7 +1232,7 @@ export class Match implements SimContext {
     }
     let armorHit = false;
     const covered = victim.armor > 0 && info.group !== 'legs' && (info.group !== 'head' || victim.helmet);
-    if (covered && info.weapon !== 'fall') {
+    if (covered && info.weapon !== 'fall' && info.weapon !== 'bomb') {
       armorHit = true;
       const through = dmg * info.armorPen;
       let cost = (dmg - through) * 0.5;
@@ -1249,8 +1283,7 @@ export class Match implements SimContext {
         if (has(attacker, 'rush')) attacker.rushUntil = this.now + RUSH_TIME;
         if (info.group === 'head') credit.stats.headshots++;
         const w = info.weapon;
-        addMoney(attacker, w === 'knife' ? 1500 : w !== 'bomb' && w !== 'fall' && isGun(w) ? GUNS[w].killReward : 300);
-        if (attacker.team === 'CT') for (const c of this.team('CT')) addMoney(c, CT_TEAM_REWARD);
+        this.pay(attacker, w === 'knife' ? 1500 : w !== 'bomb' && w !== 'fall' && isGun(w) ? GUNS[w].killReward : 300);
       } else attacker.stats.kills--;
     }
     const a = victim.arms;
@@ -1269,7 +1302,7 @@ export class Match implements SimContext {
       headshot: info.group === 'head',
       wallbang: info.wallbang ?? false,
       throughSmoke: info.throughSmoke ?? false,
-      blind: attacker ? attacker.flashUntil - this.now > 0.8 && attacker.flashPower > 0.6 : false,
+      blind: attacker !== null && blindness(attacker, this.now) >= BLIND_KILL,
       dir: info.dir,
     });
     this.director.onKill(victim, attacker);
