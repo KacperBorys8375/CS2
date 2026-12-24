@@ -4,6 +4,7 @@ import type { Team } from '../map/MapData';
 import { createBody, eyeHeight, STAND_HEIGHT, type MoveBody, type MoveCmd } from '../physics/PlayerMovement';
 import { DEFAULT_LOADOUT, type Loadout } from '../weapons/Skins';
 import { GUNS, GUN_SLOTS, NADE_ORDER, startPistol, type GunId, type NadeId, type Slot, type WeaponId } from '../weapons/WeaponDefs';
+import type { Punch } from '../weapons/Recoil';
 
 export interface UserCmd extends MoveCmd {
   pitch: number;
@@ -49,9 +50,11 @@ export interface Arms {
   reloadStart: number;
   reloadEnd: number;
   recoilIndex: number;
-  /** Aktualny odrzut broni w stopniach — kule lecą dokładnie w ten punkt. */
-  punch: { yaw: number; pitch: number };
-  inaccFire: number;
+  /** Aktualne wychylenie lufy w stopniach (kule lecą dokładnie w ten punkt) i jego prędkość. */
+  punch: Punch;
+  punchVel: Punch;
+  /** Kara celności w miliradianach: postawa, skok, lądowanie i ogień. Spada z czasem do wartości dla postawy. */
+  penalty: number;
   lastShot: number;
   shots: number;
   zoom: number;
@@ -168,7 +171,8 @@ export function createArms(team: Team, loadout: Loadout = DEFAULT_LOADOUT): Arms
     reloadEnd: 0,
     recoilIndex: 0,
     punch: { yaw: 0, pitch: 0 },
-    inaccFire: 0,
+    punchVel: { yaw: 0, pitch: 0 },
+    penalty: 0,
     lastShot: -10,
     shots: 0,
     zoom: 0,

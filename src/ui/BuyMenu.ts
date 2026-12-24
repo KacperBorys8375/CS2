@@ -32,10 +32,13 @@ const NADE_LIMIT = `Limit ${MAX_NADES} granatów`;
 const REFRESH_MS = 100;
 
 /** Celność 0–1 z rozrzutu na stojąco; snajperki liczone z lunetą. */
-const accuracy = (g: GunDef): number => Math.max(0.08, 1 - (g.inaccStand + g.spread) / 12);
+const accuracy = (g: GunDef): number => {
+  const a = g.kind === 'sniper' ? g.alt : g.acc;
+  return Math.max(0.08, 1 - (a.stand + a.spread) / 18);
+};
 
 const STATS: { name: string; value: (g: GunDef) => number; text: (g: GunDef) => string }[] = [
-  { name: 'Obrażenia', value: (g) => (g.damage * (g.pellets ?? 1)) / 120, text: (g) => (g.pellets ? `${g.pellets} × ${g.damage}` : String(g.damage)) },
+  { name: 'Obrażenia', value: (g) => (g.damage * (g.pellets?.length ?? 1)) / 120, text: (g) => (g.pellets ? `${g.pellets.length} × ${g.damage}` : String(g.damage)) },
   { name: 'Szybkostrzelność', value: (g) => g.rpm / 900, text: (g) => String(g.rpm) },
   { name: 'Celność', value: accuracy, text: (g) => String(Math.round(accuracy(g) * 100)) },
   { name: 'Mobilność', value: (g) => (g.speed - 180) / 65, text: (g) => String(g.speed) },
@@ -320,7 +323,7 @@ export class BuyMenu {
         f.append(el('div', 'bar', bar));
         body.push(f);
       }
-      body.push(fact('Magazynek', `${g.mag} / ${g.reserve}`), fact('Za zabójstwo', `$${g.killReward}`));
+      body.push(fact('Magazynek', String(g.mag)), fact(g.shellReload ? 'Zapas nabojów' : 'Zapasowe magazynki', String(g.reserve)), fact('Za zabójstwo', `$${g.killReward}`));
     } else if (isNade(id)) body.push(fact('Można nieść', String(NADES[id].max)), fact('Wszystkich granatów', `maks. ${MAX_NADES}`));
     else if (id === 'kit') body.push(fact('Bez zestawu', '10 s'), fact('Z zestawem', '5 s'));
     else body.push(fact('Pancerz', '100'), fact('Ochrona głowy', id === 'helmet' ? 'tak' : 'nie'));

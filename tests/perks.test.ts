@@ -79,9 +79,9 @@ describe('atuty: działanie', () => {
     const speed = maxSpeedOf(h);
     const ak = GUNS.ak47;
     h.body.vel.set(5, 0, 0);
-    const wild = inaccuracyOf(h, ak, 5);
+    const wild = inaccuracyOf(h, ak.acc, 5);
     h.perks = bit('mag') | bit('reload') | bit('sprint') | bit('steady');
-    expect(inaccuracyOf(h, ak, 5)).toBeLessThan(wild * 0.8);
+    expect(inaccuracyOf(h, ak.acc, 5)).toBeLessThan(wild * 0.8);
     h.body.vel.set(0, 0, 0);
     expect(magOf(h, ak)).toBe(39);
     expect(magOf(h, GUNS.r8)).toBe(GUNS.r8.mag);

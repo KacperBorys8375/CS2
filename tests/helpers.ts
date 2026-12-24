@@ -46,7 +46,7 @@ export function arm(m: Match, c: Combatant, id: GunId): void {
   const g = freshGun(id);
   c.arms.primary = null;
   c.arms[GUNS[id].slot] = g;
-  Object.assign(c.arms, { active: id, readyAt: m.now, nextAttack: m.now, recoilIndex: 0, inaccFire: 0, zoom: 0, triggerHeld: false });
+  Object.assign(c.arms, { active: id, readyAt: m.now, nextAttack: m.now, recoilIndex: 0, punch: { yaw: 0, pitch: 0 }, punchVel: { yaw: 0, pitch: 0 }, penalty: 0, zoom: 0, triggerHeld: false });
 }
 
 const a = new Vector3();

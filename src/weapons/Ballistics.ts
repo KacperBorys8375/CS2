@@ -2,12 +2,12 @@
 import { Vector3 } from 'three';
 import { dirFromAngles } from '../engine/math';
 import { SOLID_BULLET, createTrace, type Brush } from '../physics/CollisionWorld';
-import { JUMP_SPEED } from '../physics/PlayerMovement';
-import type { Combatant } from '../state/Combatant';
+import { JUMP_SPEED, U } from '../physics/PlayerMovement';
+import { heldGun, type Combatant } from '../state/Combatant';
 import { has } from '../state/Perks';
 import type { HitGroup } from '../state/Events';
 import type { SimContext } from '../state/Sim';
-import type { GunDef } from './WeaponDefs';
+import type { Accuracy, GunDef } from './WeaponDefs';
 
 export interface Hitbox {
   group: HitGroup;
@@ -149,6 +149,7 @@ export function fireGun(
   yaw: number,
   pitch: number,
   inaccuracy: number,
+  acc: Accuracy = def.acc,
 ): void {
   // Rozrzut: niezależne losowanie kary i bazowego rozrzutu, jednostajne po promieniu (jak w CS).
   dirFromAngles(yaw, pitch, aim);
@@ -157,16 +158,17 @@ export function fireGun(
   const a1 = ctx.rng.next() * Math.PI * 2;
   const a2 = ctx.rng.next() * Math.PI * 2;
   const r1 = ctx.rng.next() * inaccuracy;
-  const r2 = ctx.rng.next() * def.spread * 0.001;
+  const r2 = ctx.rng.next() * acc.spread * 0.001;
   const ix = Math.cos(a1) * r1;
   const iy = Math.sin(a1) * r1;
-  const n = def.pellets ?? 1;
+  const n = def.pellets?.length ?? 1;
   const to: Vector3[] = [];
   for (let i = 0; i < n; i++) {
-    // Kara celności jest wspólna dla całej wiązki, rozrzut losuje każda śrucina.
-    const a = i ? ctx.rng.next() * Math.PI * 2 : a2;
-    const r = i ? ctx.rng.next() * def.spread * 0.001 : r2;
-    dir.copy(aim).addScaledVector(right, ix + Math.cos(a) * r).addScaledVector(up, iy + Math.sin(a) * r).normalize();
+    // Wiązka śrucin ma stały układ, a kara celności przesuwa ją w całości.
+    const ring = def.pellets?.[i];
+    const sx = ring ? ring[0] * acc.spread * 0.001 : Math.cos(a2) * r2;
+    const sy = ring ? ring[1] * acc.spread * 0.001 : Math.sin(a2) * r2;
+    dir.copy(aim).addScaledVector(right, ix + sx).addScaledVector(up, iy + sy).normalize();
     to.push(fireBullet(ctx, who, def, from));
   }
   // Dym otwieramy dopiero po policzeniu trafień, żeby pierwsza kula liczyła się jako strzał przez dym.
@@ -174,11 +176,26 @@ export function fireGun(
   ctx.bus.emit('shot', { who, weapon: def.id, from: from.clone(), to: to[0], pellets: n > 1 ? to : undefined });
 }
 
+/** Co tyle metrów obrażenia maleją o `rangeMod`. */
+const FALLOFF = 500 * U;
+/** Kula przebije najwyżej tyle przeszkód i nie grubszą niż ta (m). */
+const MAX_HOLES = 4;
+const MAX_DEPTH = 90 * U;
+/** Grubość ciała na drodze kuli. */
+const BODY_DEPTH = 12 * U;
+
+/** Ile obrażeń zabiera przeszkoda: stała część, cena za wejście i rosnąca z kwadratem grubości. `soft` — miękkość materiału. */
+function toll(power: number, penetration: number, depth: number, soft: number): number {
+  const d = depth / U;
+  return power * 0.16 + (11.25 / penetration + (d * d) / 24) / soft;
+}
+
 /** Lot pocisku w kierunku `dir`; zwraca punkt, w którym się zatrzymał. */
 function fireBullet(ctx: SimContext, who: Combatant, def: GunDef, from: Vector3): Vector3 {
   origin.copy(from);
   let travelled = 0;
-  let factor = 1;
+  let power = def.damage;
+  let holes = 0;
   let wallbang = false;
   let ignore: Brush | null = null;
   hitIds.length = 0;
@@ -203,24 +220,27 @@ function fireBullet(ctx: SimContext, who: Combatant, def: GunDef, from: Vector3)
       const dist = travelled + hit.t;
       const pos = origin.clone().addScaledVector(dir, hit.t);
       const mul = hit.group === 'head' ? def.headMul : GROUP_MUL[hit.group];
-      const amount = def.damage * mul * factor * Math.pow(def.rangeMod, dist / 12.7);
+      power *= Math.pow(def.rangeMod, hit.t / FALLOFF);
       if (def.kind !== 'taser') ctx.bus.emit('blood', { pos, dir: dir.clone(), head: hit.group === 'head' });
       ctx.damage(victim, who, {
-        amount,
+        amount: power * mul,
         group: hit.group,
         armorPen: def.armorPen,
         weapon: def.id,
         dir: dir.clone(),
-        tag: def.tag,
+        tag: def.tag[hit.group === 'legs' ? 1 : 0],
         wallbang,
         throughSmoke: ctx.grenades.smokeBlocks(from, pos),
       });
-      factor *= def.kind === 'sniper' ? 0.8 : 0.5;
       // Elektroda paralizatora zostaje w ciele.
-      if (factor < 0.2 || def.kind === 'taser') {
+      power = def.kind === 'taser' ? 0 : power - toll(power, def.penetration, BODY_DEPTH, 0.9);
+      if (power < 1 || ++holes > MAX_HOLES) {
         end.copy(pos);
         break;
       }
+      // Dalszy lot liczymy od ciała, żeby nie policzyć dwa razy tej samej drogi.
+      travelled = dist;
+      origin.copy(pos);
       continue;
     }
     if (tr.fraction >= 1 || !tr.brush) {
@@ -233,8 +253,9 @@ function fireBullet(ctx: SimContext, who: Combatant, def: GunDef, from: Vector3)
     ctx.bus.emit('impact', { pos: tr.end.clone(), normal: tr.normal.clone(), mat: brush.mat, exit: false });
     if (brush.penetration <= 0 || def.penetration <= 0) break;
     const thick = ctx.world.thickness(brush, tr.end, dir);
-    factor *= Math.max(0, 0.92 - (brush.penetration * thick) / def.penetration);
-    if (factor < 0.12) break;
+    power *= Math.pow(def.rangeMod, wallT / FALLOFF);
+    power -= thick > MAX_DEPTH ? power : toll(power, def.penetration, thick, 1.65 / brush.penetration);
+    if (power < 1 || ++holes > MAX_HOLES) break;
     wallbang = true;
     travelled += wallT + thick;
     origin.copy(tr.end).addScaledVector(dir, thick + 0.01);
@@ -245,25 +266,29 @@ function fireBullet(ctx: SimContext, who: Combatant, def: GunDef, from: Vector3)
   return end.clone();
 }
 
+/** Drugi tryb broni: z lunetą albo w serii. */
+export function altMode(c: Combatant, def: GunDef): boolean {
+  if (def.zoom) return c.arms.zoom > 0;
+  return def.burst !== undefined && (heldGun(c.arms, def.id)?.burst ?? false);
+}
+
+/** Kara, do której dąży `arms.penalty`: zależy od postawy, a w powietrzu jest największa. */
+export function basePenalty(c: Combatant, acc: Accuracy): number {
+  if (!c.body.onGround) return acc.stand + acc.jump;
+  return c.body.duck > 0.9 ? acc.crouch : acc.stand;
+}
+
 /** Aktualna niecelność w radianach (używana przez pociski i dynamiczny celownik). */
-export function inaccuracyOf(c: Combatant, def: GunDef, maxSpeed: number): number {
-  const a = c.arms;
-  let v = def.inaccStand + (def.inaccCrouch - def.inaccStand) * c.body.duck;
-  if (def.zoom) {
-    if (a.zoom === 0) v += def.zoom.inaccUnscoped;
-    else v *= def.zoom.inaccScoped ?? 1;
-  }
+export function inaccuracyOf(c: Combatant, acc: Accuracy, maxSpeed: number): number {
+  let v = Math.max(c.arms.penalty, basePenalty(c, acc));
+  // Do 34% prędkości strzela się celnie; w biegu kara rośnie niemal skokowo, w chodzie liniowo.
+  const speed = Math.hypot(c.body.vel.x, c.body.vel.z);
+  const r = Math.min(1, Math.max(0, (speed / maxSpeed - 0.34) / 0.61));
+  if (r > 0) v += acc.move * (c.body.walking ? r : Math.pow(r, 0.25)) * (has(c, 'steady') ? 0.65 : 1);
   if (!c.body.onGround) {
     // W szczycie skoku lufa prawie stoi — stąd słynne strzały ze Scouta w locie.
     const k = (Math.sqrt(Math.abs(c.body.vel.y) / JUMP_SPEED) - 0.25) / 0.75;
-    const apex = def.airApex ?? 0.35;
-    v += def.inaccJump * (apex + (1 - apex) * Math.min(1.5, Math.max(0, k)));
-  } else {
-    // Do 34% prędkości strzela się celnie; w biegu kara rośnie niemal skokowo, w chodzie liniowo.
-    const speed = Math.hypot(c.body.vel.x, c.body.vel.z);
-    const r = Math.min(1, Math.max(0, (speed / maxSpeed - 0.34) / 0.61));
-    v += def.inaccMove * (c.body.walking ? r : Math.pow(r, 0.25)) * (has(c, 'steady') ? 0.65 : 1);
+    v += acc.apex + (acc.leap - acc.apex) * Math.min(2, Math.max(0, k));
   }
-  return (v + a.inaccFire) * 0.001;
+  return Math.min(1000, v) * 0.001;
 }
-

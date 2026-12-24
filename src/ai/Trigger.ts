@@ -11,7 +11,7 @@ export function runRange(def: GunDef): number {
   if (def.kind === 'shotgun') return 14;
   if (def.kind === 'taser') return 5;
   // Pistolety różnią się karą za ruch: Tec-9 i Five-SeveN lubią bieg, Deagle nie.
-  if (def.kind === 'pistol') return def.inaccMove < 12 ? 10 : def.inaccMove < 20 ? 7 : 0;
+  if (def.kind === 'pistol') return def.acc.move < 12 ? 10 : def.acc.move < 25 ? 7 : 0;
   return 0;
 }
 
@@ -123,7 +123,7 @@ export class Trigger {
     const running = dist < runRange(def) || dist < 2.2;
     if (!running && speed > maxSpeedOf(c) * (this.calm ? 0.36 : 0.75)) return;
     if (def.zoom?.optic === 'scope' || (def.kind === 'sniper' && def.zoom)) if (a.zoom === 0 && dist > 5) return;
-    const spread = def.pellets ? def.spread * 0.0007 : 0;
+    const spread = def.pellets ? def.acc.spread * 0.0007 : 0;
     if (off > Math.max(size * diff.sloppy, 0.55 * DEG, spread)) {
       // Spust rewolweru ściąga się z wyprzedzeniem, gdy celownik dojeżdża do celu.
       if (def.windup && off < size * diff.sloppy + 2.5 * DEG && dist > 4) cmd.attack = a.cockAt === 0 || now - a.cockAt < def.windup - 0.05;

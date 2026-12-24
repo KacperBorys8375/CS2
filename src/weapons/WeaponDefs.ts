@@ -1,5 +1,6 @@
-/** Definicje arsenału. Prędkości w u/s jak w CS, celność w miliradianach, odrzut w stopniach. */
+/** Definicje arsenału. Prędkości w u/s jak w CS, celność w miliradianach, odrzut z ziarna broni (`Recoil`). */
 import type { Team } from '../map/MapData';
+import { kickTable, pelletRing, type Kick, type RecoilSpec } from './Recoil';
 
 export type GunId =
   | 'glock' | 'usp' | 'p2000' | 'dualies' | 'p250' | 'tec9' | 'fiveseven' | 'cz75' | 'deagle' | 'r8'
@@ -15,6 +16,25 @@ export type GunSlot = 'primary' | 'secondary' | 'taser';
 export const GUN_SLOTS: readonly GunSlot[] = ['primary', 'secondary', 'taser'];
 export type Slot = 'primary' | 'secondary' | 'knife' | 'nade' | 'c4';
 
+/** Celność jednego trybu ognia w miliradianach. */
+export interface Accuracy {
+  /** Rozrzut samej lufy: nie znika nigdy. */
+  spread: number;
+  stand: number;
+  crouch: number;
+  /** Pełna kara w biegu. */
+  move: number;
+  /** Stała kara w powietrzu oraz ta zależna od prędkości pionowej (największa tuż po wybiciu). */
+  jump: number;
+  leap: number;
+  /** Ile z kary `leap` zostaje w najwyższym punkcie skoku. */
+  apex: number;
+  /** Kara za lądowanie na każdy u/s prędkości spadania. */
+  land: number;
+  /** Dodatek za każdy strzał. */
+  fire: number;
+}
+
 export interface GunDef {
   id: GunId;
   name: string;
@@ -29,349 +49,367 @@ export interface GunDef {
   headMul: number;
   /** Mnożnik obrażeń na każde 12,7 m. */
   rangeMod: number;
+  /** Odstęp między strzałami (s) i ta sama wartość w strzałach na minutę. */
+  cycle: number;
   rpm: number;
   auto: boolean;
   mag: number;
+  /** Zapas: liczba pełnych magazynków, a przy ładowaniu po naboju — liczba nabojów. */
   reserve: number;
   reload: number;
   draw: number;
   speed: number;
-  speedZoom?: number;
-  /** Zdolność przebijania (skala tłumienia drewna itp.). */
+  /** Prędkość z lunetą, a u rewolweru z napiętym kurkiem. */
+  speedAlt?: number;
+  /** Mnożnik prędkości podczas strzelania (Negev). */
+  speedFire?: number;
+  /** Moc przebijania: 1 = pistolet, 2 = karabin, 2,5 = snajperka. */
   penetration: number;
-  spread: number;
-  inaccStand: number;
-  inaccCrouch: number;
-  inaccMove: number;
-  /** Kara tuż po wybiciu; w szczycie skoku zostaje z niej `airApex` (domyślnie 0,35). */
-  inaccJump: number;
-  airApex?: number;
-  inaccFire: number;
-  /** Czas (s) wygaszenia 90% kary za ogień. */
-  recovery: number;
-  /** Prędkość trafionego jako ułamek pełnej (spowolnienie po trafieniu). */
-  tag: number;
+  /** Tryb podstawowy i drugi: z lunetą, w serii albo szybki strzał rewolweru. */
+  acc: Accuracy;
+  alt: Accuracy;
+  /** Kopnięcia kolejnych strzałów serii w obu trybach. */
+  kicks: readonly Kick[];
+  altKicks: readonly Kick[];
   /**
-   * `inaccUnscoped` — kara bez lunety. `inaccScoped` — mnożnik rozrzutu z lunetą (celowniki karabinów).
-   * `hold`: strzał nie wyrzuca z lunety. `optic`: `scope` = pełna luneta snajperska, `sight` = celownik optyczny karabinu.
+   * Czas (s) wygaszenia 90% kary: na stojąco i w kucki, a w długiej serii odpowiednio `end`.
+   * Przejście trwa od strzału `from` do `to`.
    */
-  zoom?: { levels: number[]; inaccUnscoped: number; inaccScoped?: number; hold?: boolean; optic?: 'scope' | 'sight'; rpm?: number };
-  /** Rewolwer: spust trzeba przytrzymać tyle sekund, zanim padnie strzał; PPM strzela od razu, ale niecelnie. */
+  recover: { stand: number; crouch: number; standEnd: number; crouchEnd: number; from: number; to: number };
+  /** Prędkość trafionego jako ułamek pełnej: po trafieniu w tułów lub głowę i w nogi. */
+  tag: readonly [body: number, legs: number];
+  /** `hold`: strzał nie wyrzuca z lunety. `optic`: `scope` = pełna luneta snajperska, `sight` = celownik optyczny karabinu. */
+  zoom?: { levels: number[]; hold?: boolean; optic?: 'scope' | 'sight' };
+  /** Rewolwer: spust trzeba przytrzymać tyle sekund, zanim padnie strzał; PPM strzela od razu, ale niecelnie, co `fan` sekund. */
   windup?: number;
-  fan?: { rpm: number; inacc: number };
+  fan?: number;
   /** Seria pod PPM: liczba strzałów, odstęp między nimi i przerwa po serii (s). */
   burst?: { shots: number; gap: number; pause: number };
   /** Zasięg rażenia (m) i czas ładowania po strzale — paralizator. */
   range?: number;
   recharge?: number;
   silenced?: boolean;
-  /** Liczba śrucin na strzał (strzelby). */
-  pellets?: number;
+  /** Śruciny: położenie każdej w wiązce, zawsze to samo (ułamki rozrzutu). */
+  pellets?: readonly (readonly [number, number])[];
   /** Przeładowanie po jednym naboju; `reload` to wtedy czas na nabój. */
   shellReload?: boolean;
-  /** Skumulowany odrzut [yaw°, pitch°] po kolejnych strzałach. */
-  pattern: [number, number][];
 }
 
-/** Wygładzony wzorzec z kilku punktów kontrolnych [strzał, yaw, pitch]. */
-function spray(points: [number, number, number][], n: number): [number, number][] {
-  const out: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    let k = 0;
-    while (k < points.length - 2 && points[k + 1][0] <= i) k++;
-    const p0 = points[Math.max(0, k - 1)];
-    const p1 = points[k];
-    const p2 = points[k + 1];
-    const p3 = points[Math.min(points.length - 1, k + 2)];
-    const t = Math.min(1, Math.max(0, (i - p1[0]) / (p2[0] - p1[0])));
-    const h = (a: number, b: number, c: number, d: number): number =>
-      0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
-    out.push([h(p0[1], p1[1], p2[1], p3[1]), h(p0[2], p1[2], p2[2], p3[2])]);
-  }
-  out[0] = [0, 0];
-  return out;
+type Row = Omit<GunDef, 'rpm' | 'alt' | 'kicks' | 'altKicks' | 'recover' | 'pellets' | 'id'> & {
+  alt?: Partial<Accuracy>;
+  recoil: RecoilSpec;
+  altRecoil?: Partial<RecoilSpec>;
+  recover: [stand: number, crouch: number, standEnd?: number, crouchEnd?: number];
+  /** Strzały, między którymi rośnie czas uspokajania lufy. */
+  ramp?: [number, number];
+  pellets?: [count: number, seed: number];
+};
+
+function build(id: GunId, r: Row): GunDef {
+  const [stand, crouch, standEnd = stand, crouchEnd = crouch] = r.recover;
+  const [from, to] = r.ramp ?? [2, 5];
+  const { recoil, altRecoil, ...rest } = r;
+  const kicks = kickTable(recoil, r.auto);
+  return {
+    ...rest,
+    id,
+    rpm: Math.round(60 / r.cycle),
+    alt: { ...r.acc, ...r.alt },
+    kicks,
+    altKicks: altRecoil ? kickTable({ ...recoil, ...altRecoil }, r.auto) : kicks,
+    recover: { stand, crouch, standEnd, crouchEnd, from, to },
+    pellets: r.pellets ? pelletRing(...r.pellets) : undefined,
+  };
 }
 
-export const GUNS: Record<GunId, GunDef> = {
+/** Kolejność: rozrzut, stojąc, w kucki, bieg, skok, wybicie, lądowanie, strzał, szczyt skoku. */
+const acc = (spread: number, stand: number, crouch: number, move: number, jump: number, leap: number, land: number, fire: number, apex = 0): Accuracy =>
+  ({ spread, stand, crouch, move, jump, leap, apex, land, fire });
+
+const PISTOL_TAG = [0.5, 0.65] as const;
+const HEAVY_TAG = [0.4, 0.55] as const;
+/** Pistolety maszynowe spowalniają trafionego najmocniej ze wszystkich broni. */
+const SMG_TAG = [0.2, 0.2] as const;
+const SHOTGUN_TAG = [0.4, 0.45] as const;
+
+/** Liczby odpowiadają parametrom broni z CS2 (stan z grudnia 2026). */
+const ROWS: Record<GunId, Row> = {
   p2000: {
-    id: 'p2000', name: 'P2000', slot: 'secondary', kind: 'pistol', team: 'CT',
+    name: 'P2000', slot: 'secondary', kind: 'pistol', team: 'CT',
     price: 200, killReward: 300, damage: 35, armorPen: 0.505, headMul: 4, rangeMod: 0.91,
-    rpm: 352, auto: false, mag: 13, reserve: 52, reload: 2.27, draw: 1, speed: 240, penetration: 0.8,
-    spread: 2, inaccStand: 4.9, inaccCrouch: 3.7, inaccMove: 14, inaccJump: 130, inaccFire: 25, recovery: 0.35, tag: 0.5,
-    pattern: spray([[0, 0, 0], [3, 0.4, 2.2], [7, -0.6, 3.6], [13, 0.5, 4.2]], 13),
+    cycle: 0.17, auto: false, mag: 13, reserve: 4, reload: 2.267, draw: 1, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(2, 4.9, 3.68, 13, 94.48, 96.6, 0.191, 50),
+    recoil: { seed: 5426, sway: 0, power: 26 }, recover: [0.3495, 0.2913], ramp: [3, 10],
   },
   dualies: {
-    id: 'dualies', name: 'Dual Berettas', slot: 'secondary', kind: 'pistol', team: 'both',
+    name: 'Dual Berettas', slot: 'secondary', kind: 'pistol', team: 'both',
     price: 300, killReward: 300, damage: 38, armorPen: 0.575, headMul: 4, rangeMod: 0.79,
-    rpm: 500, auto: false, mag: 30, reserve: 120, reload: 3.77, draw: 1.1, speed: 240, penetration: 0.8,
-    spread: 2, inaccStand: 8, inaccCrouch: 6, inaccMove: 16, inaccJump: 135, inaccFire: 14, recovery: 0.45, tag: 0.5,
-    pattern: spray([[0, 0, 0], [4, -0.6, 1.6], [10, 0.8, 3], [18, -0.8, 3.8], [30, 0.6, 4.2]], 30),
+    cycle: 0.12, auto: false, mag: 30, reserve: 2, reload: 3.767, draw: 1, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(2, 7, 5.25, 17.85, 158.42, 95.86, 0.255, 11.16),
+    recoil: { seed: 24563, sway: 20, power: 27, powerVar: 4 }, recover: [0.525, 0.4375], ramp: [3, 10],
   },
   cz75: {
-    id: 'cz75', name: 'CZ75-Auto', slot: 'secondary', kind: 'pistol', team: 'both',
-    price: 500, killReward: 100, damage: 31, armorPen: 0.777, headMul: 4, rangeMod: 0.85,
-    rpm: 600, auto: true, mag: 12, reserve: 12, reload: 2.83, draw: 1.75, speed: 240, penetration: 0.8,
-    spread: 3, inaccStand: 9.5, inaccCrouch: 7.1, inaccMove: 14, inaccJump: 140, inaccFire: 18, recovery: 0.4, tag: 0.5,
-    pattern: spray([[0, 0, 0], [2, 0.3, 2], [5, -0.6, 5], [8, 0.8, 6.8], [12, -0.6, 7.6]], 12),
+    name: 'CZ75-Auto', slot: 'secondary', kind: 'pistol', team: 'both',
+    price: 500, killReward: 300, damage: 31, armorPen: 0.7765, headMul: 4, rangeMod: 0.85,
+    cycle: 0.1, auto: true, mag: 12, reserve: 2, reload: 2.733, draw: 1.833, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(3, 10.43, 7.6, 13.41, 92.96, 96.62, 0.19, 35),
+    recoil: { seed: 9788, sway: 120, power: 31, powerVar: 6 }, recover: [0.2425, 0.2275, 0.3454, 0.2878], ramp: [3, 10],
   },
   r8: {
-    id: 'r8', name: 'R8 Revolver', slot: 'secondary', kind: 'pistol', team: 'both',
+    name: 'R8 Revolver', slot: 'secondary', kind: 'pistol', team: 'both',
     price: 600, killReward: 300, damage: 86, armorPen: 0.932, headMul: 4, rangeMod: 0.94,
-    rpm: 150, auto: false, mag: 8, reserve: 8, reload: 2.27, draw: 1, speed: 220, penetration: 1.4,
-    spread: 0.5, inaccStand: 2.2, inaccCrouch: 1.7, inaccMove: 42, inaccJump: 170, inaccFire: 30, recovery: 0.5, tag: 0.4,
-    windup: 0.2, fan: { rpm: 150, inacc: 68 },
-    pattern: spray([[0, 0, 0], [1, 0.4, 4.6], [8, 0, 5.6]], 8),
+    cycle: 0.5, auto: false, mag: 8, reserve: 2, reload: 2.267, draw: 1.167, speed: 220, speedAlt: 180, penetration: 2, tag: [0.4, 0.4],
+    acc: acc(0.52, 2, 1, 6.5, 53.23, 18.65, 0.13, 50),
+    alt: { spread: 68, stand: 12, crouch: 5, move: 36, land: 0.15, fire: 55 },
+    recoil: { seed: 12345, sway: 40, power: 20 }, altRecoil: { angle: 3, sway: 50, power: 45, powerVar: 6 },
+    recover: [0.9, 0.7, 0.8112, 0.4499], ramp: [3, 10],
+    windup: 0.2, fan: 0.4,
   },
   mp7: {
-    id: 'mp7', name: 'MP7', slot: 'primary', kind: 'smg', team: 'both',
-    price: 1500, killReward: 600, damage: 29, armorPen: 0.625, headMul: 4, rangeMod: 0.85,
-    rpm: 750, auto: true, mag: 30, reserve: 120, reload: 3.13, draw: 1, speed: 220, penetration: 0.8,
-    spread: 0.6, inaccStand: 9.2, inaccCrouch: 6.9, inaccMove: 30, inaccJump: 85, inaccFire: 3.4, recovery: 0.36, tag: 0.55,
-    pattern: spray([[0, 0, 0], [3, -0.2, 1.1], [7, 0.4, 3.4], [12, 1.4, 5], [18, -1, 5.6], [24, 1.2, 6], [30, -0.4, 6.2]], 30),
+    name: 'MP7', slot: 'primary', kind: 'smg', team: 'both',
+    price: 1400, killReward: 600, damage: 30, armorPen: 0.625, headMul: 4, rangeMod: 0.87,
+    cycle: 0.08, auto: true, mag: 30, reserve: 3, reload: 3.167, draw: 1, speed: 220, penetration: 1, tag: SMG_TAG,
+    acc: acc(0.6, 10, 8.5, 19.86, 59.6, 55.41, 0.115, 2.18),
+    recoil: { seed: 61649, sway: 70, power: 16, powerVar: 1 }, recover: [0.4375, 0.3125],
   },
   mp5sd: {
-    id: 'mp5sd', name: 'MP5-SD', slot: 'primary', kind: 'smg', team: 'both',
-    price: 1500, killReward: 600, damage: 27, armorPen: 0.625, headMul: 4, rangeMod: 0.85,
-    rpm: 750, auto: true, mag: 30, reserve: 120, reload: 2.97, draw: 1, speed: 235, penetration: 0.8,
-    spread: 0.6, inaccStand: 9, inaccCrouch: 6.7, inaccMove: 24, inaccJump: 75, inaccFire: 3.1, recovery: 0.34, tag: 0.55,
+    name: 'MP5-SD', slot: 'primary', kind: 'smg', team: 'both',
+    price: 1400, killReward: 600, damage: 28, armorPen: 0.625, headMul: 4, rangeMod: 0.87,
+    cycle: 0.08, auto: true, mag: 30, reserve: 3, reload: 2.967, draw: 1, speed: 235, penetration: 1, tag: SMG_TAG,
+    acc: acc(0.6, 10, 8.5, 30, 59.6, 55.41, 0.115, 2.18),
+    recoil: { seed: 61649, sway: 70, power: 16, powerVar: 1 }, recover: [0.4375, 0.3125],
     silenced: true,
-    pattern: spray([[0, 0, 0], [3, 0.2, 1], [7, -0.5, 3], [12, 0.9, 4.4], [18, -1.2, 5], [24, 0.6, 5.4], [30, 1.2, 5.6]], 30),
   },
   bizon: {
-    id: 'bizon', name: 'PP-Bizon', slot: 'primary', kind: 'smg', team: 'both',
-    price: 1400, killReward: 600, damage: 27, armorPen: 0.575, headMul: 4, rangeMod: 0.8,
-    rpm: 750, auto: true, mag: 64, reserve: 120, reload: 2.43, draw: 1, speed: 240, penetration: 0.8,
-    spread: 1, inaccStand: 10, inaccCrouch: 7.6, inaccMove: 29, inaccJump: 80, inaccFire: 2.9, recovery: 0.37, tag: 0.55,
-    pattern: spray([[0, 0, 0], [4, 0.3, 1.2], [9, -0.7, 3.4], [16, 1, 5], [25, -1.3, 5.6], [36, 1.4, 6], [50, -1, 6.2], [64, 0.8, 6.4]], 64),
+    name: 'PP-Bizon', slot: 'primary', kind: 'smg', team: 'both',
+    price: 1300, killReward: 600, damage: 27, armorPen: 0.63, headMul: 4, rangeMod: 0.8,
+    cycle: 0.08, auto: true, mag: 64, reserve: 2, reload: 2.433, draw: 1.1, speed: 240, penetration: 1, tag: SMG_TAG,
+    acc: acc(1, 14, 10.5, 27.57, 33.47, 45.9, 0.08, 2.88),
+    recoil: { seed: 36387, sway: 70, power: 18, powerVar: 1 }, recover: [0.3316, 0.2368],
   },
   xm1014: {
-    id: 'xm1014', name: 'XM1014', slot: 'primary', kind: 'shotgun', team: 'both',
-    price: 2000, killReward: 900, damage: 20, armorPen: 0.8, headMul: 4, rangeMod: 0.7,
-    rpm: 171, auto: true, mag: 7, reserve: 32, reload: 0.5, draw: 1, speed: 215, penetration: 0.4,
-    spread: 38, inaccStand: 7, inaccCrouch: 5.3, inaccMove: 34, inaccJump: 78, inaccFire: 8, recovery: 0.5, tag: 0.45,
-    pellets: 6, shellReload: true,
-    pattern: spray([[0, 0, 0], [1, 0.3, 3], [4, -0.6, 5.6], [7, 0.4, 6.4]], 7),
+    name: 'XM1014', slot: 'primary', kind: 'shotgun', team: 'both',
+    price: 2000, killReward: 600, damage: 20, armorPen: 0.8, headMul: 4, rangeMod: 0.7,
+    cycle: 0.35, auto: true, mag: 7, reserve: 32, reload: 0.6, draw: 1, speed: 215, penetration: 1, tag: SHOTGUN_TAG,
+    acc: acc(38, 7, 5.25, 36.03, 130.83, 100.38, 0.232, 8.83),
+    recoil: { seed: 24862, sway: 20, power: 80, powerVar: 20 }, recover: [0.5066, 0.3618],
+    pellets: [6, 817955], shellReload: true,
   },
   mag7: {
-    id: 'mag7', name: 'MAG-7', slot: 'primary', kind: 'shotgun', team: 'CT',
+    name: 'MAG-7', slot: 'primary', kind: 'shotgun', team: 'CT',
     price: 1300, killReward: 900, damage: 30, armorPen: 0.75, headMul: 4, rangeMod: 0.45,
-    rpm: 71, auto: false, mag: 5, reserve: 32, reload: 2.47, draw: 1, speed: 225, penetration: 0.4,
-    spread: 40, inaccStand: 8, inaccCrouch: 6, inaccMove: 34, inaccJump: 78, inaccFire: 10, recovery: 0.46, tag: 0.45,
-    pellets: 8,
-    pattern: spray([[0, 0, 0], [1, -0.3, 5], [5, 0, 6]], 5),
+    cycle: 0.85, auto: false, mag: 5, reserve: 3, reload: 2.5, draw: 1, speed: 225, penetration: 1, tag: SHOTGUN_TAG, range: 35.5,
+    acc: acc(40, 7, 5.25, 15.99, 50.09, 52.64, 0.103, 11.19),
+    recoil: { seed: 12518, sway: 20, power: 165, powerVar: 25 }, recover: [0.3997, 0.2855],
+    pellets: [8, 19899236],
   },
   sawedoff: {
-    id: 'sawedoff', name: 'Sawed-Off', slot: 'primary', kind: 'shotgun', team: 'T',
+    name: 'Sawed-Off', slot: 'primary', kind: 'shotgun', team: 'T',
     price: 1100, killReward: 900, damage: 32, armorPen: 0.75, headMul: 4, rangeMod: 0.45,
-    rpm: 71, auto: false, mag: 7, reserve: 32, reload: 0.5, draw: 1, speed: 210, penetration: 0.4,
-    spread: 62, inaccStand: 8, inaccCrouch: 6, inaccMove: 34, inaccJump: 78, inaccFire: 10, recovery: 0.46, tag: 0.45,
-    pellets: 8, shellReload: true,
-    pattern: spray([[0, 0, 0], [1, 0.4, 5.4], [7, 0, 6.4]], 7),
+    cycle: 0.85, auto: false, mag: 7, reserve: 32, reload: 0.467, draw: 1, speed: 210, penetration: 1, tag: SHOTGUN_TAG, range: 35.5,
+    acc: acc(62, 7, 5.25, 16.8, 57.7, 50.12, 0.108, 9.72),
+    recoil: { seed: 1089, sway: 20, power: 143, powerVar: 22 }, recover: [0.4605, 0.3289],
+    pellets: [8, 9571223], shellReload: true,
   },
   m249: {
-    id: 'm249', name: 'M249', slot: 'primary', kind: 'mg', team: 'both',
+    name: 'M249', slot: 'primary', kind: 'mg', team: 'both',
     price: 5200, killReward: 300, damage: 32, armorPen: 0.8, headMul: 4, rangeMod: 0.97,
-    rpm: 750, auto: true, mag: 100, reserve: 200, reload: 5.7, draw: 1.2, speed: 195, penetration: 2,
-    spread: 2, inaccStand: 6.8, inaccCrouch: 5.1, inaccMove: 135, inaccJump: 230, inaccFire: 3.8, recovery: 0.55, tag: 0.4,
-    pattern: spray([[0, 0, 0], [3, 0.3, 1.4], [8, -0.9, 5.2], [14, 1.8, 7.2], [22, -2.4, 7.8], [32, 2.4, 8.2], [44, -1.8, 8.4], [58, 2, 8.6], [76, -2, 8.6], [100, 1.4, 8.8]], 100),
+    cycle: 0.08, auto: true, mag: 100, reserve: 2, reload: 5.7, draw: 1.1, speed: 195, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(2, 7.7, 5.34, 156.25, 279.47, 118.27, 0.398, 3.56),
+    recoil: { seed: 50310, sway: 50, power: 25, powerVar: 2 }, recover: [0.8289, 0.5921],
   },
   negev: {
-    id: 'negev', name: 'Negev', slot: 'primary', kind: 'mg', team: 'both',
+    name: 'Negev', slot: 'primary', kind: 'mg', team: 'both',
     price: 1700, killReward: 300, damage: 35, armorPen: 0.71, headMul: 4, rangeMod: 0.97,
-    rpm: 800, auto: true, mag: 150, reserve: 300, reload: 5.7, draw: 1.2, speed: 150, penetration: 2,
-    spread: 2, inaccStand: 9, inaccCrouch: 6.5, inaccMove: 150, inaccJump: 230, inaccFire: 2.2, recovery: 0.6, tag: 0.35,
-    // Najpierw mocno kopie, potem trzyma się prawie w miejscu — jak w oryginale.
-    pattern: spray([[0, 0, 0], [3, -0.4, 2.4], [7, 1, 6.6], [12, -0.8, 9], [18, 0.3, 9.6], [40, -0.3, 9.7], [90, 0.3, 9.7], [150, -0.2, 9.7]], 150),
+    cycle: 0.075, auto: true, mag: 150, reserve: 2, reload: 5.7, draw: 1.1, speed: 150, speedFire: 0.5, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(2, 10.17, 7.63, 159.14, 292.23, 116.29, 0.409, 30),
+    // Im dłuższa seria, tym celniej: po dziewiątym strzale kara gaśnie błyskawicznie.
+    recoil: { seed: 57966, sway: 0, power: 20, powerVar: 2 }, recover: [0.3, 0.25, 0.1, 0.08], ramp: [9, 12],
   },
   sg553: {
-    id: 'sg553', name: 'SG 553', slot: 'primary', kind: 'rifle', team: 'T',
+    name: 'SG 553', slot: 'primary', kind: 'rifle', team: 'T',
     price: 3000, killReward: 300, damage: 30, armorPen: 1, headMul: 4, rangeMod: 0.98,
-    rpm: 545, auto: true, mag: 30, reserve: 90, reload: 2.77, draw: 1, speed: 210, speedZoom: 150, penetration: 1.3,
-    spread: 0.6, inaccStand: 5.9, inaccCrouch: 4.4, inaccMove: 150, inaccJump: 230, inaccFire: 6.6, recovery: 0.4, tag: 0.45,
-    zoom: { levels: [45], inaccUnscoped: 0, inaccScoped: 0.55, hold: true, optic: 'sight' },
-    pattern: spray([[0, 0, 0], [2, -0.4, 1.2], [4, -1.4, 3.4], [7, -2.8, 6.4], [10, -3.6, 8.2], [14, -2.2, 9], [18, 0.6, 9.4], [22, 2, 9.4], [26, 0.6, 9.8], [30, -1, 9.8]], 30),
+    cycle: 0.11, auto: true, mag: 30, reserve: 3, reload: 2.767, draw: 1, speed: 210, speedAlt: 150, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(0.6, 5.81, 3.81, 136.01, 109, 78.79, 0.188, 7.95),
+    alt: { spread: 0.3, stand: 3.81, crouch: 3.05, fire: 9.2 },
+    recoil: { seed: 43500, sway: 60, power: 28, powerVar: 2 }, altRecoil: { power: 19 }, recover: [0.4529, 0.3792],
+    zoom: { levels: [45], hold: true, optic: 'sight' },
   },
   aug: {
-    id: 'aug', name: 'AUG', slot: 'primary', kind: 'rifle', team: 'CT',
+    name: 'AUG', slot: 'primary', kind: 'rifle', team: 'CT',
     price: 3300, killReward: 300, damage: 28, armorPen: 0.9, headMul: 4, rangeMod: 0.98,
-    rpm: 600, auto: true, mag: 30, reserve: 90, reload: 3.77, draw: 1, speed: 220, speedZoom: 150, penetration: 1.3,
-    spread: 0.5, inaccStand: 5.1, inaccCrouch: 3.8, inaccMove: 135, inaccJump: 220, inaccFire: 6, recovery: 0.38, tag: 0.45,
-    zoom: { levels: [45], inaccUnscoped: 0, inaccScoped: 0.55, hold: true, optic: 'sight' },
-    pattern: spray([[0, 0, 0], [2, 0.2, 0.9], [5, 0.9, 3.8], [8, 0.2, 6], [11, -1.4, 7], [15, -2, 7.4], [19, 0.6, 7.8], [23, 2.4, 7.8], [27, 1.4, 8.2], [30, 0, 8.4]], 30),
+    cycle: 0.1, auto: true, mag: 30, reserve: 3, reload: 3.2, draw: 1.167, speed: 220, speedAlt: 150, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(0.5, 4.9, 3.68, 135.45, 105.99, 101.56, 0.208, 7.29),
+    alt: { spread: 0.3, stand: 3.68, crouch: 3.11, move: 105.45 },
+    recoil: { seed: 24204, sway: 60, power: 24 }, altRecoil: { power: 16 }, recover: [0.4297, 0.3055],
+    zoom: { levels: [45], hold: true, optic: 'sight' },
   },
   g3sg1: {
-    id: 'g3sg1', name: 'G3SG1', slot: 'primary', kind: 'sniper', team: 'T',
+    name: 'G3SG1', slot: 'primary', kind: 'sniper', team: 'T',
     price: 5000, killReward: 300, damage: 80, armorPen: 0.825, headMul: 4, rangeMod: 0.98,
-    rpm: 240, auto: true, mag: 20, reserve: 80, reload: 4.67, draw: 1.2, speed: 215, speedZoom: 120, penetration: 2,
-    spread: 0.3, inaccStand: 3.4, inaccCrouch: 2.6, inaccMove: 150, inaccJump: 240, inaccFire: 14, recovery: 0.5, tag: 0.4,
-    zoom: { levels: [40, 15], inaccUnscoped: 60, hold: true },
-    pattern: spray([[0, 0, 0], [2, 0.4, 2], [6, -0.8, 4.2], [12, 1, 5.4], [20, -0.6, 6]], 20),
+    cycle: 0.25, auto: true, mag: 20, reserve: 2, reload: 4.667, draw: 1, speed: 215, speedAlt: 120, penetration: 2.5, tag: PISTOL_TAG,
+    acc: acc(0.3, 25.8, 19.35, 150.48, 153.77, 107.69, 0.262, 18.61),
+    alt: { stand: 2, crouch: 1.5 },
+    recoil: { seed: 29908, sway: 30, power: 30, powerVar: 4 }, recover: [0.5443, 0.3888],
+    zoom: { levels: [40, 15], hold: true },
   },
   scar20: {
-    id: 'scar20', name: 'SCAR-20', slot: 'primary', kind: 'sniper', team: 'CT',
+    name: 'SCAR-20', slot: 'primary', kind: 'sniper', team: 'CT',
     price: 5000, killReward: 300, damage: 80, armorPen: 0.825, headMul: 4, rangeMod: 0.98,
-    rpm: 240, auto: true, mag: 20, reserve: 80, reload: 3.07, draw: 1.2, speed: 215, speedZoom: 120, penetration: 2,
-    spread: 0.3, inaccStand: 3.4, inaccCrouch: 2.6, inaccMove: 150, inaccJump: 240, inaccFire: 14, recovery: 0.5, tag: 0.4,
-    zoom: { levels: [40, 15], inaccUnscoped: 60, hold: true },
-    pattern: spray([[0, 0, 0], [2, -0.4, 2], [6, 0.8, 4.1], [12, -1, 5.2], [20, 0.6, 5.8]], 20),
+    cycle: 0.25, auto: true, mag: 20, reserve: 2, reload: 3.067, draw: 1, speed: 215, speedAlt: 120, penetration: 2.5, tag: [0.35, 0.4],
+    acc: acc(0.3, 25.8, 19.35, 150.48, 153.77, 107.69, 0.262, 18.61),
+    alt: { stand: 2, crouch: 1.5 },
+    recoil: { seed: 19364, sway: 30, power: 31, powerVar: 4 }, recover: [0.5443, 0.3888],
+    zoom: { levels: [40, 15], hold: true },
   },
   zeus: {
-    id: 'zeus', name: 'Zeus x27', slot: 'taser', kind: 'taser', team: 'both',
+    name: 'Zeus x27', slot: 'taser', kind: 'taser', team: 'both',
     price: 200, killReward: 100, damage: 500, armorPen: 1, headMul: 1, rangeMod: 1,
-    rpm: 60, auto: false, mag: 1, reserve: 0, reload: 1, draw: 0.8, speed: 230, penetration: 0,
-    spread: 2, inaccStand: 2, inaccCrouch: 2, inaccMove: 4, inaccJump: 20, inaccFire: 0, recovery: 0.3, tag: 0.2,
-    range: 4.6, recharge: 30,
-    pattern: spray([[0, 0, 0], [1, 0, 1]], 2),
+    cycle: 0.15, auto: false, mag: 1, reserve: 0, reload: 1, draw: 1, speed: 230, penetration: 0, tag: PISTOL_TAG,
+    acc: acc(0, 6, 5, 13, 10, 0, 0.1, 50),
+    recoil: { seed: 687, sway: 0, power: 0 }, recover: [0.3, 0.3],
+    range: 4.2, recharge: 30,
   },
   glock: {
-    id: 'glock', name: 'Glock-18', slot: 'secondary', kind: 'pistol', team: 'T',
+    name: 'Glock-18', slot: 'secondary', kind: 'pistol', team: 'T',
     price: 200, killReward: 300, damage: 30, armorPen: 0.47, headMul: 4, rangeMod: 0.85,
-    rpm: 400, auto: false, mag: 20, reserve: 120, reload: 2.27, draw: 0.8, speed: 240, penetration: 0.6,
-    spread: 2, inaccStand: 5.6, inaccCrouch: 4.2, inaccMove: 12, inaccJump: 90, inaccFire: 32, recovery: 0.33, tag: 0.65,
+    cycle: 0.15, auto: false, mag: 20, reserve: 3, reload: 2.267, draw: 1, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(2, 5.6, 4.2, 10, 87.87, 96.62, 0.185, 56),
+    alt: { spread: 15, crouch: 3, move: 12.95, fire: 45 },
+    recoil: { seed: 4484, sway: 20, power: 18 }, altRecoil: { power: 30, powerVar: 5 }, recover: [0.2, 0.2, 0.33, 0.33], ramp: [0, 5],
     burst: { shots: 3, gap: 0.05, pause: 0.5 },
-    pattern: spray([[0, 0, 0], [3, 0.2, 2.1], [7, -0.45, 3.9], [12, 0.4, 4.8], [20, -0.2, 5.3]], 20),
   },
   usp: {
-    id: 'usp', name: 'USP-S', slot: 'secondary', kind: 'pistol', team: 'CT',
+    name: 'USP-S', slot: 'secondary', kind: 'pistol', team: 'CT',
     price: 200, killReward: 300, damage: 35, armorPen: 0.505, headMul: 4, rangeMod: 0.91,
-    rpm: 353, auto: false, mag: 12, reserve: 24, reload: 2.17, draw: 0.8, speed: 240, penetration: 0.6,
-    spread: 1.5, inaccStand: 4.9, inaccCrouch: 3.7, inaccMove: 13.9, inaccJump: 96, inaccFire: 38, recovery: 0.35, tag: 0.65,
+    cycle: 0.17, auto: false, mag: 12, reserve: 2, reload: 2.2, draw: 1, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(1.5, 4.9, 3.68, 13.87, 94.48, 96.6, 0.198, 52),
+    recoil: { seed: 5426, sway: 0, power: 23 }, recover: [0.3495, 0.2913], ramp: [3, 10],
     silenced: true,
-    pattern: spray([[0, 0, 0], [3, -0.2, 2.3], [7, 0.4, 4], [12, -0.3, 5]], 12),
   },
   deagle: {
-    id: 'deagle', name: 'Desert Eagle', slot: 'secondary', kind: 'pistol', team: 'both',
+    name: 'Desert Eagle', slot: 'secondary', kind: 'pistol', team: 'both',
     price: 700, killReward: 300, damage: 53, armorPen: 0.932, headMul: 3.9, rangeMod: 0.85,
-    rpm: 267, auto: false, mag: 7, reserve: 35, reload: 2.2, draw: 1, speed: 230, penetration: 1.6,
-    spread: 2, inaccStand: 4.2, inaccCrouch: 3.2, inaccMove: 48, inaccJump: 230, inaccFire: 72, recovery: 0.66, tag: 0.4,
-    pattern: spray([[0, 0, 0], [1, 0.15, 3.1], [3, -0.6, 6.6], [7, 0.7, 8.8]], 7),
+    cycle: 0.225, auto: false, mag: 7, reserve: 3, reload: 2.2, draw: 1, speed: 230, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(2, 4.2, 2.18, 48.1, 40.55, 548.82, 0.043, 72.23, 331.55),
+    recoil: { seed: 1454, sway: 60, power: 48.2, powerVar: 18 }, recover: [0.8112, 0.4499], ramp: [3, 10],
   },
   p250: {
-    id: 'p250', name: 'P250', slot: 'secondary', kind: 'pistol', team: 'both',
+    name: 'P250', slot: 'secondary', kind: 'pistol', team: 'both',
     price: 300, killReward: 300, damage: 38, armorPen: 0.64, headMul: 4, rangeMod: 0.9,
-    rpm: 400, auto: false, mag: 13, reserve: 26, reload: 2.2, draw: 0.8, speed: 240, penetration: 0.8,
-    spread: 2, inaccStand: 7.5, inaccCrouch: 5.7, inaccMove: 13.4, inaccJump: 97, inaccFire: 40, recovery: 0.345, tag: 0.55,
-    pattern: spray([[0, 0, 0], [3, 0.3, 2.6], [7, -0.45, 4.7], [13, 0.3, 5.6]], 13),
+    cycle: 0.15, auto: false, mag: 13, reserve: 3, reload: 2.267, draw: 1, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(2, 9.1, 6.83, 20, 92.96, 96.62, 0.19, 52.45),
+    recoil: { seed: 9788, sway: 10, power: 26, powerVar: 3 }, recover: [0.3454, 0.2878], ramp: [3, 10],
   },
   tec9: {
-    id: 'tec9', name: 'Tec-9', slot: 'secondary', kind: 'pistol', team: 'T',
-    price: 500, killReward: 300, damage: 33, armorPen: 0.906, headMul: 4, rangeMod: 0.83,
-    rpm: 500, auto: false, mag: 18, reserve: 90, reload: 2.5, draw: 0.8, speed: 240, penetration: 0.8,
-    spread: 2, inaccStand: 8.6, inaccCrouch: 6.8, inaccMove: 9, inaccJump: 80, inaccFire: 32, recovery: 0.36, tag: 0.55,
-    pattern: spray([[0, 0, 0], [3, 0.3, 2.4], [8, -0.6, 4.7], [18, 0.5, 5.8]], 18),
+    name: 'Tec-9', slot: 'secondary', kind: 'pistol', team: 'T',
+    price: 500, killReward: 300, damage: 33, armorPen: 0.906, headMul: 4, rangeMod: 0.79,
+    cycle: 0.12, auto: false, mag: 18, reserve: 3, reload: 2.567, draw: 1, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(2, 4.9, 3.68, 3.81, 79.78, 71.17, 0.211, 45),
+    recoil: { seed: 789, sway: 60, power: 23, powerVar: 3 }, recover: [0.391, 0.315], ramp: [3, 10],
   },
   fiveseven: {
-    id: 'fiveseven', name: 'Five-SeveN', slot: 'secondary', kind: 'pistol', team: 'CT',
+    name: 'Five-SeveN', slot: 'secondary', kind: 'pistol', team: 'CT',
     price: 500, killReward: 300, damage: 32, armorPen: 0.9115, headMul: 4, rangeMod: 0.81,
-    rpm: 400, auto: false, mag: 20, reserve: 100, reload: 2.27, draw: 0.8, speed: 240, penetration: 0.8,
-    spread: 2, inaccStand: 7.6, inaccCrouch: 5.9, inaccMove: 10.5, inaccJump: 92, inaccFire: 25, recovery: 0.3, tag: 0.55,
-    pattern: spray([[0, 0, 0], [3, -0.2, 2.1], [8, 0.4, 3.9], [20, -0.3, 5]], 20),
+    cycle: 0.15, auto: false, mag: 20, reserve: 2, reload: 2.267, draw: 1, speed: 240, penetration: 1, tag: PISTOL_TAG,
+    acc: acc(2, 9.1, 6.83, 40, 89.7, 99.88, 0.19, 25),
+    recoil: { seed: 33244, sway: 5, power: 25, powerVar: 4 }, recover: [0.2, 0.2, 0.5, 0.5], ramp: [0, 5],
   },
   mac10: {
-    id: 'mac10', name: 'MAC-10', slot: 'primary', kind: 'smg', team: 'T',
+    name: 'MAC-10', slot: 'primary', kind: 'smg', team: 'T',
     price: 1050, killReward: 600, damage: 29, armorPen: 0.575, headMul: 4, rangeMod: 0.8,
-    rpm: 800, auto: true, mag: 30, reserve: 100, reload: 2.57, draw: 0.95, speed: 240, penetration: 0.6,
-    spread: 0.6, inaccStand: 12.4, inaccCrouch: 9.4, inaccMove: 21, inaccJump: 60, inaccFire: 3.4, recovery: 0.42, tag: 0.55,
-    pattern: spray([[0, 0, 0], [2, 0.1, 0.9], [5, -0.4, 3.4], [9, -1.6, 6.2], [13, 0.6, 7.6], [17, 2.4, 8], [22, -0.9, 8.4], [26, -2.2, 8.5], [30, 0.4, 8.7]], 30),
+    cycle: 0.075, auto: true, mag: 30, reserve: 3, reload: 2.567, draw: 1, speed: 240, penetration: 1, tag: SMG_TAG,
+    acc: acc(0.6, 13.3, 9.98, 13.99, 33.3, 34.99, 0.069, 4.76),
+    recoil: { seed: 34079, sway: 70, power: 18, powerVar: 1 }, recover: [0.3997, 0.2855],
   },
   mp9: {
-    id: 'mp9', name: 'MP9', slot: 'primary', kind: 'smg', team: 'CT',
+    name: 'MP9', slot: 'primary', kind: 'smg', team: 'CT',
     price: 1250, killReward: 600, damage: 26, armorPen: 0.6, headMul: 4, rangeMod: 0.87,
-    rpm: 857, auto: true, mag: 30, reserve: 120, reload: 2.13, draw: 1, speed: 240, penetration: 0.6,
-    spread: 0.6, inaccStand: 9.2, inaccCrouch: 6.9, inaccMove: 20, inaccJump: 65, inaccFire: 3.1, recovery: 0.36, tag: 0.55,
-    pattern: spray([[0, 0, 0], [2, -0.1, 0.9], [5, 0.3, 3], [9, 1.7, 5.4], [13, 0.4, 6.7], [18, -2.1, 7.3], [23, 0.2, 7.7], [30, 1.6, 7.8]], 30),
+    cycle: 0.07, auto: true, mag: 30, reserve: 2, reload: 2.133, draw: 1.2, speed: 240, penetration: 1, tag: SMG_TAG,
+    acc: acc(0.6, 9, 8, 29.04, 50, 37.28, 0.056, 3.7),
+    recoil: { seed: 50729, sway: 70, power: 21, powerVar: 1 }, recover: [0.2579, 0.1842],
   },
   ump45: {
-    id: 'ump45', name: 'UMP-45', slot: 'primary', kind: 'smg', team: 'both',
+    name: 'UMP-45', slot: 'primary', kind: 'smg', team: 'both',
     price: 1200, killReward: 600, damage: 35, armorPen: 0.65, headMul: 4, rangeMod: 0.75,
-    rpm: 666, auto: true, mag: 25, reserve: 100, reload: 3.5, draw: 0.95, speed: 230, penetration: 0.8,
-    spread: 1, inaccStand: 8.9, inaccCrouch: 6.7, inaccMove: 28, inaccJump: 80, inaccFire: 3.9, recovery: 0.38, tag: 0.5,
-    pattern: spray([[0, 0, 0], [2, 0.3, 0.8], [4, 0.6, 3], [6, 1.2, 5.6], [9, 0.8, 8], [12, -1.1, 8.8], [16, -1.3, 9.4], [19, 0.6, 9.5], [22, -0.9, 9.2], [25, 0.8, 9.1]], 25),
+    cycle: 0.09, auto: true, mag: 25, reserve: 3, reload: 3.467, draw: 1, speed: 230, penetration: 1, tag: SMG_TAG,
+    acc: acc(1, 13.43, 10.07, 28.76, 37.25, 47.21, 0.085, 3.42),
+    recoil: { seed: 59299, sway: 40, power: 23, powerVar: 1 }, recover: [0.35, 0.25],
   },
   p90: {
-    id: 'p90', name: 'P90', slot: 'primary', kind: 'smg', team: 'both',
+    name: 'P90', slot: 'primary', kind: 'smg', team: 'both',
     price: 2350, killReward: 300, damage: 26, armorPen: 0.69, headMul: 4, rangeMod: 0.86,
-    rpm: 857, auto: true, mag: 50, reserve: 100, reload: 3.37, draw: 1, speed: 230, penetration: 0.8,
-    spread: 1, inaccStand: 8.9, inaccCrouch: 6.7, inaccMove: 32, inaccJump: 80, inaccFire: 2.9, recovery: 0.37, tag: 0.55,
-    pattern: spray([[0, 0, 0], [3, 0.2, 1.1], [7, 0.5, 3.5], [12, -1.1, 5.6], [18, 0.9, 6.4], [25, 2, 6.8], [33, -1.4, 7], [41, 1.2, 7.1], [50, -0.6, 7.2]], 50),
+    cycle: 0.07, auto: true, mag: 50, reserve: 2, reload: 3.367, draw: 1, speed: 230, penetration: 1, tag: SMG_TAG,
+    acc: acc(1, 13.65, 10.24, 31, 90.08, 104.6, 0.082, 2.85),
+    recoil: { seed: 6213, sway: 70, power: 16, powerVar: 1 }, recover: [0.3721, 0.2658],
   },
   nova: {
-    id: 'nova', name: 'Nova', slot: 'primary', kind: 'shotgun', team: 'both',
+    name: 'Nova', slot: 'primary', kind: 'shotgun', team: 'both',
     price: 1050, killReward: 900, damage: 26, armorPen: 0.5, headMul: 4, rangeMod: 0.7,
-    rpm: 68, auto: false, mag: 8, reserve: 32, reload: 0.5, draw: 1, speed: 220, penetration: 0.4,
-    spread: 40, inaccStand: 7, inaccCrouch: 5.3, inaccMove: 36, inaccJump: 78, inaccFire: 9.7, recovery: 0.46, tag: 0.45,
-    pellets: 9, shellReload: true,
-    pattern: spray([[0, 0, 0], [1, 0.3, 4.6], [8, 0, 6]], 8),
+    cycle: 0.88, auto: false, mag: 8, reserve: 32, reload: 0.467, draw: 1, speed: 220, penetration: 1, tag: SHOTGUN_TAG,
+    acc: acc(40, 7, 5.25, 36.75, 126.31, 109.7, 0.236, 9.72),
+    recoil: { seed: 7763, sway: 20, power: 143, powerVar: 22 }, recover: [0.4605, 0.3289],
+    pellets: [9, 17514], shellReload: true,
   },
   galil: {
-    id: 'galil', name: 'Galil AR', slot: 'primary', kind: 'rifle', team: 'T',
+    name: 'Galil AR', slot: 'primary', kind: 'rifle', team: 'T',
     price: 1800, killReward: 300, damage: 30, armorPen: 0.775, headMul: 4, rangeMod: 0.98,
-    rpm: 666, auto: true, mag: 35, reserve: 90, reload: 3.03, draw: 1, speed: 215, penetration: 1.1,
-    spread: 0.6, inaccStand: 6.9, inaccCrouch: 5.2, inaccMove: 130, inaccJump: 215, inaccFire: 6.8, recovery: 0.37, tag: 0.5,
-    pattern: spray(
-      [[0, 0, 0], [2, -0.1, 0.5], [4, -1, 1.9], [6, -1.1, 4.2], [8, -2, 5.7], [10, -0.6, 6.7], [13, 3, 6.3], [16, 4, 6.6], [19, 1.8, 7.4], [22, -1.6, 7.1], [26, -3, 7.2], [30, 1.2, 7.1], [34, 3.6, 6.8]],
-      35,
-    ),
+    cycle: 0.09, auto: true, mag: 35, reserve: 4, reload: 3.033, draw: 1.1, speed: 215, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(0.6, 8.77, 6.58, 123.56, 149.78, 105.39, 0.256, 7),
+    recoil: { seed: 51191, sway: 70, power: 21, powerVar: 1 }, recover: [0.3, 0.15, 0.5, 0.47],
   },
   famas: {
-    id: 'famas', name: 'FAMAS', slot: 'primary', kind: 'rifle', team: 'CT',
+    name: 'FAMAS', slot: 'primary', kind: 'rifle', team: 'CT',
     price: 1950, killReward: 300, damage: 30, armorPen: 0.7, headMul: 4, rangeMod: 0.96,
-    rpm: 666, auto: true, mag: 25, reserve: 90, reload: 3.33, draw: 1, speed: 220, penetration: 1.1,
-    spread: 0.6, inaccStand: 6.6, inaccCrouch: 5, inaccMove: 118, inaccJump: 210, inaccFire: 6.4, recovery: 0.36, tag: 0.5,
+    cycle: 0.09, auto: true, mag: 25, reserve: 4, reload: 3.3, draw: 1, speed: 220, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(0.6, 7.59, 5.5, 99.34, 110.39, 94.77, 0.205, 6.05),
+    alt: { stand: 3.69, crouch: 3.25, fire: 3.35 },
+    recoil: { seed: 39623, sway: 60, power: 20, powerVar: 1 }, altRecoil: { sway: 50 }, recover: [0.25, 0.12, 0.5, 0.48],
     burst: { shots: 3, gap: 0.075, pause: 0.55 },
-    pattern: spray(
-      [[0, 0, 0], [2, 0.2, 0.5], [4, 0.5, 2], [6, -0.2, 4], [8, -0.8, 5.4], [11, 1.9, 6.2], [14, -0.2, 6.9], [18, -2.5, 7], [21, -0.9, 7.2], [24, -2.8, 6.6]],
-      25,
-    ),
   },
   ak47: {
-    id: 'ak47', name: 'AK-47', slot: 'primary', kind: 'rifle', team: 'T',
+    name: 'AK-47', slot: 'primary', kind: 'rifle', team: 'T',
     price: 2700, killReward: 300, damage: 36, armorPen: 0.775, headMul: 4, rangeMod: 0.98,
-    rpm: 600, auto: true, mag: 30, reserve: 90, reload: 2.43, draw: 1, speed: 215, penetration: 1.3,
-    spread: 0.6, inaccStand: 6.4, inaccCrouch: 4.8, inaccMove: 175, inaccJump: 245, inaccFire: 7.8, recovery: 0.37, tag: 0.45,
-    pattern: spray(
-      [[0, 0, 0], [1, 0.1, 0.4], [2, 0, 1.4], [3, 0.1, 2.9], [5, -0.5, 6], [7, -1.5, 8.6], [8, -0.7, 9.1], [10, 2.5, 9.2], [14, 4.1, 9.9], [16, 1.2, 10.3], [19, -2.6, 10.4], [22, -1.6, 10.8], [25, -2.3, 10.9], [27, 0.4, 10.6], [29, 3.3, 10.1]],
-      30,
-    ),
+    cycle: 0.1, auto: true, mag: 30, reserve: 3, reload: 2.467, draw: 1, speed: 215, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(0.6, 6.41, 4.81, 175.06, 140.76, 100.94, 0.242, 7.8),
+    recoil: { seed: 223, sway: 70, power: 30 }, recover: [0.368, 0.3053, 0.506, 0.4197],
   },
   m4a4: {
-    id: 'm4a4', name: 'M4A4', slot: 'primary', kind: 'rifle', team: 'CT',
+    name: 'M4A4', slot: 'primary', kind: 'rifle', team: 'CT',
     price: 2900, killReward: 300, damage: 33, armorPen: 0.7, headMul: 4, rangeMod: 0.97,
-    rpm: 667, auto: true, mag: 30, reserve: 90, reload: 3.07, draw: 1.1, speed: 225, penetration: 1.2,
-    spread: 0.6, inaccStand: 4.9, inaccCrouch: 3.7, inaccMove: 137, inaccJump: 215, inaccFire: 7, recovery: 0.34, tag: 0.5,
-    pattern: spray(
-      [[0, 0, 0], [2, -0.1, 0.8], [4, 0.2, 2.7], [6, 0.6, 5.1], [8, -0.8, 6.6], [10, -1.8, 7.4], [12, 0.7, 7.8], [15, 3.3, 7.7], [18, 4, 7.7], [20, 2, 7.8], [22, 0.3, 8.2], [25, -0.5, 8.4], [29, -1, 8.8]],
-      30,
-    ),
+    cycle: 0.09, auto: true, mag: 30, reserve: 4, reload: 3.067, draw: 1.133, speed: 225, penetration: 2, tag: HEAVY_TAG,
+    acc: acc(0.6, 4.9, 4.1, 137.88, 97.27, 94.41, 0.192, 7),
+    recoil: { seed: 38965, sway: 70, power: 23 }, recover: [0.3389, 0.2421, 0.466, 0.3329],
   },
   m4a1s: {
-    id: 'm4a1s', name: 'M4A1-S', slot: 'primary', kind: 'rifle', team: 'CT',
-    price: 2900, killReward: 300, damage: 38, armorPen: 0.7, headMul: 4, rangeMod: 0.94,
-    rpm: 600, auto: true, mag: 20, reserve: 80, reload: 3.07, draw: 1.1, speed: 225, penetration: 1.2,
-    spread: 0.5, inaccStand: 4.6, inaccCrouch: 3.4, inaccMove: 122, inaccJump: 208, inaccFire: 6.3, recovery: 0.32, tag: 0.5,
+    name: 'M4A1-S', slot: 'primary', kind: 'rifle', team: 'CT',
+    price: 2900, killReward: 300, damage: 38, armorPen: 0.7, headMul: 3.475, rangeMod: 0.94,
+    cycle: 0.1, auto: true, mag: 20, reserve: 3, reload: 3.067, draw: 1.133, speed: 225, penetration: 2, tag: [0.4, 0.4],
+    acc: acc(0.5, 4.9, 4.1, 122, 99.7, 96.77, 0.197, 7),
+    recoil: { seed: 38965, sway: 65, power: 21 }, recover: [0.3389, 0.2421, 0.466, 0.3329],
     silenced: true,
-    pattern: spray(
-      [[0, 0, 0], [2, -0.1, 0.5], [4, 0, 2.1], [6, 0.5, 4.3], [8, -0.6, 5.6], [9, -1.5, 5.9], [11, -0.6, 6.6], [14, 2.6, 6.4], [17, 3.3, 6.7], [19, 3, 6.7]],
-      20,
-    ),
   },
   ssg08: {
-    id: 'ssg08', name: 'SSG 08', slot: 'primary', kind: 'sniper', team: 'both',
+    name: 'SSG 08', slot: 'primary', kind: 'sniper', team: 'both',
     price: 1700, killReward: 300, damage: 88, armorPen: 0.85, headMul: 4, rangeMod: 0.98,
-    rpm: 48, auto: false, mag: 10, reserve: 90, reload: 3.7, draw: 1.2, speed: 230, speedZoom: 230, penetration: 1.6,
-    spread: 0.3, inaccStand: 2.9, inaccCrouch: 2.3, inaccMove: 123, inaccJump: 95, airApex: 0.04, inaccFire: 23, recovery: 0.35, tag: 0.4,
-    zoom: { levels: [40, 15], inaccUnscoped: 29 },
-    pattern: spray([[0, 0, 0], [1, 0.3, 3], [10, 0, 4]], 10),
+    cycle: 1.25, auto: false, mag: 10, reserve: 2, reload: 3.7, draw: 1, speed: 230, speedAlt: 230, penetration: 2.5, tag: [0.35, 0.4],
+    acc: acc(0.28, 31.7, 23.78, 123.45, 5.72, 208.72, 0.215, 22.92),
+    alt: { spread: 0.23, stand: 3, crouch: 2.8 },
+    recoil: { seed: 1278, sway: 20, power: 33, powerVar: 15 }, altRecoil: { power: 25, powerVar: 2 }, recover: [0.1421, 0.0558],
+    zoom: { levels: [40, 15] },
   },
   awp: {
-    id: 'awp', name: 'AWP', slot: 'primary', kind: 'sniper', team: 'both',
+    name: 'AWP', slot: 'primary', kind: 'sniper', team: 'both',
     price: 4750, killReward: 100, damage: 115, armorPen: 0.975, headMul: 4, rangeMod: 0.99,
-    rpm: 41, auto: false, mag: 5, reserve: 30, reload: 3.67, draw: 1.25, speed: 200, speedZoom: 100, penetration: 2.2,
-    spread: 0.2, inaccStand: 2, inaccCrouch: 1.5, inaccMove: 176, inaccJump: 260, inaccFire: 54, recovery: 0.35, tag: 0.35,
-    zoom: { levels: [40, 12], inaccUnscoped: 78 },
-    pattern: spray([[0, 0, 0], [1, 0.4, 4.2], [5, 0, 5]], 5),
+    cycle: 1.455, auto: false, mag: 5, reserve: 2, reload: 3.667, draw: 1.267, speed: 200, speedAlt: 100, penetration: 2.5, tag: [0.35, 0.4],
+    acc: acc(0.2, 80.8, 60.6, 176.48, 133.83, 172.86, 0.307, 53.85),
+    alt: { stand: 2, crouch: 1.5, land: 0.1 },
+    recoil: { seed: 4100, sway: 20, power: 78, powerVar: 15 }, altRecoil: { power: 25, powerVar: 2 }, recover: [0.3454, 0.2467],
+    zoom: { levels: [40, 10] },
   },
 };
+
+export const GUNS = Object.fromEntries((Object.keys(ROWS) as GunId[]).map((id) => [id, build(id, ROWS[id])])) as Record<GunId, GunDef>;
 
 export const NADES: Record<NadeId, { id: NadeId; name: string; price: number; max: number; fuse: number }> = {
   he: { id: 'he', name: 'Granat HE', price: 300, max: 1, fuse: 1.6 },
@@ -417,15 +455,4 @@ export function slotOf(id: WeaponId): Slot {
 }
 export function startPistol(team: Team): GunId {
   return team === 'T' ? 'glock' : 'usp';
-}
-
-/** Interpolowany odrzut dla ułamkowego indeksu strzału; poza wzorcem kołysze się na boki. */
-export function recoilAt(def: GunDef, index: number, out: { yaw: number; pitch: number }): void {
-  const p = def.pattern;
-  const i = Math.min(p.length - 1, Math.max(0, index));
-  const i0 = Math.floor(i);
-  const i1 = Math.min(p.length - 1, i0 + 1);
-  const t = i - i0;
-  out.yaw = p[i0][0] + (p[i1][0] - p[i0][0]) * t;
-  out.pitch = p[i0][1] + (p[i1][1] - p[i0][1]) * t;
 }

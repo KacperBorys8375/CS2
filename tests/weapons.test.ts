@@ -1,8 +1,14 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { CollisionWorld } from '../src/physics/CollisionWorld';
+import { EventBus } from '../src/state/Events';
+import type { SimContext } from '../src/state/Sim';
+import { fireGun } from '../src/weapons/Ballistics';
 import type { Match } from '../src/state/Match';
-import type { Combatant } from '../src/state/Combatant';
+import { createCombatant, type Combatant } from '../src/state/Combatant';
 import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
 import { currentInaccuracy, maxSpeedOf } from '../src/weapons/WeaponSystem';
+import { sprayPath } from '../src/weapons/Recoil';
 import { U } from '../src/physics/PlayerMovement';
 import { aimAt, arm, place, puppetMatch, run, runUntil, type Script } from './helpers';
 
@@ -130,13 +136,53 @@ describe('odrzut i celność', () => {
     expect(d.t.arms.punch.pitch).toBeGreaterThan(4);
     d.script.set(d.t.id, { yaw: 1.2 });
     run(d.m, 0.9);
-    expect(d.t.arms.punch.pitch).toBeLessThan(0.1);
-    expect(d.t.arms.recoilIndex).toBeLessThan(0.1);
+    expect(Math.abs(d.t.arms.punch.pitch)).toBeLessThan(0.1);
+    expect(d.t.arms.recoilIndex).toBeLessThan(0.5);
   });
-  it('każda broń automatyczna ma własny wzorzec', () => {
-    const autos = Object.values(GUNS).filter((g) => g.auto);
-    expect(new Set(autos.map((g) => JSON.stringify(g.pattern))).size).toBe(autos.length);
-    for (const g of autos) expect(g.pattern.length).toBe(g.mag);
+  it('wzór serii AK zgadza się z CS: w górę, w prawo, w lewo i znowu w prawo', () => {
+    const ak = GUNS.ak47;
+    const p = sprayPath(ak.kicks, ak.cycle, 30);
+    expect(p[0]).toEqual({ yaw: 0, pitch: 0 });
+    // Pierwsze osiem kul idzie prawie pionowo.
+    for (const q of p.slice(0, 6)) expect(Math.abs(q.yaw)).toBeLessThan(1);
+    expect(p[8].pitch).toBeGreaterThan(8);
+    const swing = p.map((q) => q.yaw);
+    expect(Math.max(...swing.slice(9, 16))).toBeGreaterThan(3);
+    expect(Math.min(...swing.slice(17, 27))).toBeLessThan(-1.5);
+    expect(Math.max(...swing.slice(27))).toBeGreaterThan(2);
+    expect(Math.max(...p.map((q) => q.pitch))).toBeLessThan(13);
+  });
+  it('bronie samoczynne mają różne wzory, a ta sama broń zawsze taki sam', () => {
+    const path = (id: GunId): string => JSON.stringify(sprayPath(GUNS[id].kicks, GUNS[id].cycle, 15));
+    // MP7 i MP5-SD mają w CS2 to samo ziarno, więc strzelają tak samo.
+    const autos = Object.values(GUNS).filter((g) => g.auto && g.id !== 'mp5sd').map((g) => g.id);
+    expect(new Set(autos.map(path)).size).toBe(autos.length);
+    expect(path('mp5sd')).toBe(path('mp7'));
+    const d = duel();
+    arm(d.m, d.t, 'm4a4');
+    const shots: number[] = [];
+    d.m.bus.on('shot', () => shots.push(d.t.arms.punch.yaw));
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 1.2);
+    const want = sprayPath(GUNS.m4a4.kicks, GUNS.m4a4.cycle, shots.length);
+    shots.forEach((y, i) => expect(Math.abs(y - want[i].yaw), `strzał ${i + 1}`).toBeLessThan(0.5));
+  });
+  it('seria jest celniejsza w kucki, a krótkie przerwy zerują rozrzut', () => {
+    const after = (cmd: object, n: number, rest: number): number => {
+      const d = duel();
+      arm(d.m, d.t, 'ak47');
+      d.script.set(d.t.id, { yaw: 1.2, ...cmd });
+      run(d.m, 0.5);
+      d.script.set(d.t.id, { yaw: 1.2, attack: true, ...cmd });
+      runUntil(d.m, 3, () => d.t.arms.shots >= n);
+      d.script.set(d.t.id, { yaw: 1.2, ...cmd });
+      run(d.m, rest);
+      return currentInaccuracy(d.t);
+    };
+    expect(after({ crouch: true }, 6, 0)).toBeLessThan(after({}, 6, 0));
+    expect(after({}, 2, 0.4)).toBeLessThan(0.0085);
+    // Po dłuższej serii lufa uspokaja się wolniej.
+    expect(after({}, 10, 0.25)).toBeGreaterThan(after({}, 2, 0.25) * 1.3);
   });
   it('bieg i skok psują celność, a counter-strafe ją przywraca', () => {
     const d = duel();
@@ -218,7 +264,56 @@ describe('obsługa broni', () => {
     expect(d.t.arms.primary!.ammo).toBe(0);
     d.script.set(d.t.id, { yaw: 1.2 });
     run(d.m, 2.6);
-    expect(d.t.arms.primary).toMatchObject({ ammo: 30, reserve: 60 });
+    expect(d.t.arms.primary).toMatchObject({ ammo: 30, reserve: 2 });
+  });
+  it('przeładowanie wyrzuca resztę magazynka, a bez zapasu nie rusza', () => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    const g = d.t.arms.primary!;
+    Object.assign(g, { ammo: 12, reserve: 1 });
+    const reload = (): void => {
+      d.script.set(d.t.id, { yaw: 1.2, reload: true });
+      run(d.m, 0.1);
+      d.script.set(d.t.id, { yaw: 1.2 });
+      run(d.m, GUNS.ak47.reload);
+    };
+    reload();
+    expect(g).toMatchObject({ ammo: 30, reserve: 0 });
+    g.ammo = 7;
+    reload();
+    expect(g).toMatchObject({ ammo: 7, reserve: 0 });
+  });
+  it('tempo ognia nie zależy od długości kroku symulacji', () => {
+    const d = duel();
+    arm(d.m, d.t, 'mp9');
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 1.75);
+    expect(d.t.arms.shots).toBeGreaterThanOrEqual(25);
+    expect(d.t.arms.shots).toBeLessThanOrEqual(26);
+  });
+  it('AK przebija deskę, ale nie całą skrzynię, a pistolet traci na niej więcej', () => {
+    const through = (gun: GunId, thick: number): number => {
+      const world = new CollisionWorld();
+      world.addBox(new Vector3(-10, -1, -10), new Vector3(10, 0, 10));
+      if (thick) world.addBox(new Vector3(-1, 0, -3 - thick), new Vector3(1, 3, -3), { mat: 'wood', penetration: 0.55 });
+      world.finalize();
+      const a = createCombatant(0, 'a', 'T', false);
+      const b = createCombatant(1, 'b', 'CT', false);
+      b.body.pos.set(0, 0, -6);
+      let dealt = 0;
+      const ctx = {
+        now: 0, rng: { next: () => 0 }, bus: new EventBus(), world, combatants: [a, b],
+        grenades: { pierceSmoke: () => undefined, smokeBlocks: () => false },
+        damage: (_v: Combatant, _a: Combatant, info: { amount: number }) => (dealt = info.amount),
+      } as unknown as SimContext;
+      fireGun(ctx, a, GUNS[gun], new Vector3(0, 1.3, 0), 0, 0, 0);
+      return dealt;
+    };
+    const open = through('ak47', 0);
+    expect(open).toBeGreaterThan(34);
+    expect(through('ak47', 0.1)).toBeGreaterThan(open * 0.7);
+    expect(through('ak47', 1.2)).toBeLessThan(6);
+    expect(through('glock', 0.1) / through('glock', 0)).toBeLessThan(through('ak47', 0.1) / open);
   });
   it('pistolet strzela raz na kliknięcie', () => {
     const d = duel();

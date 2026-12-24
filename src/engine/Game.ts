@@ -9,7 +9,7 @@ import { mapFor, seatsOf } from '../state/Modes';
 import { NavGrid } from '../map/NavGrid';
 import { CollisionWorld, SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
 import { activeGun, blindness, createCmd, eyePos, shownName, type Combatant } from '../state/Combatant';
-import { rayCombatant } from '../weapons/Ballistics';
+import { altMode, rayCombatant } from '../weapons/Ballistics';
 import { Match, type Drop } from '../state/Match';
 import { NetClient, lastRoom } from '../net/NetClient';
 import { NetMatch } from '../net/NetMatch';
@@ -43,6 +43,7 @@ import { Viewmodel } from '../weapons/Viewmodel';
 import { GLOVE_LOOKS } from '../weapons/models/Gloves';
 import { loadDetail } from '../weapons/models/Materials';
 import { paintLayer, paints } from '../weapons/models/Paints';
+import { TABLE, VIEW_JOLT, VIEW_JOLT_DECAY, VIEW_SHARE } from '../weapons/Recoil';
 import { GUNS, type Slot } from '../weapons/WeaponDefs';
 import { currentInaccuracy } from '../weapons/WeaponSystem';
 import { measureRefresh } from './AdaptiveScale';
@@ -59,8 +60,8 @@ const MAX_FRAME = 0.1;
 /** Stopnie obrotu na jednostkę ruchu myszy przy czułości 1 — wartość z CS. */
 const M_YAW = 0.022;
 const PITCH_MAX = 89 * DEG;
-/** Jaka część odrzutu porusza kamerą; reszta to różnica między celownikiem a torem kul. */
-const VIEW_PUNCH = 0.5;
+/** Najmocniejsze szarpnięcie kamery po strzałach (stopnie). */
+const MAX_JOLT = 3;
 /** Dym rysuje sama scena; płaska zasłona interfejsu tylko lekko ją domyka. */
 const SMOKE_VEIL = 0.3;
 const DEATH_CAM = 2.6;
@@ -140,6 +141,9 @@ export class Game {
   private targetDiedAt = -1;
   private stepOff = 0;
   private readonly camPunch = { yaw: 0, pitch: 0 };
+  /** Krótkie szarpnięcie kamery po strzale: ile zostało i ile już widać. */
+  private jolt = 0;
+  private joltSeen = 0;
   private flinch = 0;
   private flinchDir = 1;
   /** Ugięcie kamery po lądowaniu (metry) i jego prędkość. */
@@ -900,6 +904,7 @@ export class Game {
       const muzzle = own ? this.viewToWorld(this.vm.muzzle(new Vector3())) : this.chars.muzzle(e.who).clone();
       if (own && e.who.arms.zoom > 0) muzzle.copy(this.gr.camera.position).setY(this.gr.camera.position.y - 0.12);
       this.fx.shot(muzzle, e.to, own, def, e.who.arms.shots, e.pellets);
+      if (own) this.jolt = Math.min(MAX_JOLT, this.jolt + VIEW_JOLT * (altMode(e.who, def) ? def.altKicks : def.kicks)[TABLE - 1].power);
       if (own && !def.silenced) {
         // Przy dwóch pistoletach błyska po stronie tego, który strzela.
         const heavy = def.kind === 'sniper' || def.kind === 'shotgun';
@@ -1158,8 +1163,10 @@ export class Game {
       this.specPitch = damp(this.specPitch, c.pitch, 22, dt);
     }
     const p = c.arms.punch;
-    this.camPunch.yaw = damp(this.camPunch.yaw, p.yaw * VIEW_PUNCH, 34, simDt);
-    this.camPunch.pitch = damp(this.camPunch.pitch, p.pitch * VIEW_PUNCH, 34, simDt);
+    this.jolt *= Math.exp(-VIEW_JOLT_DECAY * simDt);
+    this.joltSeen = damp(this.joltSeen, this.jolt, 60, simDt);
+    this.camPunch.yaw = damp(this.camPunch.yaw, p.yaw * VIEW_SHARE, 60, simDt);
+    this.camPunch.pitch = damp(this.camPunch.pitch - this.joltSeen, p.pitch * VIEW_SHARE, 60, simDt) + this.joltSeen;
     const g = activeGun(c);
     const level = c.arms.zoom > 0 && g ? (GUNS[g.id].zoom?.levels[c.arms.zoom - 1] ?? s.fov) : s.fov;
     // Celownik optyczny karabinu przybliża płynnie, luneta snajperska od razu.

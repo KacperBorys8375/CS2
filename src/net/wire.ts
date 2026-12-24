@@ -12,7 +12,7 @@ import type { Reader, Writer } from './bytes';
 import { MATS, WEAPONS, weaponIndex } from './fields';
 
 /** Podbij, gdy zmienia się zapis pola. Nowe zdarzenia, bronie i przedmioty zmieniają `PROTOCOL` same. */
-const FORMAT = 6;
+const FORMAT = 7;
 export const TICK_RATE = 64;
 export const TICK = 1 / TICK_RATE;
 /** Co ile ticków serwer wysyła stan. */

@@ -114,8 +114,8 @@ describe('rundy', () => {
     const { m } = puppetMatch({ teamSize: 2 });
     run(m, 0.2);
     const [a, b] = m.team('T');
-    a.arms.primary = { ...freshGun('ak47'), ammo: 3, reserve: 10 };
-    b.arms.primary = { ...freshGun('ak47'), ammo: 3, reserve: 10 };
+    a.arms.primary = { ...freshGun('ak47'), ammo: 3, reserve: 1 };
+    b.arms.primary = { ...freshGun('ak47'), ammo: 3, reserve: 1 };
     a.armor = b.armor = 80;
     for (const kind of ['smoke', 'molotov'] as const) {
       const p = m.grenades.throw(m, a, kind, 0.3);
@@ -133,7 +133,7 @@ describe('rundy', () => {
     expect(m.drops.length).toBe(0);
     expect(m.grenades.smokes.length).toBe(0);
     expect(m.grenades.fires.length).toBe(0);
-    expect(a.arms.primary).toMatchObject({ ...freshGun('ak47'), ammo: 30, reserve: 90 });
+    expect(a.arms.primary).toMatchObject({ ...freshGun('ak47'), ammo: 30, reserve: 3 });
     expect(a.armor).toBe(80);
     expect(b.arms.primary).toBeNull();
     expect(b.armor).toBe(0);

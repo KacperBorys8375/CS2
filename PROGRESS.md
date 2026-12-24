@@ -1,0 +1,27 @@
+# Postęp prac: jak najbliżej CS2
+
+Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
+
+## Zrobione
+
+- **Odrzut i celność jak w CS2.** Wszystkie 35 broni ma prawdziwe parametry: rozrzut na stojąco, w kucki, w biegu, w skoku i po lądowaniu, czas uspokajania lufy, tempo ognia, przebijalność i spowolnienie trafionego. Wzory serii liczą się z ziarna, tak jak w Source, a nie z ręcznie rysowanych tabel. Kamera pokazuje 45% odrzutu.
+- **Przeładowanie wyrzuca resztę magazynka** (zasada z CS2 od marca 2026), a zapas liczy się w magazynkach.
+- **Śrut ma stały układ**, a przebijanie ścian zależy od grubości, materiału i broni.
+
+## Audyt: co odbiega od CS2
+
+Rozgrywka:
+
+- [ ] Ruch: porównać rozpędzanie, hamowanie, skok i zmęczenie z cvarami CS2.
+- [ ] Mecz zaczyna się od razu zakupami: brakuje rozgrzewki, prezentacji drużyny i przerwy w połowie.
+- [ ] Ekonomia: sprawdzić każdą kwotę, osobno w Skrzydłowych 2 na 2.
+
+Obraz i dźwięk:
+
+- [ ] Menu główne, sklep, tabela i koniec rundy: porównać ze zdjęciami.
+- [ ] Dźwięki strzałów, kroków i komunikatów: zmierzyć i poprawić.
+
+Płynność i sieć:
+
+- [ ] Koszt klatki bez limitu odświeżania oraz pamięć przydzielana w trakcie gry.
+- [ ] Trafienia i ruch przy opóźnieniu 50–120 ms.

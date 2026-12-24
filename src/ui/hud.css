@@ -101,12 +101,16 @@
 .arms.open .arm.on .nm { opacity: 1; }
 .ammo { display: flex; align-items: center; gap: 0.375em; height: 3.5em; padding: 0 1.25em 0 5em; background: linear-gradient(270deg, rgba(8, 10, 12, 0.72), rgba(8, 10, 12, 0.5) 60%, rgba(8, 10, 12, 0)); visibility: hidden; }
 .ammo.on { visibility: visible; }
-#ui .ammo b { min-width: 1.15em; font-size: 2.125em; font-weight: 600; line-height: 1; text-align: right; color: var(--hc); }
-.ammo em { font-style: normal; font-size: 1.25em; color: var(--dim); }
-.ammo > span:not(.rounds) { min-width: 1.7em; font-size: 1.25em; font-weight: 600; color: var(--dim); }
-/* Naboje w magazynku jako ukośne kreski: ubywają od prawej. */
-.rounds { position: relative; width: 3em; height: 1em; -webkit-mask: repeating-linear-gradient(100deg, #000 0 0.1875em, transparent 0.1875em 0.375em); mask: repeating-linear-gradient(100deg, #000 0 0.1875em, transparent 0.1875em 0.375em); background: rgba(255, 255, 255, 0.24); }
-.rounds i { display: block; height: 100%; background: var(--hc); transform-origin: left; }
+.ammo .left { display: flex; flex-direction: column; align-items: flex-end; gap: 0.25em; }
+#ui .ammo b { min-width: 1.15em; font-size: 2em; font-weight: 600; line-height: 0.9; text-align: right; color: var(--hc); }
+.spare { display: flex; align-items: center; gap: 0.25em; margin-left: 0.5em; color: var(--dim); }
+.spare span { min-width: 0.7em; font-size: 1.375em; font-weight: 600; text-align: right; }
+.spare .ico { width: 1.125em; height: 1.375em; }
+.spare.shells .ico { display: none; }
+.spare.out { color: #ff6a5e; }
+/* Pasek pod liczbą: ile zostało w magazynku. */
+.rounds { width: 3.25em; height: 0.3125em; background: rgba(255, 255, 255, 0.24); }
+.rounds i { display: block; height: 100%; background: var(--hc); transform-origin: right; }
 #ui .ammo.low b { color: #ff6a5e; }
 .ammo.low .rounds i { background: var(--red); }
 .ammo.reload b, .ammo.reload .rounds { opacity: 0.45; }

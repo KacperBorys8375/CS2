@@ -6,9 +6,10 @@ import { SOLID_BULLET, createTrace } from '../physics/CollisionWorld';
 import { activeGun, eyePos, ownedWeapons, type Combatant, type UserCmd } from '../state/Combatant';
 import { has, magOf } from '../state/Perks';
 import type { SimContext } from '../state/Sim';
-import { fireGun, inaccuracyOf, rayCombatant, type BodyHit } from './Ballistics';
+import { altMode, basePenalty, fireGun, inaccuracyOf, rayCombatant, type BodyHit } from './Ballistics';
+import { TABLE, applyKick, stepPunch } from './Recoil';
 import {
-  DRAW_OTHER, GUNS, GUN_SLOTS, KNIFE_SPEED, NADE_ORDER, NADE_SPEED, isGun, isNade, recoilAt,
+  DRAW_OTHER, GUNS, GUN_SLOTS, KNIFE_SPEED, NADE_ORDER, NADE_SPEED, isGun, isNade,
   type GunDef, type NadeId, type WeaponId,
 } from './WeaponDefs';
 
@@ -16,7 +17,6 @@ const eye = new Vector3();
 const dir = new Vector3();
 const end = new Vector3();
 const tr = createTrace();
-const punch = { yaw: 0, pitch: 0 };
 
 export function maxSpeedOf(c: Combatant): number {
   return gearSpeed(c) * c.haste;
@@ -27,14 +27,18 @@ function gearSpeed(c: Combatant): number {
   const id = c.arms.active;
   if (isGun(id)) {
     const d = GUNS[id];
-    return (c.arms.zoom > 0 && d.speedZoom ? d.speedZoom : d.speed) * U;
+    const a = c.arms;
+    const base = d.speedAlt && (a.zoom > 0 || a.cockAt > 0) ? d.speedAlt : d.speed;
+    return base * (d.speedFire && a.recoilIndex > 0.5 ? d.speedFire : 1) * U;
   }
   return (isNade(id) ? NADE_SPEED : KNIFE_SPEED) * U;
 }
 
 export function currentInaccuracy(c: Combatant): number {
   const g = activeGun(c);
-  return g ? inaccuracyOf(c, GUNS[g.id], GUNS[g.id].speed * U) : 0;
+  if (!g) return 0;
+  const def = GUNS[g.id];
+  return inaccuracyOf(c, altMode(c, def) ? def.alt : def.acc, gearSpeed(c));
 }
 
 export function bestWeapon(c: Combatant): WeaponId {
@@ -61,8 +65,7 @@ export function switchTo(ctx: SimContext, c: Combatant, id: WeaponId): boolean {
   a.burstLeft = 0;
   a.cockAt = 0;
   a.recoilIndex = 0;
-  a.punch.yaw = a.punch.pitch = 0;
-  a.inaccFire = 0;
+  a.penalty = 0;
   a.triggerHeld = true;
   a.trigger2Held = true;
   ctx.bus.emit('draw', { who: c, weapon: id });
@@ -120,14 +123,6 @@ export function startReload(ctx: SimContext, c: Combatant): void {
   beginReload(ctx, c, def);
 }
 
-/** Odchylenie lufy po tylu strzałach serii. */
-function kick(c: Combatant, def: GunDef, out: { yaw: number; pitch: number }): void {
-  recoilAt(def, c.arms.recoilIndex, out);
-  if (!has(c, 'recoil')) return;
-  out.yaw *= 0.75;
-  out.pitch *= 0.75;
-}
-
 /** Zegar przeładowania: całego magazynka albo jednego naboju. */
 function beginReload(ctx: SimContext, c: Combatant, def: GunDef): void {
   c.arms.reloadStart = ctx.now;
@@ -135,16 +130,30 @@ function beginReload(ctx: SimContext, c: Combatant, def: GunDef): void {
   ctx.bus.emit('reload', { who: c, weapon: def.id });
 }
 
-/** Czas wygaszania kary: krótszy w kucki, dłuższy w długiej serii. */
-function recoveryOf(c: Combatant, def: GunDef): number {
-  const long = def.auto ? 0.35 * Math.min(1, c.arms.recoilIndex / 5) : 0;
-  return def.recovery * (1 + long) * (1 - 0.17 * c.body.duck);
+/** Kara celności rośnie od razu do wartości dla postawy, a opada wykładniczo. */
+function settle(c: Combatant, def: GunDef, dt: number): void {
+  const a = c.arms;
+  const base = basePenalty(c, altMode(c, def) ? def.alt : def.acc);
+  if (base >= a.penalty) {
+    a.penalty = base;
+    return;
+  }
+  // W długiej serii lufa uspokaja się wolniej (w Negevie odwrotnie).
+  const r = def.recover;
+  const k = Math.min(1, Math.max(0, (a.recoilIndex - r.from) / (r.to - r.from)));
+  const low = !c.body.onGround || c.body.duck > 0.9;
+  const time = low ? r.crouch + (r.crouchEnd - r.crouch) * k : r.stand + (r.standEnd - r.stand) * k;
+  a.penalty = base + (a.penalty - base) * Math.exp((-Math.LN10 * dt) / time);
 }
+
+/** Po przerwie w ogniu wzór wraca do początku: po pół sekundy zostaje z niego jedna dziesiąta. */
+const INDEX_DECAY = Math.LN10 * 2;
 
 /** `frozen` — faza zakupów: można zmieniać broń i przeładować, ale nie strzelać. */
 export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: number, frozen: boolean): void {
   const a = c.arms;
   const busy = c.planting > 0 || c.defusing > 0;
+  stepPunch(a.punch, a.punchVel, dt);
   // Gracz może zmianą broni anulować odbezpieczony granat; bot kończy rzut.
   if (cmd.select && !busy && (a.nadeState === 0 || c.human)) handleSelect(ctx, c, cmd.select);
   if (cmd.drop && !busy) dropActive(ctx, c);
@@ -155,17 +164,14 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
   const g = activeGun(c);
   if (g) {
     const def = GUNS[g.id];
-    const cycle = 60 / def.rpm;
-    // Wygaszanie odrzutu i kary za ogień.
-    if (ctx.now - a.lastShot > cycle * 1.12) a.recoilIndex = Math.max(0, a.recoilIndex - (3 + a.recoilIndex * 5.5) * dt);
-    a.inaccFire *= Math.exp((-2.3 * dt) / recoveryOf(c, def));
-    kick(c, def, a.punch);
+    if (ctx.now > a.lastShot + def.cycle * 1.1) a.recoilIndex *= Math.exp(-INDEX_DECAY * dt);
+    settle(c, def, dt);
 
     if (a.reloadEnd > 0 && ctx.now >= a.reloadEnd) {
       const mag = magOf(c, def);
-      const need = Math.min(mag - g.ammo, g.reserve, def.shellReload ? 1 : Infinity);
-      g.ammo += need;
-      g.reserve -= need;
+      // Magazynek wymienia się w całości: naboje, które w nim zostały, przepadają.
+      g.ammo = def.shellReload ? g.ammo + 1 : mag;
+      g.reserve--;
       a.reloadEnd = 0;
       a.reloadStart = 0;
       if (def.shellReload && g.ammo < mag && g.reserve > 0 && !cmd.attack) beginReload(ctx, c, def);
@@ -201,7 +207,7 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
         if (g.burst && def.burst) {
           a.burstLeft = def.burst.shots;
           burstShot(ctx, c, def);
-        } else shoot(ctx, c, def.fan && !cmd.attack ? def.fan : undefined);
+        } else shoot(ctx, c, def.fan !== undefined && !cmd.attack);
       } else {
         ctx.bus.emit('dryFire', { who: c });
         a.nextAttack = ctx.now + 0.25;
@@ -210,11 +216,9 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
       }
     }
   } else if (a.active === 'knife') {
-    a.punch.yaw = a.punch.pitch = 0;
     if ((cmd.attack || cmd.attack2) && !frozen && !busy && ctx.now >= a.readyAt && ctx.now >= a.nextAttack)
       knife(ctx, c, !cmd.attack);
   } else if (isNade(a.active)) {
-    a.punch.yaw = a.punch.pitch = 0;
     updateNade(ctx, c, cmd, frozen || busy);
   }
   a.triggerHeld = cmd.attack;
@@ -251,21 +255,22 @@ function burstShot(ctx: SimContext, c: Combatant, def: GunDef): void {
 }
 
 /** `fan` — szybki, niecelny strzał rewolweru spod prawego przycisku. */
-function shoot(ctx: SimContext, c: Combatant, fan?: GunDef['fan']): void {
+function shoot(ctx: SimContext, c: Combatant, fan = false): void {
   const a = c.arms;
   const g = activeGun(c)!;
   const def = GUNS[g.id];
+  const alt = fan || altMode(c, def);
+  const acc = alt ? def.alt : def.acc;
   g.ammo--;
-  kick(c, def, punch);
   eyePos(c, eye);
-  const inacc = inaccuracyOf(c, def, def.speed * U) + (fan ? fan.inacc * 0.001 : 0);
-  fireGun(ctx, c, def, eye, c.yaw - punch.yaw * DEG, c.pitch + punch.pitch * DEG, inacc);
-  a.recoilIndex = Math.min(def.pattern.length - 1 + 0.001, a.recoilIndex + 1);
-  if (a.recoilIndex >= def.pattern.length - 1) a.recoilIndex = def.pattern.length - 3;
-  kick(c, def, a.punch);
-  a.inaccFire += def.inaccFire;
+  fireGun(ctx, c, def, eye, c.yaw - a.punch.yaw * DEG, c.pitch + a.punch.pitch * DEG, inaccuracyOf(c, acc, gearSpeed(c)), acc);
+  applyKick(a.punchVel, (alt ? def.altKicks : def.kicks)[Math.floor(a.recoilIndex) % TABLE], has(c, 'recoil') ? 0.75 : 1);
+  a.recoilIndex++;
+  a.penalty = Math.min(2000, a.penalty + acc.fire);
   a.lastShot = ctx.now;
-  a.nextAttack = ctx.now + 60 / (fan?.rpm ?? def.rpm);
+  // Odstęp liczymy od chwili, w której strzał był należny, a nie od końca kroku: inaczej broń strzelałaby wolniej.
+  const due = ctx.now - a.nextAttack < STEP_SLACK ? a.nextAttack : ctx.now;
+  a.nextAttack = due + (fan ? def.fan! : def.cycle);
   a.shots++;
   if (def.recharge) a.taserAt = ctx.now + def.recharge;
   if (def.zoom && !def.zoom.hold && a.zoom > 0) {
@@ -274,9 +279,15 @@ function shoot(ctx: SimContext, c: Combatant, fan?: GunDef['fan']): void {
   }
 }
 
+/** Najdłuższy krok symulacji z małym zapasem. */
+const STEP_SLACK = 1 / 60;
+
 /** Lądowanie rozchwiewa celownik proporcjonalnie do prędkości upadku; kara gaśnie jak po strzale. */
 export function landPenalty(c: Combatant, fall: number): void {
-  if (activeGun(c)) c.arms.inaccFire += (fall / U) * 0.22;
+  const g = activeGun(c);
+  if (!g) return;
+  const def = GUNS[g.id];
+  c.arms.penalty = Math.min(2000, c.arms.penalty + (fall / U) * (altMode(c, def) ? def.alt : def.acc).land);
 }
 
 function knife(ctx: SimContext, c: Combatant, stab: boolean): void {

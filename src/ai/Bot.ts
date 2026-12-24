@@ -620,10 +620,10 @@ export class Bot {
       const def = GUNS[g.id];
       const part = g.ammo / def.mag;
       // Pełny magazynek kusi dopiero w spokoju; przy wrogu za rogiem przeładowuje się za osłoną.
-      if (g.ammo === 0 || (age > 5 ? part < (def.shellReload ? 0.8 : 0.6) : age > 2.5 && part < 0.35)) cmd.reload = true;
+      if (g.ammo === 0 || (age > 5 ? part < (def.shellReload ? 0.8 : g.reserve > 1 ? 0.55 : 0.3) : age > 2.5 && part < 0.35)) cmd.reload = true;
       else if (part < 0.25 && !this.hide && now > this.hideAt && !this.takeCover('reload', this.contact!.pos)) cmd.reload = true;
       // Odruch po zabójstwie: słabszy gracz przeładowuje niemal zawsze, lepszy dopiero, gdy brakuje naboi.
-      else if (this.contact && this.wonAt >= this.contact.time - 0.1 && now - this.wonAt > 0.9 && part < 0.85 - 0.35 * this.diff.discipline) cmd.reload = true;
+      else if (this.contact && this.wonAt >= this.contact.time - 0.1 && now - this.wonAt > 0.9 && part < 0.75 - 0.4 * this.diff.discipline) cmd.reload = true;
     }
     const best = bestWeapon(c);
     const start = now - match.liveStart < 7 && match.mode.respawn === 0 && !match.mode.waves && age > 2.5 && this.order.kind !== 'plant';
@@ -645,7 +645,7 @@ export class Bot {
     const di = match.dropInReach(c);
     if (di >= 0) {
       const d = match.drops[di];
-      if (GUNS[d.gun.id].slot === 'primary' && c.arms.primary && gunWorth(d.gun.id, this.sniper) > own + 300 && d.gun.ammo + d.gun.reserve > 10) cmd.use = true;
+      if (GUNS[d.gun.id].slot === 'primary' && c.arms.primary && gunWorth(d.gun.id, this.sniper) > own + 300 && (d.gun.reserve > 0 || d.gun.ammo > 10)) cmd.use = true;
     }
     const now = match.now;
     if (now < this.fetchAt || age < 4 || this.sniper || match.mode.respawn > 0 || (match.mode.waves && this.c.team === 'T')) return;

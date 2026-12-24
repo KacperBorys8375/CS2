@@ -16,8 +16,10 @@ export class WeaponPanel {
   private readonly rows = Array.from({ length: 5 }, () => el('div', 'arm'));
   private readonly mag = el('b');
   private readonly reserve = el('span');
+  /** Zapas liczy się w magazynkach, a przy strzelbach ładowanych po naboju — w nabojach. */
+  private readonly spare = el('div', 'spare', this.reserve, svg(ICON.mag, 'ico'));
   private readonly level = el('i');
-  private readonly ammo = el('div', 'ammo', this.mag, el('em', '', '/'), this.reserve, el('span', 'rounds', this.level));
+  private readonly ammo = el('div', 'ammo', el('div', 'left', this.mag, el('span', 'rounds', this.level)), this.spare);
   private key = '';
   private openUntil = 0;
 
@@ -37,6 +39,8 @@ export class WeaponPanel {
       const size = magOf(c, GUNS[g.id]);
       setText(this.mag, String(g.ammo));
       setText(this.reserve, String(g.reserve));
+      setClass(this.spare, 'shells', GUNS[g.id].shellReload !== undefined);
+      setClass(this.spare, 'out', g.reserve === 0);
       setStyle(this.level, 'transform', `scaleX(${(g.ammo / size).toFixed(3)})`);
       setClass(this.ammo, 'low', g.ammo <= Math.ceil(size * 0.2));
       setClass(this.ammo, 'reload', a.reloadEnd > 0);
