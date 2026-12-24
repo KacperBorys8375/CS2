@@ -1029,7 +1029,8 @@ export class Match implements SimContext {
       const left = b.explodeAt - this.now;
       const k = left / BOMB_TIME;
       this.bus.emit('bombBeep', { pos: b.pos.clone(), urgency: 1 - k });
-      const gap = left < 1 ? Infinity : 0.12 + 0.95 * Math.pow(k, 0.9);
+      // Rytm zmierzony w CS: od jednego sygnału na sekundę do prawie ośmiu tuż przed wybuchem.
+      const gap = left < 1 ? Infinity : Math.exp(-(1 - k) * (0.244 + 1.764 * (1 - k))) / 1.049;
       if (left < 1) this.bus.emit('bombArmed', { pos: b.pos.clone() });
       b.nextBeep = this.now + gap;
     }

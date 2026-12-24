@@ -1,12 +1,12 @@
 /** Wątek syntezy: liczy co n-ty dźwięk i odsyła próbki bez kopiowania. */
-import { recipes } from './Synth';
+import { jobs } from './jobs';
 
 self.onmessage = (e: MessageEvent<{ part: number; of: number }>): void => {
   const { part, of } = e.data;
-  recipes().forEach(([id, make], i) => {
+  jobs().forEach(([id, make], i) => {
     if (i % of !== part) return;
-    const data = make() as Float32Array<ArrayBuffer>;
-    self.postMessage({ id, data }, { transfer: [data.buffer] });
+    const sample = make();
+    self.postMessage({ id, sample }, { transfer: sample.data.map((d) => d.buffer) });
   });
   self.postMessage(null);
 };

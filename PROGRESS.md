@@ -4,6 +4,8 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Dźwięk jak w CS2.** Zasięgi i spadek głośności według CS2 (kroki słychać do 28 m, chód z Shiftem wcale), po trzy wersje każdego strzału, metaliczny stuk przy końcówce magazynka, osobne odgłosy granatów i wyciągania broni, szybszy sygnał bomby w ostatnich 10 s.
+- **Muzyka i lektor.** Dwanaście własnych utworów zgranych z zegarem rundy: menu, prezentacja, zakupy, start, bomba, odliczanie, wygrana, przegrana, MVP, śmierć i finał. Lektor korzysta z polskiego głosu Windows.
 - **Menu główne jak w CS2.** Na środku stoi Twój agent na tle mapy, pod nim karta gracza, po lewej skróty, po prawej ranga i wyzwania. Każda strona ma po trzech agentów do wyboru.
 - **Sklep 5 na 5 i zestaw broni.** Sklep pokazuje po pięć pozycji w kolumnie, tak jak na zdjęciach. Co w nim stoi, wybierasz w menu na stronie „Zestaw”: klikając albo przeciągając. Dostępne są wszystkie 35 broni, a CT może zacząć z P2000.
 - **HUD w układzie CS2.** Zdrowie i amunicja przy środku, wachlarz kart zabójstw, raport obrażeń pod przeciwnikami, podgląd wybuchu na pasku zdrowia, cztery łuki trafień i pierścień hałasu na radarze.
@@ -26,7 +28,7 @@ Rozgrywka:
 Obraz i dźwięk:
 
 - [x] Menu główne, sklep, HUD i koniec rundy: porównane ze zdjęciami.
-- [ ] Dźwięki strzałów, kroków i komunikatów: zmierzyć i poprawić.
+- [x] Dźwięki strzałów, kroków i komunikatów: zmierzone i poprawione. Nikt ich jeszcze nie odsłuchał.
 
 Płynność i sieć:
 

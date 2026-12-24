@@ -2,6 +2,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { AudioEngine } from '../audio/AudioEngine';
 import { synthesizeBank } from '../audio/bank';
+import { cueOf, type Cue } from '../audio/Score';
 import { LightVolume } from '../map/LightVolume';
 import { MapBuilder } from '../map/MapBuilder';
 import { MAPS, buildMap, type Lineup, type MapDef, type MapId, type Team } from '../map/MapData';
@@ -82,6 +83,7 @@ const SHOT_TIME = 9;
 /** Rozgrzewka w grze z botami i podium po meczu (s). */
 const WARMUP = 30;
 const PODIUM_TIME = 8;
+const MENU_CUE: Cue = { id: 'menu', key: 'menu', at: -1 };
 
 /** Mapa dla symulacji. Obraz ma zawsze tylko jedną, ale opis i siatka nawigacji zostają na później. */
 interface Ground {
@@ -146,6 +148,8 @@ export class Game {
   private target: Combatant | null = null;
   private mode: HudView['mode'] = 'play';
   private deathAt = -100;
+  /** Ostatnia śmierć gracza, też wtedy, gdy prowadził przejętego bota. */
+  private diedAt = -100;
   private killer: Combatant | null = null;
   private specYaw = 0;
   /** Bieżący kąt widzenia; płynnie zmienia się tylko przy celowniku optycznym. */
@@ -245,6 +249,7 @@ export class Game {
       hover: () => this.audio.ui('ui_hover', 0.5),
       match: () => this.match,
       online: () => this.online !== null,
+      voice: () => this.audio.announcer.available,
       plan: (id) => this.plan(id),
       scene: (view) => this.vista.show(view, this.map, this.gear()),
     }, this.net, this.profile);
@@ -524,6 +529,7 @@ export class Game {
       void this.world.setDetail(this.gr);
     }
     this.audio.setVolume(s.volume);
+    this.audio.announcer.level = s.announcer ? s.volume * 1.2 : 0;
     this.gr.dynamicResolution = s.dynRes;
     this.gr.setWeaponFov(s.vmFov);
     this.vm.place(s.vmPos);
@@ -572,7 +578,7 @@ export class Game {
     this.acc = 0;
     this.stepOff = 0;
     this.killer = null;
-    this.deathAt = -100;
+    this.deathAt = this.diedAt = -100;
     this.targetDiedAt = -1;
     this.target = this.match.human;
     this.mode = match.human ? 'play' : 'spectate';
@@ -1019,7 +1025,7 @@ export class Game {
       this.pools.push({ at: match.now + 0.75, pos: e.victim.body.pos.clone().add(new Vector3(e.dir.x, 0, e.dir.z).multiplyScalar(0.7)) });
       if (e.victim === match.human) {
         this.mode = 'death';
-        this.deathAt = match.now;
+        this.deathAt = this.diedAt = match.now;
         this.killer = e.attacker && e.attacker !== e.victim ? e.attacker : null;
         this.closeBuy();
       }
@@ -1131,10 +1137,22 @@ export class Game {
     this.gr.adaptEyes(this.volume, dt);
     const cam = this.gr.camera;
     this.audio.setListener(cam.position, this.camYaw(), this.state === 'menu' || this.mode === 'death' || this.parade.on ? null : t);
+    this.playMusic();
     if (this.parade.on) this.parade.heads(cam, this.ceremony.put);
     this.updateUi(dt, fp);
     this.gr.render();
     if (film) this.runReplay(film, dt);
+  }
+
+  /** Menu ma swój motyw, mecz utwory zgrane z zegarem, a podium, powtórka i tabela wspólny finał. */
+  private playMusic(): void {
+    const { music, menuMusic } = this.store.data;
+    if (this.state === 'menu') this.audio.music(MENU_CUE, menuMusic);
+    else if (this.state === 'paused') this.audio.music(null, music);
+    else {
+      const m = this.state === 'replay' || this.state === 'ended' ? this.real ?? this.match : this.match;
+      this.audio.music(cueOf(m, m.human ?? m.me, m.now - this.diedAt), this.state === 'replay' ? music * 0.45 : music);
+    }
   }
 
   private camYaw(): number {

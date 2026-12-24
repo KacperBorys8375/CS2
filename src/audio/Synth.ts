@@ -168,6 +168,12 @@ const VOICES: Partial<Record<GunId, GunVoice>> = {
   awp: { dur: 2.3, crack: [1500, 0.016, 1.8], body: [3100, 180, 0.105, 2.1], thump: [128, 34, 0.13, 1.5], mech: [1200, 0.14], tail: [520, 0.62, 0.42], drive: 3.4, peak: 1 },
 };
 
+/** Kolejny strzał z tej samej broni: odrobinę inna barwa, żeby seria nie brzmiała jak zapętlona próbka. */
+const vary = (v: GunVoice): GunVoice => {
+  const k = rng.range(0.955, 1.045), len = rng.range(0.92, 1.1);
+  return { ...v, crack: [v.crack[0] * k, v.crack[1] * len, v.crack[2] * rng.range(0.92, 1.08)], body: [v.body[0] * k, v.body[1] * rng.range(0.96, 1.04), v.body[2] * len, v.body[3]], mech: [v.mech[0] * rng.range(0.95, 1.06), v.mech[1] * rng.range(0.8, 1.2)] };
+};
+
 function gunshot(v: GunVoice): Float32Array {
   const d = buf(v.dur);
   // Fala uderzeniowa: pojedynczy skok ciśnienia i dłuższe podciśnienie — stąd wrażenie „kopnięcia" w ucho.
@@ -390,13 +396,23 @@ function sting(notes: [freq: number, at: number][], dur: number, bright: number)
 
 export type SoundId = string;
 
+/** Ile wersji ma każdy strzał i każde trafienie w ciało. */
+export const SHOT_TAKES = 3;
+export const HIT_TAKES = 3;
+/** Nazwa kolejnej wersji dźwięku; pierwsza nie ma dopisku. */
+export const take = (id: SoundId, n: number): SoundId => (n ? `${id}#${n}` : id);
+
+type NadeSound = 'he' | 'flash' | 'smoke' | 'decoy';
+/** Korpusy granatów: wysokość dzwonienia, jego długość i masa uderzenia. */
+const CANS: Record<NadeSound, [ring: number, decay: number, weight: number]> = { he: [1420, 0.028, 1.1], flash: [2650, 0.06, 0.45], smoke: [1880, 0.05, 0.75], decoy: [2150, 0.038, 0.6] };
+
 /** Akordy medali od podwójnego zabójstwa do asa. */
 const MEDAL_CHORDS: readonly (readonly number[])[] = [[587, 880], [659, 988, 1319], [740, 1109, 1480, 1865], [880, 1109, 1319, 1760, 2217]];
 
 /** Lista generatorów; wywoływane po kawałku podczas ładowania, żeby nie blokować ekranu. */
 export function recipes(): [SoundId, () => Float32Array][] {
   const r: [SoundId, () => Float32Array][] = [];
-  for (const id of Object.keys(GUNS) as GunId[]) r.push([`shot_${id}`, () => (id === 'zeus' ? discharge() : gunshot(VOICES[id]!))]);
+  for (const id of Object.keys(GUNS) as GunId[]) for (let i = 0; i < SHOT_TAKES; i++) r.push([take(`shot_${id}`, i), () => (id === 'zeus' ? discharge() : gunshot(i ? vary(VOICES[id]!) : VOICES[id]!))]);
   for (const k of Object.keys(FAR) as GunClass[]) r.push([`far_${k}`, () => distantShot(FAR[k])]);
   r.push(['explosion', () => explosion(2.4, false)], ['bomb', () => explosion(5, true)]);
   r.push(['flashbang', () => {
@@ -469,33 +485,36 @@ export function recipes(): [SoundId, () => Float32Array][] {
   for (let i = 0; i < 3; i++) r.push([`rico_${i}`, ricochet], [`whizz_${i}`, whizz]);
 
   // „Dink": hełm dzwoni czysto i wysoko, goła głowa daje suchy trzask.
-  r.push(['dink', () => {
-    const d = buf(0.55);
-    burst(d, 0, 0.02, 7500, 4500, 0.6, 0.0025, 1.3, 'hp', 0.0001);
-    modes(d, 0, [[1865, 0.13, 0.75], [2790, 0.115, 0.7], [4180, 0.085, 0.55], [5630, 0.05, 0.36], [7420, 0.03, 0.2]]);
-    thump(d, 0, 420, 190, 0.008, 0.022, 0.5);
-    return normalize(d, 0.95);
-  }]);
-  r.push(['headshot', () => {
-    const d = buf(0.35);
-    burst(d, 0, 0.05, 3800, 1200, 0.5, 0.009, 1.5);
-    burst(d, 0.006, 0.14, 900, 320, 0.6, 0.032, 1.3, 'lp');
-    modes(d, 0, [[980, 0.03, 0.5], [2350, 0.045, 0.55], [3420, 0.03, 0.3]]);
-    return normalize(drive(d, 1.6), 0.9);
-  }]);
-  r.push(['flesh', () => {
-    const d = buf(0.22);
-    thump(d, 0, 210, 80, 0.012, 0.035, 1);
-    burst(d, 0, 0.12, 1300, 380, 0.6, 0.022, 1.1, 'lp');
-    return normalize(d, 0.75);
-  }]);
-  r.push(['kevlar', () => {
-    const d = buf(0.24);
-    thump(d, 0, 260, 110, 0.01, 0.03, 0.9);
-    burst(d, 0, 0.1, 2300, 900, 0.5, 0.014, 1.1);
-    modes(d, 0, [[720, 0.025, 0.3], [1410, 0.02, 0.2]]);
-    return normalize(d, 0.75);
-  }]);
+  for (let i = 0; i < HIT_TAKES; i++) {
+    const k = [1, 0.965, 1.04][i];
+    r.push([take('dink', i), () => {
+      const d = buf(0.55);
+      burst(d, 0, 0.02, 7500, 4500, 0.6, 0.0025, 1.3, 'hp', 0.0001);
+      modes(d, 0, [[1865 * k, 0.13, 0.75], [2790 * k, 0.115, 0.7], [4180 * k, 0.085, 0.55], [5630 * k, 0.05, 0.36], [7420 * k, 0.03, 0.2]]);
+      thump(d, 0, 420, 190, 0.008, 0.022, 0.5);
+      return normalize(d, 0.95);
+    }]);
+    r.push([take('headshot', i), () => {
+      const d = buf(0.35);
+      burst(d, 0, 0.05, 3800 * k, 1200, 0.5, 0.009, 1.5);
+      burst(d, 0.006, 0.14, 900 * k, 320, 0.6, 0.032, 1.3, 'lp');
+      modes(d, 0, [[980 * k, 0.03, 0.5], [2350 * k, 0.045, 0.55], [3420 * k, 0.03, 0.3]]);
+      return normalize(drive(d, 1.6), 0.9);
+    }]);
+    r.push([take('flesh', i), () => {
+      const d = buf(0.22);
+      thump(d, 0, 210 * k, 80, 0.012, 0.035, 1);
+      burst(d, 0, 0.12, 1300 * k, 380, 0.6, 0.022 * (0.9 + 0.12 * i), 1.1, 'lp');
+      return normalize(d, 0.75);
+    }]);
+    r.push([take('kevlar', i), () => {
+      const d = buf(0.24);
+      thump(d, 0, 260 * k, 110, 0.01, 0.03, 0.9);
+      burst(d, 0, 0.1, 2300 * k, 900, 0.5, 0.014, 1.1);
+      modes(d, 0, [[720 * k, 0.025, 0.3], [1410 * k, 0.02, 0.2]]);
+      return normalize(d, 0.75);
+    }]);
+  }
   r.push(['kill', () => {
     const d = tone([660, 990], 0.32, 0.09, 'sine', 0.8);
     modes(d, 0.05, [[1320, 0.12, 0.6]]);
@@ -557,7 +576,17 @@ export function recipes(): [SoundId, () => Float32Array][] {
   r.push(['taser_on', () => { const d = whine(0.34, 1300, 3400, 0.3); for (let i = 0; i < 5; i++) burst(d, rng.range(0.05, 0.26), 0.02, rng.range(5200, 9000), 3200, 0.45, 0.002, rng.range(0.1, 0.32)); return normalize(d, 0.34); }]);
   r.push(['taser_charge', () => whine(1.3, 420, 1500, 0.16)]);
   r.push(['taser_ready', () => { const d = whine(0.55, 1500, 3900, 0.28); modes(d, 0.3, [[2637, 0.05, 0.3]]); modes(d, 0.4, [[3520, 0.045, 0.32]]); return normalize(d, 0.34); }]);
-  r.push(['draw', () => { const d = buf(0.3); burst(d, 0, 0.16, 1500, 900, 0.7, 0.05, 0.6, 'bp', 0.03); click(d, 0.11, 2400, 0.6, 0.022); click(d, 0.16, 1500, 0.4, 0.025); return normalize(d, 0.45); }]);
+  // Wyciąganie broni: każda klasa ma własny mechanizm.
+  r.push(['draw_pistol', () => { const d = buf(0.34); burst(d, 0, 0.12, 1700, 1000, 0.7, 0.035, 0.5, 'bp', 0.02); click(d, 0.09, 2500, 0.7, 0.02); burst(d, 0.15, 0.05, 3900, 2600, 0.4, 0.018, 0.35, 'bp', 0.006); click(d, 0.2, 2100, 1, 0.022); return normalize(d, 0.45); }]);
+  r.push(['draw_smg', () => { const d = buf(0.38); burst(d, 0, 0.15, 1500, 900, 0.7, 0.045, 0.6, 'bp', 0.03); click(d, 0.1, 2300, 0.7, 0.02); click(d, 0.2, 1700, 0.9, 0.024); return normalize(d, 0.45); }]);
+  r.push(['draw_rifle', () => { const d = buf(0.62); burst(d, 0, 0.18, 1300, 800, 0.7, 0.055, 0.7, 'bp', 0.03); click(d, 0.13, 1500, 0.6, 0.026); burst(d, 0.27, 0.09, 2400, 3300, 0.4, 0.032, 0.42, 'bp', 0.014); click(d, 0.35, 1900, 0.9, 0.026); click(d, 0.44, 1550, 1.15, 0.034); thump(d, 0.44, 270, 145, 0.008, 0.024, 0.6); return normalize(d, 0.5); }]);
+  r.push(['draw_sniper', () => { const d = buf(0.6); burst(d, 0, 0.24, 1100, 700, 0.7, 0.07, 0.8, 'bp', 0.04); thump(d, 0.16, 190, 100, 0.012, 0.035, 0.6); click(d, 0.17, 1200, 0.9, 0.034); click(d, 0.36, 1850, 0.8, 0.026); return normalize(d, 0.48); }]);
+  r.push(['draw_shotgun', () => { const d = buf(0.5); burst(d, 0, 0.18, 1200, 750, 0.7, 0.055, 0.7, 'bp', 0.03); click(d, 0.15, 1000, 0.9, 0.036); thump(d, 0.15, 220, 115, 0.01, 0.03, 0.5); click(d, 0.27, 1400, 0.7, 0.03); return normalize(d, 0.48); }]);
+  r.push(['draw_mg', () => { const d = buf(0.7); burst(d, 0, 0.26, 1000, 620, 0.7, 0.08, 0.8, 'bp', 0.04); thump(d, 0.18, 165, 82, 0.014, 0.045, 0.8); click(d, 0.18, 900, 0.9, 0.04); for (let i = 0; i < 6; i++) modes(d, 0.28 + i * 0.035, [[rng.range(3300, 4500), 0.014, 0.3]], 0.5); return normalize(d, 0.5); }]);
+  r.push(['draw_nade', () => { const d = buf(0.26); burst(d, 0, 0.16, 1700, 1100, 0.75, 0.045, 0.8, 'bp', 0.03); modes(d, 0.1, [[2900, 0.02, 0.18], [4300, 0.016, 0.12]]); return normalize(d, 0.36); }]);
+  r.push(['draw_c4', () => { const d = buf(0.4); burst(d, 0, 0.24, 1200, 800, 0.75, 0.07, 0.8, 'bp', 0.04); thump(d, 0.17, 200, 110, 0.012, 0.03, 0.6); click(d, 0.18, 1600, 0.5, 0.026); return normalize(d, 0.4); }]);
+  // Ostatnie naboje: metaliczny stuk podajnika, coraz wyższy przy każdym strzale (wysokość daje tempo odtwarzania).
+  r.push(['low_ammo', () => { const d = buf(0.16); modes(d, 0, [[1950, 0.022, 0.55], [3240, 0.03, 0.5], [5150, 0.02, 0.3]]); burst(d, 0, 0.02, 5200, 3400, 0.5, 0.004, 0.8, 'hp', 0.0002); return normalize(d, 0.6); }]);
   r.push(['knifedraw', () => { const d = buf(0.4); burst(d, 0, 0.2, 4200, 6800, 0.25, 0.09, 0.6, 'bp', 0.03); modes(d, 0.05, [[4100, 0.12, 0.3], [6230, 0.09, 0.2]]); return normalize(d, 0.4); }]);
   r.push(['dry', () => { const d = buf(0.08); click(d, 0, 2900, 1, 0.014); return normalize(d, 0.5); }]);
   r.push(['zoom', () => { const d = buf(0.14); click(d, 0, 3300, 0.8, 0.012); click(d, 0.05, 2500, 0.6, 0.014); return normalize(d, 0.4); }]);
@@ -583,6 +612,16 @@ export function recipes(): [SoundId, () => Float32Array][] {
   r.push(['pin', () => { const d = buf(0.24); click(d, 0, 4200, 0.7, 0.03); modes(d, 0.05, [[5200, 0.06, 0.4], [7100, 0.05, 0.25]]); return normalize(d, 0.5); }]);
   r.push(['throw', () => { const d = buf(0.3); burst(d, 0, 0.26, 600, 1700, 0.5, 0.08, 1, 'bp', 0.06); return normalize(d, 0.45); }]);
   r.push(['bounce', () => { const d = buf(0.22); click(d, 0, 1650, 1, 0.03); modes(d, 0, [[2350, 0.05, 0.5], [3820, 0.04, 0.3]]); return normalize(d, 0.6); }]);
+  for (const [k, [ring, dec, weight]] of Object.entries(CANS)) r.push([`bounce_${k}`, () => {
+    const d = buf(0.3);
+    thump(d, 0, 230 * weight + 90, 95, 0.01, 0.03, weight);
+    burst(d, 0, 0.04, ring * 2.2, ring, 0.5, 0.006, 0.9);
+    modes(d, 0, [[ring, dec, 0.55], [ring * 1.62, dec * 0.8, 0.4], [ring * 2.71, dec * 0.55, 0.25]]);
+    return normalize(d, 0.6);
+  }]);
+  r.push(['bounce_molotov', () => { const d = buf(0.24); thump(d, 0, 330, 170, 0.008, 0.02, 0.6); modes(d, 0, [[2480, 0.035, 0.5], [3920, 0.05, 0.4], [6100, 0.03, 0.22]]); return normalize(d, 0.55); }]);
+  // Koktajl: zapalniczka zamiast zawleczki.
+  r.push(['pin_molotov', () => { const d = buf(0.55); click(d, 0, 3600, 0.5, 0.012); burst(d, 0.02, 0.05, 6800, 4200, 0.45, 0.014, 0.8, 'hp', 0.004); click(d, 0.16, 3400, 0.6, 0.012); burst(d, 0.18, 0.06, 7200, 4200, 0.45, 0.018, 1, 'hp', 0.004); burst(d, 0.23, 0.3, 700, 1300, 0.7, 0.09, 0.7, 'bp', 0.06); return normalize(d, 0.42); }]);
   // Łuska: na twardym podłożu dzwoni i podskakuje, na piasku tylko stuka.
   for (let i = 0; i < 3; i++) r.push([`shell_${i}`, () => {
     const d = buf(0.42);
@@ -624,6 +663,8 @@ export function recipes(): [SoundId, () => Float32Array][] {
 
   // Bomba
   r.push(['beep', () => tone([2093, 2100], 0.13, 0.09, 'square', 0.6)]);
+  // Ostatnie dziesięć sekund: wyższy i krótszy sygnał, żeby od razu było słychać, że czasu brakuje.
+  r.push(['beep_fast', () => tone([2637, 2648], 0.085, 0.06, 'square', 0.6)]);
   r.push(['key', () => tone([1244], 0.07, 0.05, 'square', 0.4)]);
   r.push(['armed', () => {
     const d = buf(1.05);
@@ -683,11 +724,7 @@ export function recipes(): [SoundId, () => Float32Array][] {
   r.push(['ui_deny', () => tone([196, 208], 0.18, 0.08, 'square', 0.3)]);
   r.push(['buy', () => { const d = buf(0.34); click(d, 0, 1700, 0.9, 0.025); click(d, 0.08, 2300, 0.8, 0.02); modes(d, 0.12, [[2637, 0.07, 0.3], [3951, 0.06, 0.2]]); return normalize(d, 0.5); }]);
   r.push(['money', () => { const d = buf(0.3); modes(d, 0, [[2349, 0.06, 0.5]]); modes(d, 0.07, [[3136, 0.09, 0.5]]); return normalize(d, 0.3); }]);
-  r.push(['go', () => { const d = buf(0.5); modes(d, 0, [[880, 0.07, 0.6], [1760, 0.05, 0.2]]); modes(d, 0.14, [[1175, 0.12, 0.7], [2350, 0.07, 0.2]]); burst(d, 0, 0.3, 2400, 1800, 0.6, 0.1, 0.12); return normalize(d, 0.45); }]);
-  r.push(['tick', () => tone([1046], 0.07, 0.03, 'sine', 0.35)]);
   r.push(['win', () => sting([[146.8, 0], [220, 0.11], [293.7, 0.22], [370, 0.33], [440, 0.44]], 2.8, 2600)]);
-  r.push(['lose', () => sting([[146.8, 0], [174.6, 0.14], [138.6, 0.42], [110, 0.7]], 2.8, 900)]);
-  r.push(['matchwin', () => sting([[146.8, 0], [220, 0.12], [293.7, 0.24], [370, 0.36], [440, 0.48], [587.3, 0.72], [740, 0.96]], 4.2, 3200)]);
 
   // Wiatr — pętla z płynnym przejściem końca w początek.
   r.push(['wind', () => loop(9, 2, (d) => {

@@ -37,6 +37,10 @@ export interface Settings {
   vmFov: number;
   vmPos: ViewmodelPos;
   volume: number;
+  /** Muzyka rund i menu oraz lektor (głos z systemu). */
+  music: number;
+  menuMusic: number;
+  announcer: boolean;
   quality: Quality;
   dynRes: boolean;
   fullscreen: boolean;
@@ -94,6 +98,9 @@ export const DEFAULTS: Settings = {
   vmFov: 55,
   vmPos: 'desktop',
   volume: 0.7,
+  music: 0.4,
+  menuMusic: 0.4,
+  announcer: true,
   quality: 'high',
   dynRes: true,
   fullscreen: true,

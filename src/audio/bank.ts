@@ -1,17 +1,18 @@
 /** Bank dźwięków liczony w wątkach roboczych, żeby wczytywanie mapy i shaderów nie czekało na syntezę. */
-import { recipes, type SoundId } from './Synth';
+import { jobs, type Sample } from './jobs';
+import type { SoundId } from './Synth';
 
-export type SoundBank = Map<SoundId, Float32Array<ArrayBuffer>>;
-type Reply = { id: SoundId; data: Float32Array<ArrayBuffer> } | null;
+export type SoundBank = Map<SoundId, Sample>;
+type Reply = { id: SoundId; sample: Sample } | null;
 
 const THREADS = 2;
 
 /** Bez wątków (stara przeglądarka, blokada CSP) liczymy w głównym, oddając sterowanie co kilkanaście milisekund. */
 async function onMainThread(out: SoundBank, onProgress: (k: number) => void): Promise<void> {
-  const list = recipes();
+  const list = jobs();
   let t = performance.now();
   for (let i = 0; i < list.length; i++) {
-    if (!out.has(list[i][0])) out.set(list[i][0], list[i][1]() as Float32Array<ArrayBuffer>);
+    if (!out.has(list[i][0])) out.set(list[i][0], list[i][1]());
     if (performance.now() - t > 24) {
       onProgress(i / list.length);
       await new Promise((r) => setTimeout(r));
@@ -25,7 +26,7 @@ function inWorker(part: number, out: SoundBank, onSound: () => void): Promise<vo
     const w = new Worker(new URL('./bank.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<Reply>) => {
       if (e.data) {
-        out.set(e.data.id, e.data.data);
+        out.set(e.data.id, e.data.sample);
         onSound();
         return;
       }
@@ -42,7 +43,7 @@ function inWorker(part: number, out: SoundBank, onSound: () => void): Promise<vo
 
 export async function synthesizeBank(onProgress: (k: number) => void = () => {}): Promise<SoundBank> {
   const out: SoundBank = new Map();
-  const total = recipes().length;
+  const total = jobs().length;
   try {
     await Promise.all(Array.from({ length: THREADS }, (_, i) => inWorker(i, out, () => onProgress(out.size / total))));
   } catch (e) {

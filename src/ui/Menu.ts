@@ -35,6 +35,8 @@ export interface MenuActions {
   match(): Match;
   /** Czy bieżący mecz toczy się na serwerze — wtedy pauza niczego nie zatrzymuje. */
   online(): boolean;
+  /** Czy system ma polski głos dla lektora. */
+  voice(): boolean;
   /** Plan mapy z góry na kartę trybu. */
   plan(id: MapId): HTMLCanvasElement;
   /** Agent na scenie menu z tą bronią albo `null`, gdy w tle ma lecieć mecz botów. */
@@ -414,6 +416,9 @@ export class Menu {
       this.toggle('Licznik FPS', 'showFps'),
     ] : this.section === 'audio' ? [
       this.slider('Głośność', 'volume', 0, 1, 0.01, percent),
+      this.slider('Muzyka w meczu', 'music', 0, 1, 0.01, percent, 'Zakupy, start i koniec rundy, bomba, odliczanie.'),
+      this.slider('Muzyka w menu', 'menuMusic', 0, 1, 0.01, percent),
+      this.toggle('Lektor', 'announcer', this.act.voice() ? 'Czyta wyniki rund i stan bomby.' : 'Potrzebuje polskiego głosu w Windows: Ustawienia, Czas i język, Mowa.'),
     ] : this.section === 'mouse' ? [
       this.slider('Czułość', 'sensitivity', 0.2, 8, 0.05, fixed(2), 'Ta sama skala co w CS2.'),
       this.slider('Czułość w lunecie', 'zoomSensitivity', 0.3, 2, 0.05, fixed(2)),
