@@ -4,6 +4,13 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Zakup dla kolegi.** Ctrl i kliknięcie w sklepie rzucają rzecz pod nogi temu, na kogo patrzysz.
+- **Wybuch bomby.** Widać falę uderzeniową idącą po korytarzach, która zmiata broń z ziemi, a kula ognia ma rozmiar C4.
+- **Linie do rzutu** przy dłużej trzymanym granacie.
+- **Płynny start meczu.** Pod ekranem wczytywania gra rozgrywa krótki próbny mecz, więc pierwsze sekundy nie zacinają się na dorabianiu shaderów i paneli.
+- **Ogień do swoich** w trybie klasycznym i Skrzydłowych; boty puszczają spust, gdy kolega wejdzie im przed lufę.
+- **Broń w lewej ręce** (klawisz H) i rozmycie lunety w ruchu.
+- **Sieć: 64 migawki na sekundę.** Przeciwników widać z opóźnieniem ok. 35 ms zamiast 66 ms.
 - **Płynność.** Gra nie rysuje tego, co zasłaniają mury (klatka tańsza o ok. 20%), w kolejce do karty czekają najwyżej dwie klatki (mniejsze opóźnienie myszy), jest skalowanie obrazu jak FSR, a w trakcie gry nie przełącza się już żaden shader.
 - **Sieć: zegar gracza.** Serwer liczy tempo ognia czasem gracza, więc spóźniona komenda nie zmienia rozrzutu kuli.
 - **Ciche przeładowanie** (przytrzymane `R`) i **lądowanie**, które nie zwalnia biegu, tylko obniża następny skok.
@@ -37,4 +44,5 @@ Obraz i dźwięk:
 Płynność i sieć:
 
 - [x] Koszt klatki bez limitu odświeżania (ok. 13,4 → 11 ms w 1080p na wysokiej jakości) oraz pamięć przydzielana w trakcie gry.
-- [ ] Trafienia i ruch przy opóźnieniu 50–120 ms.
+- [x] Trafienia i ruch przy opóźnieniu 50–120 ms: serwer potwierdza 95–100% trafień widzianych przez gracza.
+- [x] Pamięć po wielu meczach z rzędu: stała, bez wycieków.

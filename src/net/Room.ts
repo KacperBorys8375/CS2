@@ -175,6 +175,10 @@ export class Room {
     const c = this.bodyOf(client);
     if (c) this.match!.order(c, order);
   }
+  gift(client: Client, item: ItemId): void {
+    const c = this.bodyOf(client);
+    if (c) this.match!.gift(c, item);
+  }
   refund(client: Client, item: ItemId): void {
     const c = this.bodyOf(client);
     if (c) this.match!.refund(c, item);

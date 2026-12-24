@@ -56,6 +56,8 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 
 **Medale:** drugie i każde następne zabójstwo w serii daje medal, aż do asa za całą drużynę rywali. W trybach z odradzaniem liczą się zabójstwa co najwyżej 5 sekund po sobie oraz 5, 10 i 20 bez śmierci.
 
+**Ogień do swoich:** w trybie klasycznym i w Skrzydłowych kule i granaty ranią też kolegów, choć słabiej niż wrogów, a zabicie kolegi kosztuje 300 $. W grze solo można to wyłączyć w ustawieniach.
+
 **Zestaw broni i agent:** w menu na stronie **ZESTAW** wybierasz po pięć pistoletów, broni średnich i karabinów dla każdej strony. Tylko one są potem w sklepie. Tam też wybierasz agenta, czyli strój postaci.
 
 **Muzyka i lektor:** muzyka rund, muzyka w menu i lektor mają osobne ustawienia w **USTAWIENIA → Dźwięk**. Lektor czyta przez polski głos zainstalowany w Windows.
@@ -121,7 +123,7 @@ Gra działa na Twoim komputerze, a tunel Cloudflare daje jej tymczasowy adres HT
 | R, G, F | Przeładowanie (przytrzymane R: ciche, ale prawie dwa razy wolniejsze), wyrzucenie broni, obejrzenie broni |
 | E | Podłożenie lub rozbrojenie bomby, podniesienie broni, po śmierci przejęcie bota |
 | Z, środkowy przycisk | Rozkazy dla botów, wskazanie miejsca drużynie |
-| B | Sklep: cyfry wybierają kolumnę i przedmiot, F lub F3 kupuje zestaw, R lub F4 powtarza zakup, PPM zwraca |
+| B | Sklep: cyfry wybierają kolumnę i przedmiot, F lub F3 kupuje zestaw, R lub F4 powtarza zakup, PPM zwraca, Ctrl i kliknięcie kupuje dla kolegi |
 | Y, U | Czat do wszystkich, czat do drużyny (gra sieciowa) |
 | Tab, Esc | Tabela wyników, pauza |
 | H | Broń w drugiej ręce |

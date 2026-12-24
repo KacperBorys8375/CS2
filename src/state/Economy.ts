@@ -203,6 +203,17 @@ export function refund(c: Combatant, id: ItemId): boolean {
 }
 
 /** Realizuje zakup; zwraca broń, którą trzeba upuścić (zastąpioną), albo null. */
+/** Rzeczy, które można kupić dla kolegi: wszystko, co da się rzucić na ziemię. */
+export function giftable(id: ItemId): id is GunId | NadeId {
+  return isGun(id) ? GUNS[id].slot !== 'taser' : isNade(id);
+}
+
+/** Dlaczego nie można kupić tego dla kolegi; własny ekwipunek nie ma tu znaczenia. */
+export function denyGift(c: Combatant, id: ItemId): string | null {
+  if (!giftable(id) || !SHOP.some((s) => s.id === id && (s.team === 'both' || s.team === c.team))) return 'Niedostępne dla tej drużyny';
+  return c.money < priceFor(c, id) ? 'Za mało pieniędzy' : null;
+}
+
 export function purchase(c: Combatant, id: ItemId): { ok: boolean; replaced: GunState | null } {
   if (denyReason(c, id)) return { ok: false, replaced: null };
   const price = priceFor(c, id);

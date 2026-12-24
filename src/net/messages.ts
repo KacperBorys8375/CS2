@@ -78,6 +78,8 @@ export type ToServer =
   | { t: 'takeover'; id: number }
   | { t: 'order'; order: RadioOrder }
   | { t: 'refund'; item: string }
+  /** Zakup dla kolegi. */
+  | { t: 'gift'; item: string }
   /** Wybrana karta przed rundą. */
   | { t: 'choose'; card: number }
   /** Znacznik dla drużyny w miejscu, na które gracz patrzy. */

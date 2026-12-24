@@ -90,7 +90,7 @@ export class BuyMenu {
       el('div', 'buy-panel',
         el('header', '', this.money, el('span', 'buy-time', this.timeLabel, this.time), this.later),
         this.cols, this.detail),
-      el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), act('[B] Zamknij', () => this.onClose()))),
+      el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), el('span', '', '[Ctrl + LPM] Dla kolegi'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), act('[B] Zamknij', () => this.onClose()))),
     );
   }
 
@@ -153,7 +153,7 @@ export class BuyMenu {
     const b = el('button', `card ${CATS[cat].cls}`, el('i', 'key', key), el('strong', '', item.name), this.art(item.id), why, dots, price);
     b.type = 'button';
     b.dataset.item = item.id;
-    b.addEventListener('click', () => this.buy(item.id));
+    b.addEventListener('click', (e) => (e.ctrlKey ? this.gift(item.id) : this.buy(item.id)));
     b.addEventListener('pointerenter', () => this.focus(item.id));
     this.cards.push({ item, root: b, price, why, dots, cat });
     return b;
@@ -173,8 +173,19 @@ export class BuyMenu {
     return denyReason(this.me!, id) ?? (isNade(id) && this.nades() >= MAX_NADES ? NADE_LIMIT : null);
   }
 
+  /** Ctrl i kliknięcie: kupuje dla kolegi i rzuca mu rzecz pod nogi. */
+  private gift(id: ItemId): void {
+    this.react(id, this.match!.gift(this.me!, id));
+  }
+
   private buy(id: ItemId): boolean {
     const ok = this.take(id);
+    this.react(id, ok);
+    return ok;
+  }
+
+  /** Odpowiedź karty na kliknięcie: dźwięk i drgnięcie. */
+  private react(id: ItemId, ok: boolean): void {
     this.focus(id);
     this.onBuy(ok);
     const card = this.cards.find((c) => c.item.id === id);
@@ -182,7 +193,6 @@ export class BuyMenu {
       ? [{ transform: 'scale(0.96)' }, { transform: 'none' }]
       : [{ transform: 'translateX(-0.25em)' }, { transform: 'translateX(0.25em)' }, { transform: 'none' }], { duration: ok ? 120 : 160 });
     this.refresh(true);
-    return ok;
   }
 
   private take(id: ItemId): boolean {
@@ -290,8 +300,9 @@ export class BuyMenu {
     }
   }
 
-  click(): void {
-    if (document.pointerLockElement) this.hover?.click();
+  /** Kliknięcie własnym kursorem; z Ctrl rzecz trafia do kolegi. */
+  click(ctrlKey: boolean): void {
+    if (document.pointerLockElement) this.hover?.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey }));
   }
 
   /** Pasek pod listą: nazwa, opis i liczby porównawcze broni. */

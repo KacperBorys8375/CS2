@@ -180,6 +180,9 @@ export class Host {
       case 'order':
         if (RADIO_ORDERS.includes(m.order as RadioOrder)) c.room?.order(c, m.order as RadioOrder);
         break;
+      case 'gift':
+        if (typeof m.item === 'string') c.room?.gift(c, m.item as ItemId);
+        break;
       case 'refund':
         if (typeof m.item === 'string') c.room?.refund(c, m.item as ItemId);
         break;

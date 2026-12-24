@@ -470,6 +470,7 @@ export class Game {
     m.setRoster(roster);
     m.onSend = this.net.command;
     m.onRefund = (id) => this.net.refund(id);
+    m.onGift = (id) => this.net.gift(id);
     m.onChoose = (i) => this.net.choose(i);
     m.onReady = () => {
       const h = m.human;
@@ -921,7 +922,7 @@ export class Game {
   private onClick(button: number): void {
     if (this.state === 'replay' || this.parade.on) return;
     if (this.buy.open) {
-      if (button === 0) this.buy.click();
+      if (button === 0) this.buy.click(this.input.ctrl);
       else if (button === 2) this.buy.refund();
       return;
     }

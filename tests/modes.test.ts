@@ -3,7 +3,7 @@ import type { Vector3 } from 'three';
 import { Match, type MatchConfig } from '../src/state/Match';
 import { MODES, NET_MODES, mapFor } from '../src/state/Modes';
 import { LADDER, raceWeapon } from '../src/state/Race';
-import { createCmd, type Combatant } from '../src/state/Combatant';
+import { createCmd, type Combatant, type GunState } from '../src/state/Combatant';
 import { GUNS, isGun } from '../src/weapons/WeaponDefs';
 import { buildMap } from '../src/map/MapData';
 import { NavGrid } from '../src/map/NavGrid';
@@ -201,6 +201,51 @@ describe('boty w trybach z odradzaniem', () => {
       expect(kills).toBeGreaterThan(18);
     }, 60000);
   }
+});
+
+describe('zakup dla kolegi', () => {
+  const start = (): Match => {
+    const m = new Match(map, nav, { playerTeam: 'CT', playerName: 'Ja', difficulty: 'normal', seed: 5, freezeTime: 9 });
+    m.start();
+    run(m, 0.1);
+    return m;
+  };
+
+  it('broń ląduje u bota, na którego patrzy gracz, a bot dziękuje', () => {
+    const m = start();
+    const me = m.human!;
+    const mate = m.team('CT').find((c) => c !== me)!;
+    m.team('CT').forEach((c, i) => { if (c !== me && c !== mate) place(c, 40 + i * 3, 6); });
+    place(me, 50, 12, 0);
+    place(mate, 50, 8);
+    mate.arms.primary = null;
+    me.money = 6000;
+    const lines: string[] = [];
+    m.bus.on('radio', (e) => { if (e.who === mate) lines.push(e.line); });
+    const own = me.arms.primary;
+    expect(m.gift(me, 'm4a4')).toBe(true);
+    run(m, 1.5);
+    expect((mate.arms.primary as GunState | null)?.id).toBe('m4a4');
+    expect(me.arms.primary).toBe(own);
+    expect(me.money).toBe(6000 - GUNS.m4a4.price);
+    expect(lines).toContain('thanks');
+  });
+
+  it('nie sprzedaje pancerza, broni drugiej drużyny ani na kredyt i ma limit na rundę', () => {
+    const m = start();
+    const me = m.human!;
+    me.money = 100;
+    expect(m.gift(me, 'm4a4')).toBe(false);
+    me.money = 16000;
+    expect(m.gift(me, 'kevlar')).toBe(false);
+    expect(m.gift(me, 'ak47')).toBe(false);
+    expect(m.gift(me, 'zeus')).toBe(false);
+    let n = 0;
+    while (m.gift(me, 'decoy') && n < 50) n++;
+    expect(n).toBe(8);
+    // Prezentu nie da się zwrócić za gotówkę.
+    expect(m.refund(me, 'decoy')).toBe(false);
+  });
 });
 
 describe('zwrot zakupów', () => {

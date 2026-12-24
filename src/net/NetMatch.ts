@@ -7,7 +7,7 @@ import { Rng, clamp, wrapAngle } from '../engine/math';
 import type { MapDef } from '../map/MapData';
 import type { NavGrid } from '../map/NavGrid';
 import { freshGun, type Combatant, type UserCmd } from '../state/Combatant';
-import { denyReason, unused, type ItemId } from '../state/Economy';
+import { denyGift, denyReason, unused, type ItemId } from '../state/Economy';
 import type { GameEvents } from '../state/Events';
 import { Match, type Drop } from '../state/Match';
 import { HE_CLEAR, type Projectile } from '../weapons/Grenades';
@@ -428,6 +428,14 @@ export class NetMatch extends Match {
     return true;
   }
 
+  /** Prezent dla kolegi kładzie na ziemi serwer. */
+  onGift: (id: ItemId) => void = () => {};
+  override gift(c: Combatant, id: ItemId): boolean {
+    if (c !== this.human || this.mode.freeBuy || !this.canBuy(c) || denyGift(c, id)) return false;
+    this.onGift(id);
+    return true;
+  }
+
   /** Zwrot rozstrzyga serwer; wynik przychodzi w migawce. */
   onRefund: (id: ItemId) => void = () => {};
   override refund(c: Combatant, id: ItemId): boolean {
@@ -445,7 +453,9 @@ export class NetMatch extends Match {
   }
 
   override damage(): void {}
-  override drop(): void {}
+  override drop(): null {
+    return null;
+  }
   override dropBomb(c: Combatant): void {
     if (!c.arms.c4) return;
     c.arms.c4 = false;

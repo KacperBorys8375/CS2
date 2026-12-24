@@ -115,6 +115,10 @@ export class Input {
     if (this.locked) document.exitPointerLock();
   }
 
+  get ctrl(): boolean {
+    return this.keys.has('ControlLeft') || this.keys.has('ControlRight');
+  }
+
   /** Przepisuje stan klawiszy do komendy na jeden tick. `attacks` = false, gdy otwarty jest sklep. */
   fill(cmd: UserCmd, attacks: boolean): void {
     const k = this.keys;

@@ -245,6 +245,9 @@ export class NetClient {
   order(order: RadioOrder): void {
     this.say({ t: 'order', order });
   }
+  gift(item: ItemId): void {
+    this.say({ t: 'gift', item });
+  }
   refund(item: ItemId): void {
     this.say({ t: 'refund', item });
   }

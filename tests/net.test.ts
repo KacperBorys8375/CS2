@@ -215,8 +215,16 @@ describe('multiplayer', () => {
     expect(mine.arms.secondary?.id).toBe(me.arms.secondary?.id);
     expect(mine.money).toBe(5000);
     a.say({ t: 'refund', item: '__proto__' });
+    a.say({ t: 'gift', item: '__proto__' });
     net.run(0.2);
     expect(me.money).toBe(5000);
+    a.match!.onGift = (item) => a.say({ t: 'gift', item });
+    const drops = s.drops.length;
+    expect(a.match!.gift(mine, 'smoke')).toBe(true);
+    net.run(0.2);
+    expect(me.money).toBe(4700);
+    expect(mine.money).toBe(4700);
+    expect(s.drops.length).toBe(drops + 1);
   });
 
   it('zabójstwo, śmierć i nowa runda docierają do obu graczy', () => {

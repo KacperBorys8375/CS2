@@ -1,6 +1,6 @@
 /** Mecz: rundy MR12, bomba, ekonomia, obrażenia i tick wszystkich podsystemów. */
 import { Vector3 } from 'three';
-import { Rng, dirFromAngles } from '../engine/math';
+import { Rng, clamp, dirFromAngles } from '../engine/math';
 import { SOLID_PLAYER, SOLID_SIGHT, createTrace, type CollisionWorld } from '../physics/CollisionWorld';
 import { HULL_RADIUS, PlayerMovement, U, createBody } from '../physics/PlayerMovement';
 import { calloutAt, inRect, type MapDef, type SiteId, type Spawn, type Team } from '../map/MapData';
@@ -17,6 +17,7 @@ import { blindness, createArms, createCmd, createCombatant, eyePos, freshGun, fr
 import type { RadioLine, RadioOrder } from './Radio';
 import {
   DEFUSE_REWARD, MAX_MONEY, OVERTIME_MONEY, PLANT_REWARD, START_MONEY, addMoney, denyReason, moneyRules, nadeCount, purchase, refund, settleRound, type ItemId,
+  denyGift, giftable, priceFor,
 } from './Economy';
 import { EventBus, type RoundEndReason } from './Events';
 import { MODES, type ModeDef, type ModeId } from './Modes';
@@ -81,6 +82,10 @@ export interface Drop {
   owner: number;
   born: number;
 }
+
+/** Tyle rzeczy można rozdać kolegom w jednej rundzie i z tak daleka rzucić im pod nogi. */
+const GIFTS_PER_ROUND = 8;
+const GIFT_REACH = 7;
 
 export const BOMB_TIME = 40;
 export const PLANT_TIME = 3.2;
@@ -344,6 +349,7 @@ export class Match implements SimContext {
   // --- rundy ---------------------------------------------------------------
 
   protected startRound(resetGear: boolean): void {
+    this.gifts.clear();
     if (this.human?.pilot) this.human = this.human.pilot;
     for (const c of this.combatants) if (c.pilot) this.unpilot(c);
     this.phase = 'freeze';
@@ -1196,7 +1202,7 @@ export class Match implements SimContext {
   }
 
   /** Rzuca rzecz przed zawodnika; po śmierci rzeczy rozsypują się na boki. */
-  drop(c: Combatant, item: DropItem, gun: GunState | null = null): void {
+  drop(c: Combatant, item: DropItem, gun: GunState | null = null): Drop | null {
     if (this.mode.waves && this.drops.length >= WAVE_DROPS) this.drops.shift();
     const yaw = c.alive ? c.yaw : c.yaw + this.rng.range(-1.6, 1.6);
     const push = c.alive ? 3.2 : this.rng.range(0.8, 2.2);
@@ -1213,6 +1219,7 @@ export class Match implements SimContext {
     };
     d.pos.y -= 0.4;
     this.drops.push(d);
+    return d;
   }
 
   protected updateDrops(dt: number): void {
@@ -1264,6 +1271,8 @@ export class Match implements SimContext {
     return best;
   }
 
+  /** Ile rzeczy kto rozdał w tej rundzie. */
+  private readonly gifts = new Map<number, number>();
   private useHeld = new Set<number>();
   protected tryPickup(c: Combatant): void {
     if (this.useHeld.has(c.id) || c.planting > 0 || c.defusing > 0) return;
@@ -1281,8 +1290,10 @@ export class Match implements SimContext {
   }
 
   private takeDrop(c: Combatant, i: number): void {
-    const { item, gun } = this.drops[i];
+    const { item, gun, owner, born } = this.drops[i];
     this.drops.splice(i, 1);
+    const giver = this.combatants[owner];
+    if (gun && !c.human && giver?.human && giver.alive && giver.team === c.team && this.now - born < 8) this.radio(c, 'thanks');
     this.bus.emit('pickup', { who: c, item });
     if (item === 'kit') c.kit = true;
     else if (isNade(item)) c.arms.nades[item]++;
@@ -1327,6 +1338,29 @@ export class Match implements SimContext {
         c.arms.active = 'knife';
         switchTo(this, c, id);
       }
+    }
+    this.bus.emit('buy', { who: c, item: id });
+    return true;
+  }
+
+  /** Zakup dla kolegi: rzecz leci do tego, na którego patrzy kupujący, albo po prostu przed niego. */
+  gift(c: Combatant, id: ItemId): boolean {
+    const given = this.gifts.get(c.id) ?? 0;
+    if (this.mode.freeBuy || !this.canBuy(c) || given >= GIFTS_PER_ROUND || !giftable(id) || denyGift(c, id)) return false;
+    this.gifts.set(c.id, given + 1);
+    c.money -= priceFor(c, id);
+    const d = this.drop(c, id, isGun(id) ? freshGun(id, c.loadout) : null);
+    let best = 0.8;
+    for (const mate of this.team(c.team)) {
+      if (mate === c || !mate.alive) continue;
+      const dx = mate.body.pos.x - c.body.pos.x, dz = mate.body.pos.z - c.body.pos.z;
+      const dist = Math.hypot(dx, dz);
+      const facing = (dx * -Math.sin(c.yaw) + dz * -Math.cos(c.yaw)) / (dist || 1);
+      if (dist > GIFT_REACH || facing < best) continue;
+      best = facing;
+      // Rzut trwa ok. 0,55 s, więc taka prędkość kładzie rzecz pod nogami kolegi.
+      const speed = clamp(dist / 0.55, 2, 12) / (dist || 1);
+      d?.vel.set(dx * speed, 1.6, dz * speed);
     }
     this.bus.emit('buy', { who: c, item: id });
     return true;
