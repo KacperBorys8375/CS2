@@ -66,7 +66,8 @@ export interface NetMatchInit {
 }
 
 export type ToServer =
-  | { t: 'hello'; v: number; name: string; token: string; loadout: Loadout }
+  /** `page` rozpoznaje tę samą otwartą stronę po zerwaniu łącza; żeton mogą mieć dwie karty naraz. */
+  | { t: 'hello'; v: number; name: string; token: string; page?: string; loadout: Loadout }
   | { t: 'loadout'; loadout: Loadout }
   | { t: 'list' }
   | ({ t: 'create' } & RoomSetup)

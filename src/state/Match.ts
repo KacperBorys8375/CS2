@@ -101,6 +101,9 @@ const WARMUP_CUT = 3;
 /** W Przetrwaniu odpoczynek daje przerwa na zakupy, a na ziemi leży tylko świeża broń. */
 const WAVE_END_DELAY = 3.5;
 const WAVE_DROPS = 10;
+/** Tyle rzeczy leży najwyżej na mapie: w zwykłej rundzie i tam, gdzie broń jest za darmo albo mapa nigdy się nie czyści. */
+const MAX_DROPS = 80;
+const FREE_DROPS = 24;
 const BOMB_RADIUS = 1.7;
 /** Część obrażeń, którą dostaje kolega z drużyny, i kara za jego śmierć (`ff_damage_reduction_*` i `cash_player_killed_teammate` z trybu turniejowego CS2). */
 const MATE_BULLET = 0.33;
@@ -1205,7 +1208,8 @@ export class Match implements SimContext {
 
   /** Rzuca rzecz przed zawodnika; po śmierci rzeczy rozsypują się na boki. */
   drop(c: Combatant, item: DropItem, gun: GunState | null = null): Drop | null {
-    if (this.mode.waves && this.drops.length >= WAVE_DROPS) this.drops.shift();
+    const { waves, respawn, freeBuy } = this.mode;
+    if (this.drops.length >= (waves ? WAVE_DROPS : respawn > 0 || freeBuy ? FREE_DROPS : MAX_DROPS)) this.drops.shift();
     const yaw = c.alive ? c.yaw : c.yaw + this.rng.range(-1.6, 1.6);
     const push = c.alive ? 3.2 : this.rng.range(0.8, 2.2);
     const d: Drop = {
@@ -1245,7 +1249,8 @@ export class Match implements SimContext {
         if (d.owner === c.id && this.now - d.born < 1.2) continue;
         if (Math.abs(d.pos.x - c.body.pos.x) > 0.8 || Math.abs(d.pos.z - c.body.pos.z) > 0.8 || Math.abs(d.pos.y - c.body.pos.y) > 1.5) continue;
         if (d.gun ? c.arms[GUNS[d.gun.id].slot] : !this.fits(c, d.item)) continue;
-        this.takeDrop(c, i);
+        this.drops.splice(i, 1);
+        this.takeDrop(c, d);
       }
     }
   }
@@ -1281,19 +1286,19 @@ export class Match implements SimContext {
     this.useHeld.add(c.id);
     const i = this.dropInReach(c);
     if (i < 0) return;
-    const { gun } = this.drops[i];
+    // Najpierw zabieramy, potem odkładamy: odłożona broń może wypchnąć z ziemi najstarszą rzecz.
+    const [d] = this.drops.splice(i, 1);
+    const { gun } = d;
     const slot = gun && GUNS[gun.id].slot;
     const old = slot && c.arms[slot];
     if (old) {
       c.arms[slot] = null;
       this.dropGun(c, old);
     }
-    this.takeDrop(c, i);
+    this.takeDrop(c, d);
   }
 
-  private takeDrop(c: Combatant, i: number): void {
-    const { item, gun, owner, born } = this.drops[i];
-    this.drops.splice(i, 1);
+  private takeDrop(c: Combatant, { item, gun, owner, born }: Drop): void {
     const giver = this.combatants[owner];
     if (gun && !c.human && giver?.human && giver.alive && giver.team === c.team && this.now - born < 8) this.radio(c, 'thanks');
     this.bus.emit('pickup', { who: c, item });

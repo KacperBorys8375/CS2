@@ -22,30 +22,51 @@ export class FakeClient {
   bytes = 0;
   closed = false;
   acc = 0;
+  readonly count = { seq: 0 };
   /** Prawdziwy klient milczy — test sam wysyła komendy. */
   mute = false;
   before: (m: NetMatch) => void = () => {};
-  private client: Client | null;
+  private client: Client | null = null;
+  /** Pokój, do którego klient chce wrócić po powitaniu. */
+  private wanted = '';
   private readonly down: { at: number; d: string | Uint8Array }[] = [];
   private readonly up: { at: number; d: string | Uint8Array }[] = [];
   private lastDown = 0;
   private lastUp = 0;
 
-  constructor(readonly net: Net, readonly name: string, public link: Link, readonly token = name, version = PROTOCOL) {
+  constructor(readonly net: Net, readonly name: string, public link: Link, readonly token = name, private readonly version = PROTOCOL) {
+    this.open();
+  }
+
+  private open(): void {
+    const { net } = this;
     const self = this;
+    let client: Client | null = null;
     const conn: Conn = {
       buffered: 0,
       send(d) {
+        if (client && self.client !== client) return;
         self.bytes += d.length;
         self.lastDown = Math.max(self.lastDown, net.time + self.delay());
         self.down.push({ at: self.lastDown, d: typeof d === 'string' ? d : d.slice() });
       },
       close() {
-        self.drop();
+        if (client && self.client !== client) net.host.disconnect(client);
+        else self.drop();
       },
     };
-    this.client = net.host.connect(conn);
-    this.say({ t: 'hello', v: version, name, token, loadout: DEFAULT_LOADOUT });
+    this.closed = false;
+    this.client = client = net.host.connect(conn);
+    this.say({ t: 'hello', v: this.version, name: this.name, token: this.token, page: this.token + this.name, loadout: DEFAULT_LOADOUT });
+  }
+
+  /** Ta sama strona łączy się ponownie, a jej mecz cały czas tyka. `noticed` = serwer wie, że stare łącze padło. */
+  back(noticed: boolean): void {
+    this.wanted = this.room!.code;
+    if (noticed) this.drop();
+    this.client = null;
+    this.up.length = this.down.length = 0;
+    this.open();
   }
 
   private delay(): number {
@@ -86,13 +107,17 @@ export class FakeClient {
     }
     const m = JSON.parse(d) as ToClient;
     this.log.push(m);
+    if (m.t === 'hello' && this.wanted) {
+      this.say({ t: 'join', code: this.wanted });
+      this.wanted = '';
+    }
     if (m.t === 'room') {
       this.room = m.room;
       if (m.room) this.match?.setRoster(m.room.roster);
     }
     if (m.t === 'body') this.match!.switchBody(m.you);
     if (m.t === 'match') {
-      this.match = new NetMatch(map, nav, m.init, () => this.net.time);
+      this.match = new NetMatch(map, nav, m.init, this.count, () => this.net.time);
       this.match.setRoster(m.roster);
       this.match.onSend = (b) => this.mute || this.send(b);
       this.acc = 0;

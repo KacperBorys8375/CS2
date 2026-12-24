@@ -39,6 +39,8 @@ function keepRoom(code: string): void {
 }
 
 /** Żeton karty: po odświeżeniu strony wracamy na swoje miejsce, a druga karta to osobny gracz. */
+const randomId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
 function tabToken(): string {
   try {
     const old = sessionStorage.getItem(TOKEN_KEY);
@@ -46,7 +48,7 @@ function tabToken(): string {
   } catch {
     // Bez sessionStorage żeton żyje do odświeżenia.
   }
-  const t = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const t = randomId();
   try {
     sessionStorage.setItem(TOKEN_KEY, t);
   } catch {
@@ -64,6 +66,8 @@ export class NetClient {
   /** Adresy dla znajomych, gdy gram na tym samym komputerze co serwer; null = wystarczy adres strony. */
   links: string[] | null = null;
   rtt = 0;
+  /** Numer ostatniej wysłanej komendy; wspólny dla kolejnych meczów. */
+  readonly count = { seq: 0 };
   /** Trwa wznawianie zerwanego połączenia. */
   retrying = false;
 
@@ -78,6 +82,7 @@ export class NetClient {
 
   private ws: WebSocket | null = null;
   private readonly token = tabToken();
+  private readonly page = randomId();
   private name = '';
   private loadout: Loadout = DEFAULT_LOADOUT;
   private wanted = '';
@@ -115,7 +120,7 @@ export class NetClient {
     const late = window.setTimeout(() => ws.close(), OPEN_TIMEOUT);
     ws.onopen = () => {
       window.clearTimeout(late);
-      this.say({ t: 'hello', v: PROTOCOL, name: this.name, token: this.token, loadout: this.loadout });
+      this.hello();
     };
     ws.onmessage = (e: MessageEvent<string | ArrayBuffer>) => {
       if (this.ws !== ws) return;
@@ -174,10 +179,13 @@ export class NetClient {
       case 'rooms':
         this.rooms = m.list;
         break;
-      case 'room':
+      case 'room': {
         if (m.room?.code !== this.room?.code) this.chat.length = 0;
+        // Wyjście z własnej woli czyści `room` od razu, więc tu trafia tylko pokój zamknięty przez serwer.
+        const closed = this.room !== null && m.room === null;
         this.room = m.room;
         this.error = '';
+        if (closed) this.onLost();
         keepRoom(m.room?.code ?? '');
         if (m.room) {
           this.wanted = '';
@@ -186,6 +194,7 @@ export class NetClient {
           this.onRoster(m.room.roster);
         }
         break;
+      }
       case 'match':
         this.onMatch(m.init, m.roster);
         break;
@@ -227,11 +236,15 @@ export class NetClient {
     if (this.ws?.readyState === WebSocket.OPEN && this.ws.bufferedAmount < 16_384) this.ws.send(b);
   };
 
+  private hello(): void {
+    this.say({ t: 'hello', v: PROTOCOL, name: this.name, token: this.token, page: this.page, loadout: this.loadout });
+  }
+
   // --- pokoje -------------------------------------------------------------------
 
   rename(name: string): void {
     this.name = name;
-    if (this.status === 'on' && !this.room) this.say({ t: 'hello', v: PROTOCOL, name, token: this.token, loadout: this.loadout });
+    if (this.status === 'on' && !this.room) this.hello();
   }
   /** Zestaw z ekwipunku; w trwającym meczu obowiązuje od następnego odrodzenia. */
   equip(loadout: Loadout): void {
@@ -273,6 +286,8 @@ export class NetClient {
     this.say({ t: 'leave' });
     keepRoom('');
     this.reset();
+    // Przerwane wznawianie: bez tego każde następne połączenie czekałoby na to, którego już nie ma.
+    if (!this.ws) this.status = 'off';
     this.onChange();
   }
   side(side: Side): void {

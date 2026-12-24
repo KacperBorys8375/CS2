@@ -239,12 +239,12 @@ export class ServerMatch extends Match {
     this.rng = rng;
   }
 
-  /** Ustawia przeciwników tam, gdzie strzelający widział ich na swoim ekranie. */
+  /** Ustawia innych tam, gdzie strzelający widział ich na swoim ekranie; kolegów tylko wtedy, gdy można ich trafić. */
   private rewind(shooter: Combatant, view: number): (Past & { c: Combatant })[] {
     const t = Math.min(this.now, Math.max(this.now - MAX_REWIND, view));
     const saved: (Past & { c: Combatant })[] = [];
     for (const c of this.combatants) {
-      if (c === shooter || !c.alive || c.team === shooter.team) continue;
+      if (c === shooter || !c.alive || (c.team === shooter.team && !this.teamFire)) continue;
       const list = this.past[c.id];
       let i = list.length - 1;
       while (i > 0 && list[i].t > t) i--;

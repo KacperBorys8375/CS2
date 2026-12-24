@@ -46,7 +46,7 @@ export class Replay extends NetMatch {
   private pitch0 = 0;
 
   constructor(map: MapDef, nav: NavGrid, readonly clip: Clip) {
-    super(map, nav, { you: null, difficulty: clip.difficulty, mode: clip.mode, map: map.id }, () => 0);
+    super(map, nav, { you: null, difficulty: clip.difficulty, mode: clip.mode, map: map.id }, undefined, () => 0);
     this.setRoster(clip.roster);
     this.star = this.combatants[clip.star];
     this.t = clip.from;
@@ -73,7 +73,12 @@ export class Replay extends NetMatch {
 
   private feed(until: number): void {
     const { snaps } = this.clip;
-    while (this.next < snaps.length && snaps[this.next].at <= until) this.receive(new Reader(snaps[this.next++].bytes));
+    while (this.next < snaps.length && snaps[this.next].at <= until) {
+      const s = snaps[this.next++];
+      // Pełny stan zapisany jest jako różnica od zera.
+      if (s.key) this.pub.fill(0);
+      this.receive(new Reader(s.bytes));
+    }
   }
 
   override tick(dt: number): void {

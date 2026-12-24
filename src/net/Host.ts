@@ -39,6 +39,7 @@ const MAX_CATCH_UP = 0.25;
 export class Client {
   name = 'Gracz';
   token = '';
+  page = '';
   loadout: Loadout = DEFAULT_LOADOUT;
   ready = false;
   room: Room | null = null;
@@ -142,6 +143,8 @@ export class Host {
       }
       c.name = cleanName(m.name);
       c.token = typeof m.token === 'string' ? m.token.slice(0, 64) : '';
+      c.page = typeof m.page === 'string' ? m.page.slice(0, 64) : '';
+      this.replace(c);
       c.loadout = cleanLoadout(m.loadout);
       c.ready = true;
       c.tell({ t: 'hello', name: c.name, links: c.conn.links ?? null });
@@ -211,6 +214,16 @@ export class Host {
     }
   }
 
+  /** Ta sama strona połączyła się drugi raz, więc poprzednie łącze padło, choć serwer jeszcze o tym nie wie. */
+  private replace(c: Client): void {
+    if (!c.page) return;
+    for (const o of this.clients) {
+      if (o === c || o.page !== c.page || o.token !== c.token) continue;
+      this.disconnect(o);
+      o.conn.close();
+    }
+  }
+
   private sendList(c: Client): void {
     const list: RoomInfo[] = [];
     for (const r of this.rooms.values()) if (r.open && r.clients.length) list.push(r.info());
@@ -218,7 +231,7 @@ export class Host {
   }
 
   private create(c: Client, setup: RoomSetup): void {
-    if (this.rooms.size >= MAX_ROOMS) {
+    if (this.rooms.size >= MAX_ROOMS && !this.dropEmpty()) {
       c.tell({ t: 'error', text: 'Serwer jest pełny. Spróbuj za chwilę.' });
       return;
     }
@@ -229,6 +242,14 @@ export class Host {
     const room = new Room(code, this, setup);
     this.rooms.set(code, room);
     room.add(c);
+  }
+
+  /** Zwalnia miejsce po pokoju, który najdłużej stoi pusty. */
+  private dropEmpty(): boolean {
+    const [oldest] = [...this.rooms.values()].filter((r) => !r.clients.length).sort((a, b) => a.emptySince - b.emptySince);
+    if (!oldest) return false;
+    oldest.dispose();
+    return this.rooms.delete(oldest.code);
   }
 
   private join(c: Client, code: string): void {

@@ -466,7 +466,7 @@ export class Game {
   /** Serwer wpuścił nas do meczu (albo zmienił nam miejsce): zaczynamy od pustego stanu i pierwszej migawki. */
   private async joinMatch(init: NetMatchInit, roster: RosterEntry[]): Promise<void> {
     const { map, nav } = this.ground(init.map);
-    const m = new NetMatch(map, nav, init);
+    const m = new NetMatch(map, nav, init, this.net.count);
     m.setRoster(roster);
     m.onSend = this.net.command;
     m.onRefund = (id) => this.net.refund(id);
@@ -482,6 +482,8 @@ export class Game {
         this.pitch = h.pitch;
       } else this.mode = 'spectate';
       this.hud.refresh();
+      // Kto wszedł już po ostatniej rundzie, nie dostanie zdarzenia o końcu meczu.
+      if (m.phase === 'matchEnd') window.setTimeout(() => this.match === m && this.finish(), 900);
     };
     this.joining = m;
     await this.stage(init.map);

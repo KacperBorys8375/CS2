@@ -69,6 +69,35 @@ describe('nagranie meczu', () => {
     expect(worst).toBeLessThan(0.2);
   });
 
+  it('wartość, która spada do zera akurat w pełnym zapisie, też wraca', () => {
+    const { m } = puppetMatch({ teamSize: 5 });
+    run(m, 1);
+    const tape = new Tape(m);
+    const [c] = m.combatants;
+    const from = m.now;
+    let keys = 0;
+    let key = -Infinity;
+    for (let i = 0; i < 64 * 5; i++) {
+      m.tick(DT);
+      // Luneta i granat znikają dokładnie w chwili pełnego zapisu.
+      const full = m.now - key >= 2;
+      if (full) key = m.now;
+      keys += Number(full);
+      c.arms.zoom = keys % 2 ? 1 : 0;
+      c.arms.nades.he = keys % 2 ? 1 : 0;
+      tape.update();
+    }
+    const roster = m.combatants.map((x) => ({ name: x.name, human: false, ping: 0, loadout: x.loadout, pilot: null }));
+    const r = new Replay(map, nav, { snaps: tape.cut(from, m.now), from: from + 0.1, to: m.now, star: c.id, roster, beats: [beat(m.now)], difficulty: 'easy', mode: 'classic' } as unknown as Clip);
+    const seen: number[] = [];
+    while (!r.done) {
+      r.tick(r.step);
+      const z = r.combatants[c.id].arms.zoom;
+      if (seen.at(-1) !== z) seen.push(z);
+    }
+    expect(seen).toEqual([1, 0, 1]);
+  });
+
   it('trzyma tylko potrzebny kawałek meczu i zaczyna go pełnym stanem', () => {
     const { m, h, step } = staged();
     const { tape } = h;

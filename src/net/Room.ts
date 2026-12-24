@@ -28,7 +28,7 @@ export class Room {
   private seats: Seat[] = [];
   private match: ServerMatch | null = null;
   /** Rozłączeni w trakcie meczu: wrócą na swoje miejsce. */
-  private readonly ghosts = new Map<string, { slot: number; side: Side; spent: number }>();
+  private readonly ghosts = new Map<string, { slot: number; spent: number }>();
   private endedAt = -1;
   emptySince = 0;
 
@@ -98,12 +98,13 @@ export class Room {
   add(client: Client): void {
     const ghost = client.token ? this.ghosts.get(client.token) : undefined;
     this.ghosts.delete(client.token);
-    const seat: Seat = { client, side: ghost?.side ?? this.freeSide(), slot: null, view: null, spent: ghost?.spent ?? 0 };
+    const own = ghost && this.match?.combatants[ghost.slot];
+    // Strona z postaci, bo drużyny mogły się w tym czasie zamienić.
+    const seat: Seat = { client, side: own?.team ?? this.freeSide(), slot: null, view: null, spent: ghost?.spent ?? 0 };
     if (this.count(seat.side) >= this.size(seat.side)) seat.side = this.freeSide();
     client.room = this;
     this.seats.push(seat);
     if (this.match) {
-      const own = ghost ? this.match.combatants[ghost.slot] : undefined;
       // Własną postać, którą chwilowo prowadził bot, wolno odzyskać w każdej chwili.
       if (own && !own.human && own.team === seat.side) this.sit(seat, own);
       else if (!this.trySeat(seat)) this.watch(seat);
@@ -118,7 +119,7 @@ export class Room {
     client.room = null;
     if (seat.slot !== null && this.match) {
       const own = this.match.leave(this.match.combatants[seat.slot]);
-      if (dropped && client.token) this.ghosts.set(client.token, { slot: own.id, side: own.team, spent: this.match.round });
+      if (dropped && client.token) this.ghosts.set(client.token, { slot: own.id, spent: this.match.round });
     }
     if (!this.seats.length) this.emptySince = this.host.time;
     this.share();

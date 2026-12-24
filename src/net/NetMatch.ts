@@ -55,7 +55,7 @@ export class NetMatch extends Match {
   /** Bieżąca zwłoka odtwarzania pozostałych (s). */
   delay = DELAY_MIN;
 
-  private readonly pub: Float64Array;
+  protected readonly pub: Float64Array;
   private readonly own = new Float64Array(SELF.length);
   private frames: Frame[] = [];
   private latest: Frame | null = null;
@@ -67,7 +67,6 @@ export class NetMatch extends Match {
   private urgent: WireEvent[] = [];
   private pending: NetCmd[] = [];
   private synced = false;
-  private seq = 0;
   private ack = 0;
   private depth = 1;
   /** O ile zegar moich komend wyprzedza serwer (s); zwykle zero, po zacięciu łącza kilka ticków. */
@@ -83,7 +82,8 @@ export class NetMatch extends Match {
   private readonly writer = new Writer();
   private readonly cmdRng = new Rng(1);
 
-  constructor(map: MapDef, nav: NavGrid, init: NetMatchInit, private readonly clock: () => number = () => performance.now() / 1000) {
+  /** `count` = numer ostatniej komendy tego połączenia. Musi rosnąć także po zmianie meczu, bo stary mecz wysyła komendy, dopóki nie przyjdzie nowy. */
+  constructor(map: MapDef, nav: NavGrid, init: NetMatchInit, private readonly count: { seq: number } = { seq: 0 }, private readonly clock: () => number = () => performance.now() / 1000) {
     super(map, nav, { playerTeam: null, playerName: '', difficulty: init.difficulty, mode: init.mode, seed: 1, ceremony: true });
     this.pub = new Float64Array(this.combatants.length * PUBLIC.length);
     this.human = init.you === null ? null : (this.combatants[init.you] ?? null);
@@ -287,7 +287,7 @@ export class NetMatch extends Match {
     const cmd: UserCmd = { ...h, yaw: Math.fround(wrapAngle(h.yaw)), pitch: Math.fround(h.pitch) };
     h.select = null;
     h.drop = false;
-    const net: NetCmd = { seq: ++this.seq, body: me.id, cmd, buys: this.buys, view: this.interpPrev + (this.interp - this.interpPrev) * this.viewAlpha };
+    const net: NetCmd = { seq: ++this.count.seq, body: me.id, cmd, buys: this.buys, view: this.interpPrev + (this.interp - this.interpPrev) * this.viewAlpha };
     this.buys = [];
     this.pending.push(net);
     if (this.pending.length > PENDING_MAX) this.pending.shift();
