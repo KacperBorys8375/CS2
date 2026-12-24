@@ -30,6 +30,8 @@ const FLASH_TABLE: readonly [number, number, number][] = [[53, 1.88, 4.87], [72,
 const FLASH_NEAR = 6;
 const FLASH_FAR = 70;
 const MAX_HOLES = 24;
+/** Która część wzrostu jest odsłonięta i jaki ułamek obrażeń HE wtedy dochodzi. */
+const EXPOSED: readonly [number, number][] = [[0.6, 1], [0.89, 0.7], [0.12, 0.5]];
 
 export interface Projectile {
   id: number;
@@ -232,13 +234,13 @@ export class GrenadeSystem {
     a.y += 0.15;
     for (const c of ctx.combatants) {
       if (!c.alive || (c.team === p.owner.team && c !== p.owner && !ctx.teamFire)) continue;
-      b.set(c.body.pos.x, c.body.pos.y + c.body.height * 0.6, c.body.pos.z);
-      const d = a.distanceTo(b);
+      const { pos, height } = c.body;
+      const d = a.distanceTo(b.set(pos.x, pos.y + height * 0.6, pos.z));
       if (d >= reach) continue;
-      let vis = ctx.world.clear(a, b, SOLID_SIGHT) ? 1 : 0;
-      if (!vis) {
-        eyePos(c, b);
-        vis = ctx.world.clear(a, b, SOLID_SIGHT) ? 0.7 : 0;
+      // Osłona chroni tyle, ile zakrywa: tułów za skrzynią zostawia odłamkom tylko głowę albo nogi.
+      let vis = 0;
+      for (const [part, share] of EXPOSED) {
+        if (ctx.world.clear(a, eye.set(pos.x, pos.y + height * part, pos.z), SOLID_SIGHT)) vis = Math.max(vis, share);
       }
       if (!vis) continue;
       const dmg = peak * (1 - d / reach) * vis;

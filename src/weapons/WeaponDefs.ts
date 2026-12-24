@@ -412,7 +412,7 @@ const ROWS: Record<GunId, Row> = {
 export const GUNS = Object.fromEntries((Object.keys(ROWS) as GunId[]).map((id) => [id, build(id, ROWS[id])])) as Record<GunId, GunDef>;
 
 export const NADES: Record<NadeId, { id: NadeId; name: string; price: number; max: number; fuse: number }> = {
-  he: { id: 'he', name: 'Granat HE', price: 300, max: 1, fuse: 1.6 },
+  he: { id: 'he', name: 'Granat HE', price: 300, max: 1, fuse: 1.5 },
   flash: { id: 'flash', name: 'Flashbang', price: 200, max: 2, fuse: 1.5 },
   smoke: { id: 'smoke', name: 'Granat dymny', price: 300, max: 1, fuse: 1.4 },
   /** Cena dla CT; T płacą mniej — patrz `nadePrice`. `fuse` to najdłuższy lot przed rozprysłem. */

@@ -51,6 +51,26 @@ describe('granaty', () => {
     drop(m, 'flash', 49.5, 48, 1.6);
     expect(ct.flashUntil - m.now).toBeLessThan(facing / 3);
   });
+  it('HE wybucha 1,5 s po rzucie, a kamizelka i osłona zmniejszają obrażenia', () => {
+    const { m } = scene();
+    const [t, ct] = [m.team('T')[0], m.team('CT')[0]];
+    m.grenades.throw(m, t, 'he', 1);
+    const from = m.now;
+    while (m.grenades.projectiles.length) m.tick(1 / 64);
+    expect(m.now - from).toBeCloseTo(1.5, 1);
+    const lost = (armor: number, dx: number, dz: number, yaw = 0): number => {
+      place(ct, 49.5, 44, yaw);
+      ct.hp = 100;
+      ct.armor = armor;
+      drop(m, 'he', 49.5 + dx, 44 + dz);
+      return 100 - ct.hp;
+    };
+    const bare = lost(0, 0, 3);
+    expect(bare).toBeGreaterThan(50);
+    expect(lost(100, 0, 3)).toBeLessThan(bare * 0.65);
+    expect(lost(0, 0, 6)).toBeLessThan(bare * 0.65);
+    expect(lost(0, 0, 9.5)).toBe(0);
+  });
   it('flash wybucha 1,5 s po rzucie i słabnie z odległością, a przez mur i dym nie działa', () => {
     const { m } = scene();
     const [t, ct] = [m.team('T')[0], m.team('CT')[0]];
