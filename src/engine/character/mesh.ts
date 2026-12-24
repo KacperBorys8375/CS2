@@ -1,9 +1,10 @@
 /** Budowniczy siatki postaci: wyciągane przekroje, bryły z fazą, paski i powłoki na SDF — wszystko w jednej geometrii z wagami kości. */
 import { BufferAttribute, BufferGeometry, Color, Quaternion, Uint8BufferAttribute, Vector3 } from 'three';
 import { clamp, lerp } from '../math';
-import { sdBox, sdEllipsoid, sdLimb, type Sdf } from '../SdfMesh';
+import type { Sdf } from '../SdfMesh';
 import { TILE, FOLD_TILE, type Layer } from './surface';
 import { Weights, type Skin, type V3 } from './rig';
+import { sdBox, sdEllipsoid, sdLimb } from './sdf';
 
 /** Wygląd części: kolor z palety wariantu i parametry materiału. */
 export interface Look {
@@ -57,6 +58,9 @@ export interface BoxOptions {
   noAo?: boolean;
 }
 
+/** Własne współrzędne tekstury (w kaflach) z parametrów i położenia punktu. */
+export type UvOf = (u: number, v: number, x: number, y: number, z: number) => [number, number];
+
 interface Occluder {
   x: number;
   y: number;
@@ -78,18 +82,24 @@ function catmull(a: number, b: number, c: number, d: number, t: number): number 
 const superCos = (c: number, e: number): number => (e === 2 ? c : Math.sign(c) * Math.abs(c) ** (2 / e));
 
 export class MeshBuilder {
-  private readonly pos: number[] = [];
-  private readonly nor: number[] = [];
-  private readonly uv: number[] = [];
-  private readonly fold: number[] = [];
-  private readonly surf: number[] = [];
-  private readonly mul: number[] = [];
+  /** Liczba wierzchołków; bufory rosną skokowo, bo dokładanie po jednej liczbie do zwykłych tablic zajmowało czwartą część budowania. */
+  private count = 0;
+  private cap = 4096;
+  private pos = new Float32Array(this.cap * 3);
+  private nor = new Float32Array(this.cap * 3);
+  private uv = new Float32Array(this.cap * 2);
+  private fold = new Float32Array(this.cap * 3);
+  private surf = new Float32Array(this.cap * 3);
+  private mul = new Float32Array(this.cap);
+  private si = new Uint8Array(this.cap * 4);
+  private sw = new Float32Array(this.cap * 4);
+  private vertMask = new Uint8Array(this.cap);
   private readonly slot: string[] = [];
-  private readonly si: number[] = [];
-  private readonly sw: number[] = [];
   private readonly tris: number[] = [];
   private readonly triMask: number[] = [];
   private readonly occ: Occluder[] = [];
+  /** Bryły zacieniające podzielone na poziome półki, żeby wierzchołek pytał tylko o sąsiednie. */
+  private shelves: Occluder[][] = [];
   /** Do których wariantów należą kolejne części (maska bitowa). */
   mask = 255;
 
@@ -104,22 +114,53 @@ export class MeshBuilder {
   }
 
   vert(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, look: Look, skin: Skin, mul = 1, fold = look.fold ?? 0): number {
-    const id = this.slot.length;
-    this.pos.push(x, y, z);
-    this.nor.push(nx, ny, nz);
-    this.uv.push(u / TILE[look.layer], v / TILE[look.layer]);
-    this.fold.push(u / FOLD_TILE, v / FOLD_TILE, fold);
-    this.surf.push(look.rough, look.metal ?? 0, look.layer);
-    this.mul.push(mul * (look.mul ?? 1));
-    this.slot.push(look.color);
+    const id = this.next(look.color), a = id * 3, b = id * 2, c = id * 4;
+    this.pos[a] = x;
+    this.pos[a + 1] = y;
+    this.pos[a + 2] = z;
+    this.nor[a] = nx;
+    this.nor[a + 1] = ny;
+    this.nor[a + 2] = nz;
+    this.uv[b] = u / TILE[look.layer];
+    this.uv[b + 1] = v / TILE[look.layer];
+    this.fold[a] = u / FOLD_TILE;
+    this.fold[a + 1] = v / FOLD_TILE;
+    this.fold[a + 2] = fold;
+    this.surf[a] = look.rough;
+    this.surf[a + 1] = look.metal ?? 0;
+    this.surf[a + 2] = look.layer;
+    this.mul[id] = mul * (look.mul ?? 1);
+    this.vertMask[id] = this.mask;
     w.reset();
     skin(x, y, z, w);
     const sum = w.w[0] + w.w[1] + w.w[2] + w.w[3] || 1;
     for (let i = 0; i < 4; i++) {
-      this.si.push(w.bone[i]);
-      this.sw.push(w.w[i] / sum);
+      this.si[c + i] = w.bone[i];
+      this.sw[c + i] = w.w[i] / sum;
     }
     return id;
+  }
+
+  private next(slot: string): number {
+    if (this.count === this.cap) {
+      this.cap *= 2;
+      const grow = <T extends Float32Array | Uint8Array>(old: T, size: number): T => {
+        const a = new (old.constructor as new (n: number) => T)(this.cap * size);
+        a.set(old);
+        return a;
+      };
+      this.pos = grow(this.pos, 3);
+      this.nor = grow(this.nor, 3);
+      this.uv = grow(this.uv, 2);
+      this.fold = grow(this.fold, 3);
+      this.surf = grow(this.surf, 3);
+      this.mul = grow(this.mul, 1);
+      this.si = grow(this.si, 4);
+      this.sw = grow(this.sw, 4);
+      this.vertMask = grow(this.vertMask, 1);
+    }
+    this.slot.push(slot);
+    return this.count++;
   }
 
   /** Trójkąt nawinięty zgodnie z normalnymi wierzchołków; zdegenerowane pomija. */
@@ -157,7 +198,7 @@ export class MeshBuilder {
         const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
         const vx = P[e] - P[d], vy = P[e + 1] - P[d + 1], vz = P[e + 2] - P[d + 2];
         let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-        const l = Math.hypot(x, y, z);
+        const l = Math.sqrt(x * x + y * y + z * z);
         const k = (j * row + i) * 3;
         if (l < 1e-9) continue;
         x /= l;
@@ -170,7 +211,7 @@ export class MeshBuilder {
       }
     }
     const s = sign < 0 ? -1 : 1;
-    const base = this.slot.length;
+    const base = this.count;
     // Brzeg zbiegający się w punkt (kącik oka, czubek chusty) bierze normalną od sąsiada.
     const borrow = (at: number, from: number): void => {
       const k = at * 3, f = from * 3;
@@ -318,7 +359,7 @@ export class MeshBuilder {
   /** Dowolna powierzchnia parametryczna; `inside` = punkt po wewnętrznej stronie. */
   surface(
     nu: number, nv: number, closed: boolean, at: (u: number, v: number, out: Vector3) => void, inside: V3, look: Look, skin: Skin,
-    size: [number, number], shade?: (u: number, v: number, x: number, y: number, z: number) => number, rawUv = false,
+    size: [number, number], shade?: (u: number, v: number, x: number, y: number, z: number) => number, uvOf?: UvOf,
   ): void {
     const P = new Float32Array((nu + 1) * (nv + 1) * 3);
     for (let j = 0; j <= nv; j++)
@@ -327,10 +368,52 @@ export class MeshBuilder {
         P.set([tmp.x, tmp.y, tmp.z], (j * (nu + 1) + i) * 3);
       }
     const tile = TILE[look.layer];
-    const wu = rawUv ? tile : closed ? Math.max(1, Math.round(size[0] / tile)) * tile : size[0];
-    const wv = rawUv ? tile : size[1];
-    this.emitGrid(P, nu, nv, closed, () => inside, look, skin, (i, j) => [(i / nu) * wu, (j / nv) * wv],
+    const wu = closed ? Math.max(1, Math.round(size[0] / tile)) * tile : size[0];
+    const wv = size[1];
+    this.emitGrid(P, nu, nv, closed, () => inside, look, skin, (i, j) => {
+      if (!uvOf) return [(i / nu) * wu, (j / nv) * wv];
+      const k = (j * (nu + 1) + i) * 3;
+      const [a, b] = uvOf(i / nu, j / nv, P[k], P[k + 1], P[k + 2]);
+      return [a * tile, b * tile];
+    },
       shade ? (i, j, x, y, z) => [shade(i / nu, j / nv, x, y, z), look.fold ?? 0] : undefined);
+  }
+
+  /** Ile trójkątów już jest; początek zakresu dla `stamp`. */
+  get mark(): number {
+    return this.triMask.length;
+  }
+
+  /**
+   * Nadruk na gotowej tkaninie: trójkąty dodane od znacznika `from`, które zachodzą na pole [u0, u1] × [v0, v1], przechodzą na warstwę `layer`.
+   * Siatka zostaje ta sama, więc napis układa się na fałdach i nic się nie przenika.
+   */
+  stamp(from: number, layer: Layer, uvOf: (x: number, y: number, z: number) => [number, number] | null, box: [number, number, number, number]): void {
+    const copy = new Map<number, number>();
+    const uvs = new Map<number, [number, number] | null>();
+    const at = (i: number): [number, number] | null => {
+      let r = uvs.get(i);
+      if (r === undefined) uvs.set(i, (r = uvOf(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2])));
+      return r;
+    };
+    const dup = (i: number, uv: [number, number]): number => {
+      const had = copy.get(i);
+      if (had !== undefined) return had;
+      const id = this.next(this.slot[i]);
+      for (const [l, size] of [[this.pos, 3], [this.nor, 3], [this.fold, 3], [this.surf, 3], [this.mul, 1], [this.vertMask, 1], [this.si, 4], [this.sw, 4]] as const) l.copyWithin(id * size, i * size, (i + 1) * size);
+      this.surf[id * 3 + 2] = layer;
+      this.uv.set(uv, id * 2);
+      copy.set(i, id);
+      return id;
+    };
+    for (let t = from; t < this.triMask.length; t++) {
+      const v = [this.tris[t * 3], this.tris[t * 3 + 1], this.tris[t * 3 + 2]];
+      const p = v.map(at);
+      if (p.some((x) => x === null)) continue;
+      const u = p.map((x) => x![0]), w1 = p.map((x) => x![1]);
+      if (Math.max(...u) < box[0] || Math.min(...u) > box[1] || Math.max(...w1) < box[2] || Math.min(...w1) > box[3]) continue;
+      for (let k = 0; k < 3; k++) this.tris[t * 3 + k] = dup(v[k], p[k]!);
+    }
   }
 
   /** Prostopadłościan z fazą i normalnymi ważonymi ścianą: 44 trójkąty, a krawędzie łapią światło. */
@@ -519,12 +602,21 @@ export class MeshBuilder {
   /** Zacienienie wierzchołka w wariancie `bit`; `partial` mówi, czy zależy od części tylko niektórych wariantów. */
   private ao(i: number, bit: number, partial: { hit: boolean }): number {
     const p = this.pos, n = this.nor;
+    const px = p[i * 3], py = p[i * 3 + 1], pz = p[i * 3 + 2];
+    // Najpierw odrzucamy bryły poza zasięgiem najdłuższej próbki; zostaje ich kilka.
+    let m = 0;
+    for (const o of this.shelves[clamp(Math.floor(py / SHELF), 0, SHELVES - 1)]) {
+      const own = (o.mask & bit) !== 0;
+      if (!own && partial.hit) continue;
+      const r = o.r + AO_REACH * 2, dx = px - o.x, dy = py - o.y, dz = pz - o.z;
+      if (dx * dx + dy * dy + dz * dz < r * r) near[m++] = o;
+    }
     let dark = 0;
     for (const [d, k] of AO_STEPS) {
-      const x = p[i * 3] + n[i * 3] * d, y = p[i * 3 + 1] + n[i * 3 + 1] * d, z = p[i * 3 + 2] + n[i * 3 + 2] * d;
+      const x = px + n[i * 3] * d, y = py + n[i * 3 + 1] * d, z = pz + n[i * 3 + 2] * d;
       let f = d;
-      for (const o of this.occ) {
-        const own = (o.mask & bit) !== 0;
+      for (let j = 0; j < m; j++) {
+        const o = near[j], own = (o.mask & bit) !== 0;
         if (!own && partial.hit) continue;
         const r = o.r + d;
         if ((x - o.x) ** 2 + (y - o.y) ** 2 + (z - o.z) ** 2 > r * r) continue;
@@ -541,32 +633,45 @@ export class MeshBuilder {
   // --- wynik -----------------------------------------------------------------------------
 
   /** Geometrie wariantów: wspólne wierzchołki, osobne kolory i indeksy. */
-  build(palettes: Palette[], tone: (x: number, y: number, z: number, ny: number, slot: string, c: Color) => void): BufferGeometry[] {
-    const n = this.slot.length;
-    const ao = new Float32Array(n);
-    const partial = new Uint8Array(n);
+  build(palettes: Palette[], dirt: (x: number, y: number, z: number, ny: number, slot: string) => number, dust: Color): BufferGeometry[] {
+    const n = this.count;
+    this.shelves = Array.from({ length: SHELVES }, (_, i) => {
+      const lo = i * SHELF - AO_REACH * 2, hi = (i + 1) * SHELF + AO_REACH * 2;
+      return this.occ.filter((o) => (i === 0 || o.y + o.r > lo) && (i === SHELVES - 1 || o.y - o.r < hi));
+    });
+    const { vertMask } = this;
+    // Cień liczymy tylko tam, gdzie wariant używa wierzchołka, i raz, jeśli w pobliżu nie ma części z innych wariantów.
+    const ao = palettes.map(() => new Float32Array(n));
     const flag = { hit: false };
     for (let i = 0; i < n; i++) {
-      flag.hit = false;
-      ao[i] = this.ao(i, 1, flag);
-      if (flag.hit) partial[i] = 1;
+      let shared = -1;
+      for (let k = 0; k < palettes.length; k++) {
+        if (!(vertMask[i] & (1 << k))) continue;
+        if (shared < 0) {
+          flag.hit = false;
+          ao[k][i] = this.ao(i, 1 << k, flag);
+          if (!flag.hit) shared = ao[k][i];
+        } else ao[k][i] = shared;
+      }
     }
-    const position = new BufferAttribute(new Float32Array(this.pos), 3);
-    const normal = new BufferAttribute(new Float32Array(this.nor), 3);
-    const uv = new BufferAttribute(new Float32Array(this.uv), 2);
-    const fold = new BufferAttribute(new Float32Array(this.fold), 3);
-    const surf = new BufferAttribute(new Float32Array(this.surf), 3);
-    const skinIndex = new Uint8BufferAttribute(this.si, 4);
-    const skinWeight = new BufferAttribute(new Float32Array(this.sw), 4);
+    const position = new BufferAttribute(this.pos.slice(0, n * 3), 3);
+    const normal = new BufferAttribute(this.nor.slice(0, n * 3), 3);
+    const uv = new BufferAttribute(this.uv.slice(0, n * 2), 2);
+    const fold = new BufferAttribute(this.fold.slice(0, n * 3), 3);
+    const surf = new BufferAttribute(this.surf.slice(0, n * 3), 3);
+    const skinIndex = new Uint8BufferAttribute(this.si.slice(0, n * 4), 4);
+    const skinWeight = new BufferAttribute(this.sw.slice(0, n * 4), 4);
     const c = new Color();
+    const soil = new Float32Array(n);
+    for (let i = 0; i < n; i++) soil[i] = dirt(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2], this.nor[i * 3 + 1], this.slot[i]);
     return palettes.map((pal, k) => {
       const col = new Float32Array(n * 3);
       const lin = new Map<string, Color>();
       for (const key of Object.keys(pal)) lin.set(key, new Color(pal[key]));
       for (let i = 0; i < n; i++) {
+        if (!(vertMask[i] & (1 << k))) continue;
         c.copy(lin.get(this.slot[i]) ?? MISSING).multiplyScalar(this.mul[i]);
-        tone(this.pos[i * 3], this.pos[i * 3 + 1], this.pos[i * 3 + 2], this.nor[i * 3 + 1], this.slot[i], c);
-        c.multiplyScalar(k > 0 && partial[i] ? this.ao(i, 1 << k, flag) : ao[i]);
+        c.lerp(dust, soil[i]).multiplyScalar(ao[k][i]);
         col[i * 3] = c.r;
         col[i * 3 + 1] = c.g;
         col[i * 3 + 2] = c.b;
@@ -589,6 +694,9 @@ export class MeshBuilder {
 }
 
 const AO_STEPS: [number, number][] = [[0.02, 0.3], [0.055, 0.4], [0.12, 0.35]];
+const AO_REACH = 0.12;
+const SHELF = 0.06, SHELVES = 34;
+const near: Occluder[] = [];
 const MISSING = new Color(1, 0, 1);
 
 /** Cała bryła dostaje wagi swojego środka, więc się nie wygina. */
@@ -601,19 +709,19 @@ function blockSkin(skin: Skin, c: V3): Skin {
 }
 
 /** Szum wartości 3D 0..1 — fałdy, brud i nierówności. */
+function hash3(a: number, b: number, c: number): number {
+  let n = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177);
+  n = Math.imul(n ^ (n >>> 13), 1103515245);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
 export function noise3(x: number, y: number, z: number): number {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
   let fx = x - xi, fy = y - yi, fz = z - zi;
   fx = fx * fx * (3 - 2 * fx);
   fy = fy * fy * (3 - 2 * fy);
   fz = fz * fz * (3 - 2 * fz);
-  const h = (a: number, b: number, c: number): number => {
-    let n = Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177);
-    n = Math.imul(n ^ (n >>> 13), 1103515245);
-    return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
-  };
-  const a = lerp(lerp(h(xi, yi, zi), h(xi + 1, yi, zi), fx), lerp(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), fx), fy);
-  const b = lerp(lerp(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), fx), lerp(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), fx), fy);
+  const a = lerp(lerp(hash3(xi, yi, zi), hash3(xi + 1, yi, zi), fx), lerp(hash3(xi, yi + 1, zi), hash3(xi + 1, yi + 1, zi), fx), fy);
+  const b = lerp(lerp(hash3(xi, yi, zi + 1), hash3(xi + 1, yi, zi + 1), fx), lerp(hash3(xi, yi + 1, zi + 1), hash3(xi + 1, yi + 1, zi + 1), fx), fy);
   return lerp(a, b, fz);
 }
 /** Zaokrąglone grzbiety 0..1 — fałdy tkaniny. */

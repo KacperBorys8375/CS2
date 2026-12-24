@@ -72,7 +72,7 @@ function heldFinish(c: Combatant, id: WeaponId): Finish {
 /** Ułożenie przedmiotów na plecach w układzie pozy bazowej. */
 const BACK_C4 = { at: new Vector3(0, 1.3, 0.178), rot: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2) };
 /** Wariant T z plecakiem niesie bombę na nim, a nie w nim. */
-const PACK_VARIANT = 1;
+const PACK_VARIANT = 2;
 const PACK_C4 = { at: new Vector3(0, 1.3, 0.262), rot: BACK_C4.rot };
 const BACK_GUN = {
   at: new Vector3(0.06, 1.38, 0.235),
