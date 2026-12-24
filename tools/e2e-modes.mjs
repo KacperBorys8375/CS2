@@ -90,7 +90,11 @@ try {
       await sleep(1500);
       await shot('szef');
       await js(`(()=>{const m=game.match;m.score.CT=5;for(const c of m.team('CT'))m.damage(c,null,{amount:99999,group:'chest',armorPen:1,weapon:'fall',dir:c.body.pos.clone().normalize()})})()`);
-      check('  najpierw powtórka najlepszej akcji', await until(`game.state==='replay'&&game.match.pace>0&&!!document.querySelector('.replay.on')`, 6000), await js(`document.querySelector('.rp-card')?.innerText.replace(/\\s+/g,' ')??''`));
+      check('  podium drużyny', await until(`game.state==='podium'&&!!document.querySelector('.ceremony.on')`, 6000));
+      await sleep(1800);
+      await shot('podium');
+      await press('Space', ' ');
+      check('  po nim powtórka najlepszej akcji', await until(`game.state==='replay'&&game.match.pace>0&&!!document.querySelector('.replay.on')`, 6000), await js(`document.querySelector('.rp-card')?.innerText.replace(/\\s+/g,' ')??''`));
       await sleep(1800);
       await shot('powtorka');
       await press('Space', ' ');

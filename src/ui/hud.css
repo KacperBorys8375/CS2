@@ -335,7 +335,7 @@
 .timer-foes { display: none; width: 1.5em; height: 1.5em; color: var(--t); }
 .clock.foes { grid-auto-flow: column; justify-content: center; gap: 0.375em; }
 .clock.foes .timer-foes { display: inline-flex; }
-.boss { left: 50%; top: 8.75em; width: 24em; margin-left: -12em; display: none; }
+.boss { left: 50%; top: 10.25em; width: 24em; margin-left: -12em; display: none; }
 .boss.on { display: block; }
 .boss b { display: block; margin-bottom: 0.25em; text-align: center; font-size: 1.125em; }
 .boss .bar { height: 0.625em; background: rgba(9, 12, 15, 0.74); }

@@ -735,7 +735,9 @@ export class Game {
     this.closeBuy();
     this.board.update(null, false);
     this.state = 'podium';
+    // Drużyna staje na czystym placu, bez śladów po ostatniej walce.
     this.chars.reset();
+    this.fx.clear();
     this.parade.begin(this.map, team, PODIUM_TIME);
     const rounds = roundsPlayed(m);
     this.ceremony.podium(m, this.parade.team, accolades(m, m.team(side)), (c) => [
