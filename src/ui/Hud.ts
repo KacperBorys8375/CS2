@@ -10,6 +10,8 @@ import { TEAM_NAME, avatar, emblem } from './Avatar';
 import { Crosshair } from './Crosshair';
 import { DamageLog } from './DamageLog';
 import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
+import { medalIcon } from './Medal';
+import { MEDALS, type MedalId } from '../state/Medals';
 import { KillFeed } from './KillFeed';
 import { BOSS_HP, FOES, waveOf, waveReward } from '../state/Waves';
 import { OfferPanel, perkIcons } from './OfferPanel';
@@ -114,6 +116,7 @@ export class Hud {
   private readonly progressLabel = el('span');
   private readonly progressTime = el('b');
   private readonly progressBox = el('div', 'progress', el('div', 'p-top', this.progressIco, this.progressLabel, this.progressTime), el('div', 'bar', this.progress));
+  private readonly medalBox = el('div', 'medal');
   private readonly kills = el('div', 'kills');
 
   private readonly flash = el('div', 'flash');
@@ -183,7 +186,7 @@ export class Hud {
       el('div', 'left-top', el('div', 'place', this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
       this.feed.root,
       this.phase, this.notice, this.banner,
-      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.perks, this.boss, this.link,
+      this.hint, this.progressBox, this.kills, this.medalBox, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.perks, this.boss, this.link,
       el('div', 'vitals', this.hpBox, this.armorBox),
       this.arms.root,
       this.fps,
@@ -280,11 +283,13 @@ export class Hud {
     this.kills.append(el('span', 'token hs', svg(ICON.head)));
     this.onRoundEnd({ winner: 'CT', reason: 'elimination', mvp: attacker });
     this.feat('', '');
+    this.medal('ace');
     const clearOffer = this.offer.rehearse(attacker);
     return () => {
       clearOffer();
       setClass(this.banner, 'on', false);
       this.feats.replaceChildren();
+      this.medalBox.replaceChildren();
       this.feed.clear();
       this.kills.replaceChildren();
       this.deathCard.replaceChildren();
@@ -428,6 +433,18 @@ export class Hud {
       { opacity: 0, transform: 'translateX(4em)' }, { opacity: 1, transform: 'none', offset: 0.05 }, { opacity: 1, transform: 'none', offset: 0.93 }, { opacity: 0, transform: 'none' },
     ], { duration: 5500, easing: 'ease-out' });
     a.onfinish = () => box.remove();
+  }
+
+  /** Medal za serię nad żetonami zabójstw. Nowy zastępuje poprzedni. */
+  medal(id: MedalId): void {
+    const { name, tier } = MEDALS[id];
+    this.medalBox.className = `medal t${tier}`;
+    this.medalBox.replaceChildren(el('i', 'ring'), medalIcon(id), el('b', '', name));
+    replay(this.medalBox, [
+      { opacity: 0, transform: 'translateX(-50%) scale(1.9)' }, { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.07, easing: 'linear' },
+      { opacity: 1, transform: 'translateX(-50%) scale(1)', offset: 0.85 }, { opacity: 0, transform: 'translateX(-50%) scale(0.94)' },
+    ], 1500 + tier * 250, 'cubic-bezier(0.2, 1.3, 0.4, 1)');
+    if (tier >= 4) replay(this.medalBox.firstElementChild as HTMLElement, [{ opacity: 0.9, transform: 'scale(0.4)' }, { opacity: 0, transform: 'scale(2.6)' }], 650);
   }
 
   /** Krótki komunikat pod górnym paskiem. */

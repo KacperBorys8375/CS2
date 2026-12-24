@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Match, type MatchConfig } from '../src/state/Match';
 import type { Combatant } from '../src/state/Combatant';
 import { Profile, rankFor, type FeatId } from '../src/state/Profile';
+import { MEDALS } from '../src/state/Medals';
 import type { WeaponId } from '../src/weapons/WeaponDefs';
 import { map, nav, run, runUntil } from './helpers';
 
@@ -42,6 +43,23 @@ describe('profil gracza', () => {
     // Drugie zamknięcie niczego nie dolicza.
     p.close();
     expect(p.data.matches).toBe(1);
+  });
+
+  it('w serii zostaje najlepszy medal, a doświadczenie dopłaca różnicę', () => {
+    const p = new Profile(store());
+    const seen: string[] = [];
+    p.onMedal = (id) => seen.push(id);
+    const m = played(p);
+    const [a, b, c] = m.team('T');
+    slay(m, a, m.human!);
+    const one = p.gained;
+    slay(m, b, m.human!);
+    expect(p.gained - one).toBe(10 + MEDALS.double.xp);
+    slay(m, c, m.human!);
+    expect(p.gained - one).toBe(20 + MEDALS.triple.xp);
+    expect(seen).toEqual(['double', 'triple']);
+    expect(p.medals).toEqual({ double: 0, triple: 1 });
+    expect(p.data.medals.triple).toBe(1);
   });
 
   it('as i wygrana w pojedynkę przeciw trzem', () => {

@@ -42,6 +42,14 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 0.375em; border-radius
 .av svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgba(0, 0, 0, 0.3); }
 .av .cut { fill: var(--a); }
 #ui .av b { position: relative; font-size: 1.0625em; font-weight: 700; line-height: 1; letter-spacing: 0.02em; text-shadow: 0 0.0625em 0.125em rgba(0, 0, 0, 0.6); }
+/* --- medale za serie: HUD, profil i koniec meczu --- */
+.medal-ico { display: block; width: 3em; height: 3em; color: #dfe5ea; }
+.medal-ico svg { display: block; width: 100%; height: 100%; overflow: visible; fill: currentColor; filter: drop-shadow(0 0.0625em 0.125em rgba(0, 0, 0, 0.7)); }
+.medal-ico .in { fill: #171c21; }
+.medal-ico.t3 { color: #7fd0ff; }
+.medal-ico.t4 { color: #ffb83f; }
+.medal-ico.t5 { color: #ff6a55; }
+.medal-n { display: inline-flex; align-items: center; gap: 0.25em; }
 .av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #ui .av.photo b { position: absolute; left: 0; right: 0; bottom: 0; padding: 0.375em 0 0.0625em; font-size: 0.75em; text-align: center; background: linear-gradient(transparent, rgba(0, 0, 0, 0.72)); }
 .emblem { display: inline-block; flex: none; width: 3em; height: 3em; }

@@ -27,6 +27,7 @@ import { Inventory } from '../ui/Inventory';
 import { EndScreen, Menu } from '../ui/Menu';
 import { Scoreboard } from '../ui/Scoreboard';
 import { SettingsStore } from '../ui/Settings';
+import { MEDALS } from '../state/Medals';
 import { FEATS, Profile } from '../state/Profile';
 import { createWeaponIcons, pngUrl } from '../ui/WeaponIcons';
 import { setPortraits } from '../ui/Avatar';
@@ -214,6 +215,10 @@ export class Game {
     this.profile.onFeat = (id) => {
       this.hud.feat(FEATS[id].name, FEATS[id].desc);
       this.audio.ui('ui_ping', 0.6);
+    };
+    this.profile.onMedal = (id) => {
+      this.hud.medal(id);
+      this.audio.ui(`ui_medal_${MEDALS[id].tier}`, 0.55);
     };
     this.menu.gear = new Inventory(this.store, icons, this.gr, { click: () => this.audio.ui('ui_click', 0.7), hover: () => this.audio.ui('ui_hover', 0.5), play: (id, gain) => this.audio.ui(id, gain) }, this.profile);
     this.profile.onCrates = () => this.menu.countCrates();

@@ -5,6 +5,7 @@ import type { Match } from '../state/Match';
 import type { Profile } from '../state/Profile';
 import { TEAM_NAME, avatar } from './Avatar';
 import { ICON, el, plural, svg } from './dom';
+import { medalRow } from './Medal';
 import { levelBadge, xpBar } from './ProfilePage';
 import { adr, boardBody, hsRate, rankOf, roundsPlayed } from './Scoreboard';
 
@@ -30,6 +31,7 @@ export class EndScreen {
       el('div', `end-panel win-${w?.toLowerCase() ?? 'draw'}`,
         el('header', 'end-head',
           el('div', '', el('h1', '', match.mode.waves ? `Fala ${match.round}` : !w ? 'Remis' : my ? (w === my ? 'Zwycięstwo' : 'Porażka') : `${TEAM_NAME[w]} wygrywają`), el('span', '', match.mode.waves ? this.waveNote(match) : rounds ? `${match.map.name} · ${match.history.length} ${plural(match.history.length, 'runda', 'rundy', 'rund')}` : `${match.map.name} · ${match.mode.name}`)),
+          el('div', 'end-medals', ...medalRow(this.profile.medals)),
           !match.mode.waves && el('div', 'end-score', el('b', 'ct', String(match.score.CT)), el('i', '', ':'), el('b', 't', String(match.score.T)))),
         el('div', 'awards', ...awards(match)),
         el('div', 'board-panel', boardBody(match, true)),

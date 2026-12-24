@@ -58,6 +58,9 @@
 .end-panel.win-t .end-head { background: linear-gradient(90deg, #b98a26, #6f5015); }
 .end-head h1 { margin: 0; font-size: 3em; line-height: 1; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
 .end-head span { opacity: 0.9; }
+.end-medals { display: flex; gap: 1em; margin: 0 2em 0 auto; }
+.end-medals .medal-ico { width: 3.25em; height: 3.25em; }
+.end-medals b { font-size: 1.25em; }
 .end-score { display: flex; gap: 0.25em; font-size: 3.5em; line-height: 1; }
 .end-score b { color: #fff; }
 .end-score i { font-style: normal; opacity: 0.6; }

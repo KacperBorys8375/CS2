@@ -188,6 +188,16 @@
 .token { display: grid; place-items: center; width: 2.125em; height: 2.125em; background: rgba(9, 12, 15, 0.7); border-radius: 0.1875em; color: #fff; animation: token 0.22s cubic-bezier(0.2, 1.4, 0.4, 1); }
 .token .ico { width: 1.375em; height: 1.375em; }
 .token.hs { color: #ffb03a; }
+/* Medal za serię: im lepszy, tym większy i cieplejszy. */
+.medal { bottom: 3.75em; left: 50%; display: grid; justify-items: center; gap: 0.125em; opacity: 0; white-space: nowrap; }
+.medal > b { font-size: 1.25em; font-weight: 700; line-height: 1.2; text-shadow: 0 0 0.375em rgba(0, 0, 0, 0.9), 0 0.0625em 0.125em #000; }
+.medal.t4 > b { font-size: 1.375em; }
+.medal.t5 > b { font-size: 1.625em; }
+.medal .medal-ico { width: 4em; height: 4em; }
+.medal.t4 .medal-ico { width: 4.5em; height: 4.5em; }
+.medal.t5 .medal-ico { width: 5.25em; height: 5.25em; }
+.medal .ring { position: absolute; left: 50%; top: 0; width: 5em; height: 5em; margin-left: -2.5em; border: 0.1875em solid #ffb03a; border-radius: 50%; opacity: 0; }
+.medal.t5 .ring { border-color: #ff6a55; }
 @keyframes token { from { opacity: 0; transform: scale(1.7); } }
 
 /* --- obserwator i śmierć --- */
@@ -239,6 +249,7 @@
 .hud.buying > :not(.top, .arms, .flash, .smoke-veil, .hurt-veil), .hud.full-map > :is(.feed, .hint, .kills, .progress) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .kill, .token, .banner, .arm, .death-card { animation: none; transition: none; }
+  .medal .ring { display: none; }
 }
 .spec-keys .none { display: none; }
 

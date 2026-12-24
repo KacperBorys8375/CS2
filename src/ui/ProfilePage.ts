@@ -3,7 +3,9 @@ import { MAPS } from '../map/MapData';
 import { MODES } from '../state/Modes';
 import { FEATS, FEAT_IDS, type Profile } from '../state/Profile';
 import { weaponName, type WeaponId } from '../weapons/WeaponDefs';
+import { MEDALS, MEDAL_IDS } from '../state/Medals';
 import { ICON, el, plural, svg } from './dom';
+import { medalIcon } from './Medal';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
@@ -47,6 +49,11 @@ export function profilePage(profile: Profile, name: string, icons: WeaponIcons):
         el('div', `pf-match${m.won === null ? '' : m.won ? ' won' : ' lost'}`, el('b', '', MODES[m.mode]?.waves ? String(m.mine) : `${m.mine}:${m.theirs}`),
           el('span', '', `${MODES[m.mode]?.name ?? ''}, ${MAPS[m.map]?.name ?? ''}`), el('span', 'kda', `${m.kills} / ${m.deaths} / ${m.assists}`), el('span', 'dim', day.format(m.at))))
         : [el('p', 'dim', 'Zagraj mecz, a pojawi się tutaj.')]))),
+    el('section', 'pf-medals', el('h3', '', 'Medale za serie'), el('div', '', ...MEDAL_IDS.map((id) => {
+      const e = el('div', d.medals[id] ? 'on' : '', medalIcon(id), el('b', '', String(d.medals[id] ?? 0)), el('span', 'dim', MEDALS[id].name));
+      e.title = MEDALS[id].desc;
+      return e;
+    }))),
     el('section', 'pf-feats', el('h3', '', `Osiągnięcia ${got} z ${FEAT_IDS.length}, za każde skrzynka`), el('div', '', ...FEAT_IDS.map((id) =>
       el('div', `feat${d.feats[id] ? ' on' : ''}`, svg(ICON.star), el('div', '', el('b', '', FEATS[id].name), el('span', 'dim', FEATS[id].desc)))))),
   );

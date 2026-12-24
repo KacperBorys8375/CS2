@@ -7,6 +7,7 @@ import { GUNS, isGun, type WeaponId } from '../weapons/WeaponDefs';
 import { blindness, type Combatant } from './Combatant';
 import { cleanLoot, openCrate, owns, reward, startLoot, unlock, type CrateKind, type Drop, type Loot, type Reward } from './Crates';
 import type { Match } from './Match';
+import { MEDALS, Streaks, type MedalCount, type MedalId } from './Medals';
 import type { ModeId } from './Modes';
 import { BOSS_EVERY } from './Waves';
 
@@ -66,6 +67,8 @@ export interface ProfileData {
   /** Zabójstwa z podziałem na broń. */
   guns: Partial<Record<WeaponId, number>>;
   feats: Partial<Record<FeatId, number>>;
+  /** Medale za serie; w serii liczy się tylko najlepszy. */
+  medals: MedalCount;
   recent: MatchRecord[];
   /** Skrzynki, części i odblokowany wygląd. */
   loot: Loot;
@@ -74,7 +77,7 @@ export interface ProfileData {
 const KEY = 'strefa13.profile';
 const RECENT = 12;
 const empty = (): ProfileData => ({
-  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, recent: [], loot: startLoot([], 1, 0),
+  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, medals: {}, recent: [], loot: startLoot([], 1, 0),
 });
 
 const TITLES = ['Rekrut', 'Szeregowy', 'Kapral', 'Plutonowy', 'Sierżant', 'Chorąży', 'Porucznik', 'Kapitan', 'Major', 'Pułkownik', 'Generał'];
@@ -107,12 +110,16 @@ export class Profile {
   gained = 0;
   /** Skrzynki z ostatniego skończonego meczu. */
   earned: Reward[] = [];
+  /** Medale z bieżącego meczu. */
+  medals: MedalCount = {};
   onFeat: (id: FeatId) => void = () => {};
+  onMedal: (id: MedalId) => void = () => {};
   /** Ubyło skrzynek do otwarcia. */
   onCrates: () => void = () => {};
   private match: Match | null = null;
   private factor = 1;
   private roundKills = 0;
+  private streaks: Streaks | null = null;
   /** Ilu rywali żyło, gdy gracz został sam. */
   private alone = 0;
   private lastNade = { weapon: '', at: -10 };
@@ -197,15 +204,25 @@ export class Profile {
     this.save();
   }
 
+  private medal(id: MedalId, from: MedalId | null): void {
+    for (const c of [this.medals, this.data.medals]) {
+      c[id] = (c[id] ?? 0) + 1;
+      if (from) c[from] = Math.max(0, (c[from] ?? 1) - 1);
+    }
+    this.give(MEDALS[id].xp - (from ? MEDALS[from].xp : 0));
+  }
+
   /** Podpina się pod mecz gracza; strzelnica i oglądanie botów się nie liczą. */
   bind(match: Match): void {
     this.close();
     this.gained = 0;
     this.earned = [];
+    this.medals = {};
     if (match.mode.id === 'training') return;
     this.match = match;
     this.factor = FACTOR[match.config.difficulty];
     this.roundKills = this.alone = 0;
+    this.streaks = new Streaks(match.mode);
     this.base = null;
     // W grze sieciowej gracz pojawia się dopiero z pierwszą migawką, a w trakcie meczu może mieć już dorobek.
     const player = (): Combatant | null => {
@@ -217,7 +234,10 @@ export class Profile {
     bus.on('kill', (e) => {
       const me = player();
       if (!me) return;
-      if (e.victim === me) this.data.deaths++;
+      if (e.victim === me) {
+        this.data.deaths++;
+        this.streaks?.died();
+      }
       if (e.assist === me) {
         this.data.assists++;
         this.give(XP.assist);
@@ -227,6 +247,7 @@ export class Profile {
     });
     bus.on('roundStart', () => {
       this.roundKills = this.alone = 0;
+      this.streaks?.newRound();
       player();
     });
     bus.on('roundEnd', ({ winner, mvp }) => {
@@ -263,6 +284,9 @@ export class Profile {
     data.kills++;
     this.roundKills++;
     this.give(XP.kill + (e.headshot ? XP.head : 0));
+    const won = this.streaks?.kill(match.now, match.team(me.team === 'T' ? 'CT' : 'T').length) ?? [];
+    for (const { id, from } of won) this.medal(id, from);
+    if (won.length) this.onMedal(won[won.length - 1].id);
     if (w !== 'bomb' && w !== 'fall') data.guns[w] = (data.guns[w] ?? 0) + 1;
     if (e.headshot) data.headshots++;
     this.feat('first');

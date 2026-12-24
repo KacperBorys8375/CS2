@@ -214,7 +214,7 @@ button.m-user:hover { background: rgba(255, 255, 255, 0.08); }
 .pf-head { display: grid; grid-template-columns: auto 1fr 22em; align-items: center; gap: 1.125em; padding: 1.25em 1.75em; background: rgba(255, 255, 255, 0.05); }
 .pf-head strong { display: block; font-size: 1.625em; line-height: 1.2; }
 .pf-xp { display: grid; gap: 0.5em; text-align: right; }
-.pf-stats { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); padding: 1.125em 1.25em; }
+.pf-stats { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); padding: 1.125em 1.25em; }
 .pf-stat { padding: 0 0.625em; }
 .pf-stat b { display: block; font-size: 1.625em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .pf-stat span { display: block; font-size: max(0.8125em, 11px); line-height: 1.25; color: var(--dim); }
@@ -227,6 +227,12 @@ button.m-user:hover { background: rgba(255, 255, 255, 0.08); }
 .pf-match.lost { box-shadow: inset 0.1875em 0 0 var(--red); }
 .pf-match b { padding-left: 0.25em; }
 .pf-match .dim, .pf-match .kda { text-align: right; }
+.pf-medals { padding: 0 1.75em 1.25em; }
+.pf-medals > div { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.375em; }
+.pf-medals > div > div { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.625em; padding: 0.625em 0.75em; background: rgba(255, 255, 255, 0.05); }
+.pf-medals b { font-size: 1.375em; }
+.pf-medals .dim { grid-column: 1 / -1; font-size: max(0.8125em, 11px); line-height: 1.25; }
+.pf-medals > div > div:not(.on) .medal-ico { opacity: 0.3; filter: grayscale(1); }
 .pf-feats { padding: 0 1.75em 1.5em; }
 .pf-feats > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.375em; }
 .feat { display: grid; grid-template-columns: 1.75em 1fr; gap: 0.625em; align-items: start; padding: 0.625em 0.75em; background: rgba(255, 255, 255, 0.05); }

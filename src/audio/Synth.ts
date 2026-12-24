@@ -390,6 +390,9 @@ function sting(notes: [freq: number, at: number][], dur: number, bright: number)
 
 export type SoundId = string;
 
+/** Akordy medali od podwójnego zabójstwa do asa. */
+const MEDAL_CHORDS: readonly (readonly number[])[] = [[587, 880], [659, 988, 1319], [740, 1109, 1480, 1865], [880, 1109, 1319, 1760, 2217]];
+
 /** Lista generatorów; wywoływane po kawałku podczas ładowania, żeby nie blokować ekranu. */
 export function recipes(): [SoundId, () => Float32Array][] {
   const r: [SoundId, () => Float32Array][] = [];
@@ -652,6 +655,14 @@ export function recipes(): [SoundId, () => Float32Array][] {
   // Kliknięcie krótkofalówki: otwarcie kanału i krótki szum.
   r.push(['ui_radio', () => { const d = buf(0.12); click(d, 0, 2100, 0.7, 0.01); click(d, 0.055, 1500, 0.5, 0.03); return normalize(d, 0.3); }]);
   r.push(['ui_ping', () => tone([1320, 1980], 0.22, 0.07, 'sine', 0.3)]);
+  // Medale za serie: każdy następny ma wyższy akord, dłuższy ogon i mocniejsze uderzenie.
+  MEDAL_CHORDS.forEach((chord, i) => r.push([`ui_medal_${i + 2}`, () => {
+    const d = buf(0.6 + i * 0.28);
+    thump(d, 0, 210 - i * 22, 74 - i * 9, 0.018 + i * 0.006, 0.07 + i * 0.045, 0.7 + i * 0.25);
+    burst(d, 0, 0.12 + i * 0.05, 5200, 2600, 0.5, 0.03 + i * 0.015, 0.22, 'bp', 0.001);
+    chord.forEach((f, k) => modes(d, k * 0.055, [[f, 0.16 + i * 0.07, 0.5], [f * 2.01, 0.1 + i * 0.04, 0.2], [f * 3.02, 0.05, 0.08]]));
+    return normalize(d, 0.42 + i * 0.09);
+  }]));
   // Skrzynka: dwa zatrzaski, skrzypnięcie wieka i głuche oparcie o ścianę.
   r.push(['ui_crate', () => {
     const d = buf(0.55);
