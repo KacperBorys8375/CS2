@@ -41,16 +41,37 @@ function sight(id: 'sg553' | 'aug'): { root: HTMLElement; body: HTMLElement } {
   return { root: el('div', `sight ${id}`, el('div', 'dim'), body, picture('reticle', RETICLE[id])), body };
 }
 
+/** Najszersze rozmycie kresek od środka i najwęższe, które w ogóle widać (px przy 1080p). */
+const BLUR_MAX = 72;
+const BLUR_MIN = 5;
+
 export class ScopeOverlay {
-  private readonly scope = el('div', 'scope', el('div', 'lens'), el('div', 'line h'), el('div', 'line v'));
+  private readonly lines = [el('div', 'line h'), el('div', 'line v')];
+  private readonly blurs = [el('div', 'blur h'), el('div', 'blur v')];
+  private readonly scope = el('div', 'scope', el('div', 'lens'), ...this.blurs, ...this.lines);
+  private wide = 0;
   private readonly sights = { sg553: sight('sg553'), aug: sight('aug') };
   readonly nodes = [this.scope, this.sights.sg553.root, this.sights.aug.root];
 
-  /** `recoilX/Y` — o ile pikseli lufa odeszła od środka ekranu; obudowa idzie za nią, a znak zostaje na środku. */
-  update(scoped: boolean, c: Combatant | null, recoilX: number, recoilY: number): void {
+  /**
+   * `recoilX/Y` — o ile pikseli lufa odeszła od środka ekranu; obudowa idzie za nią, a znak zostaje na środku.
+   * `spread` to promień rozrzutu w pikselach: kreski lunety rozmywają się na tyle, na ile kula może odejść, więc widać, kiedy strzał będzie celny.
+   */
+  update(scoped: boolean, c: Combatant | null, recoilX: number, recoilY: number, spread: number, dt: number): void {
     const g = scoped && c ? activeGun(c) : null;
     const small = g !== null && GUNS[g.id].zoom?.optic === 'sight';
     setClass(this.scope, 'on', scoped && !small);
+    if (scoped && !small) {
+      const unit = innerHeight / 1080;
+      const goal = Math.min(spread, BLUR_MAX * unit);
+      this.wide += (goal - this.wide) * (1 - Math.exp(-dt * 40));
+      const w = Math.max(0, this.wide - BLUR_MIN * unit);
+      const k = Math.min(1, w / (10 * unit));
+      setStyle(this.blurs[0], 'transform', `scaleY(${(this.wide / 50).toFixed(3)})`);
+      setStyle(this.blurs[1], 'transform', `scaleX(${(this.wide / 50).toFixed(3)})`);
+      for (const b of this.blurs) setStyle(b, 'opacity', (k * (0.34 + 0.4 * Math.exp((-w / unit) * 0.045))).toFixed(2));
+      for (const l of this.lines) setStyle(l, 'opacity', (1 - 0.8 * k).toFixed(2));
+    } else this.wide = BLUR_MAX;
     for (const id of ['sg553', 'aug'] as const) {
       const s = this.sights[id];
       const on = small && (g!.id === id || (id === 'aug' && g!.id !== 'sg553'));

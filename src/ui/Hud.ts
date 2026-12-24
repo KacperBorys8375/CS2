@@ -619,7 +619,7 @@ export class Hud {
 
   private updateOverlays(m: Match, v: HudView, c: Combatant | null, dt: number, real: number): void {
     setStyle(this.flash, 'opacity', (c ? blindness(c, m.now) : 0).toFixed(3));
-    this.scope.update(v.scoped, c, v.recoilX, v.recoilY);
+    this.scope.update(v.scoped, c, v.recoilX, v.recoilY, v.spreadPx, dt);
     setStyle(this.smokeVeil, 'opacity', (v.smokeInside * 0.96).toFixed(2));
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.8);
     setStyle(this.hurtVeil, 'opacity', Math.max(c && c.hp <= 25 ? 0.16 : 0, this.hurtLevel * 0.75).toFixed(2));

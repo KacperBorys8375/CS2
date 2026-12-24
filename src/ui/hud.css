@@ -162,6 +162,9 @@
 .scope .line { position: absolute; background: rgba(0, 0, 0, 0.9); }
 .scope .h { left: 0; right: 0; top: 50%; height: 0.1em; margin-top: -0.05em; }
 .scope .v { top: 0; bottom: 0; left: 50%; width: 0.1em; margin-left: -0.05em; }
+.scope .blur { position: absolute; opacity: 0; }
+.scope .blur.h { height: 100px; margin-top: -50px; background: linear-gradient(transparent, #000 50%, transparent); }
+.scope .blur.v { width: 100px; margin-left: -50px; background: linear-gradient(90deg, transparent, #000 50%, transparent); }
 
 /* --- komunikaty na górze --- */
 .phase, .notice { top: 6em; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: rgba(9, 12, 15, 0.74); border-radius: 0.1875em; white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
