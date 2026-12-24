@@ -15,6 +15,7 @@ export class Ceremony {
   private readonly skip = el('span', 'cer-skip', el('kbd', '', 'Spacja'), 'pomiń');
   readonly root = el('div', 'ceremony', this.head, this.cards, this.skip, this.black);
   private list: HTMLElement[] = [];
+  private fade: Animation | null = null;
 
   /** Prezentacja przed połową meczu. */
   intro(match: Match, team: readonly Combatant[], skippable: boolean): void {
@@ -48,6 +49,8 @@ export class Ceremony {
   }
 
   private show(side: 'T' | 'CT', title: string, sub: string, cards: (HTMLElement | null)[][], every: number, skippable: boolean): void {
+    this.fade?.cancel();
+    this.fade = null;
     this.root.className = `ceremony on ${side.toLowerCase()}`;
     this.head.replaceChildren(emblem(side), el('div', '', el('strong', '', title), el('span', '', sub)));
     this.skip.classList.toggle('none', !skippable);
@@ -71,9 +74,13 @@ export class Ceremony {
 
   /** Chowa napisy, a czerń odsłania grę. */
   hide(): void {
-    if (!this.root.classList.contains('on')) return;
-    this.root.classList.remove('on');
+    if (!this.root.classList.contains('on') || this.fade) return;
+    this.root.classList.add('out');
     this.dim(0);
-    this.black.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
+    this.fade = this.black.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
+    this.fade.onfinish = () => {
+      this.fade = null;
+      this.root.classList.remove('on');
+    };
   }
 }

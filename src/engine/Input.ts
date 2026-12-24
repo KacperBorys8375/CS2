@@ -78,6 +78,12 @@ export class Input {
     this.drop = false;
   }
 
+  /** Zapomina kliknięcia i klawisze czekające na wykonanie; to, co nadal wciśnięte, zostaje. */
+  forget(): void {
+    this.leftLatch = this.rightLatch = this.jumpLatch = this.drop = false;
+    this.select = null;
+  }
+
   /** Jedna próba przejęcia myszy; surowe wejście bez akceleracji systemowej, jeśli przeglądarka je wspiera. */
   private async tryLock(raw: boolean): Promise<boolean> {
     if (this.locked) return true;

@@ -583,11 +583,14 @@ export class AudioEngine {
     });
     bus.on('roundStart', () => this.stopLoops());
 
+    let plant = 0;
     bus.on('plantStart', (e) => {
+      // Przerwane i zaczęte od nowa podkładanie nie może pikać podwójnie.
+      const n = ++plant;
       for (let i = 0; i < CODE.length; i++) {
         const h = window.setTimeout(() => {
           this.timers.splice(this.timers.indexOf(h), 1);
-          if (e.who.planting > 0) this.play('key', { pos: at(e.who), gain: 0.6, range: 'plant', rate: 0.9 + (i % 3) * 0.12 });
+          if (n === plant && e.who.planting > 0) this.play('key', { pos: at(e.who), gain: 0.6, range: 'plant', rate: 0.9 + (i % 3) * 0.12 });
         }, (KEY_AT + i * KEY_GAP) * 1000);
         this.timers.push(h);
       }

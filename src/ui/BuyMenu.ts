@@ -124,7 +124,7 @@ export class BuyMenu {
   hide(): void {
     this.open = false;
     this.root.classList.remove('on');
-    this.cursor.classList.remove('on');
+    setClass(this.cursor, 'on', false);
     this.hover?.classList.remove('hover');
     this.hover = null;
   }

@@ -284,14 +284,19 @@ export class Game {
     this.chat = new Chat(this.net, 'game');
     this.chat.onClose = () => {
       this.input.reset();
-      if (this.state === 'playing') this.input.active = true;
+      if (this.state === 'playing' || this.state === 'podium' || this.state === 'replay') this.input.active = true;
     };
     this.bindNet();
     this.ui.append(this.hud.root, this.board.root, this.buy.root, this.film.root, this.ceremony.root, this.menu.root, this.end.root, this.buy.cursor);
     this.hud.root.append(this.chat.root);
     this.buy.onBuy = (ok) => this.audio.ui(ok ? 'buy' : 'ui_deny', 0.8);
     this.buy.onHover = () => this.audio.ui('ui_hover', 0.4);
-    this.buy.onClose = () => this.closeBuy();
+    this.buy.onClose = () => {
+      this.closeBuy();
+      // Kliknięcie w przycisk „Zamknij” nie może być zarazem strzałem.
+      this.input.left = false;
+      this.input.forget();
+    };
     this.fx.litter.ejectPort = (c) => {
       const own = this.firstPerson(c);
       if (own && c.arms.zoom > 0) return null;
@@ -690,8 +695,15 @@ export class Game {
   private async enter(prepare?: () => Promise<void>): Promise<void> {
     this.menu.setBusy(true);
     this.audio.unlock();
+    const from = this.state;
     const ok = await this.grab();
     await prepare?.();
+    // Zanim Chrome oddał mysz, gracz mógł wyjść do menu albo mecz mógł się skończyć.
+    if (this.menuMatch || (!prepare && this.state !== from)) {
+      this.input.unlock();
+      this.menu.setBusy(false);
+      return;
+    }
     if (!ok || (!this.noLock && !this.input.locked)) {
       this.state = 'paused';
       this.audio.setWorldGain(0);
@@ -763,6 +775,8 @@ export class Game {
       }
     } else if (introLeft > 0 && (this.state === 'playing' || this.state === 'paused')) {
       if (!this.parade.on) {
+        // Zegar widza w sieci na chwilę zostaje w tyle i pokazuje resztkę prezentacji, której nie ma.
+        if (introLeft < 0.5) return;
         const team = m.team(m.human?.team ?? 'CT');
         this.chars.reset();
         this.parade.begin(this.map, [...team].sort((a, b) => Number(b === m.me) - Number(a === m.me)), INTRO_TIME);
@@ -832,6 +846,8 @@ export class Game {
 
   private showEnd(): void {
     this.endParade();
+    // Mecz w sieci kończy się także wtedy, gdy gracz siedzi w menu pauzy.
+    this.menu.hide();
     this.state = 'ended';
     this.input.active = false;
     this.closeBuy();
@@ -1072,6 +1088,7 @@ export class Game {
         this.deathAt = this.diedAt = match.now;
         this.killer = e.attacker && e.attacker !== e.victim ? e.attacker : null;
         this.closeBuy();
+        if (this.radio.open) this.radio.toggle(false);
       }
     });
     bus.on('explosion', (e) => this.fx.explosion(e.pos, e.big, e.big ? match.blastField().wave() : []));
@@ -1232,6 +1249,8 @@ export class Game {
       const cmd = m.humanCmd;
       if (m.human && this.state === 'playing') {
         if (this.mode === 'play') this.input.fill(cmd, !this.buy.open);
+        // G albo zmiana broni wciśnięte po śmierci nie mogą zadziałać w następnym życiu.
+        else this.input.forget();
         cmd.yaw = this.yaw;
         cmd.pitch = this.pitch;
       } else if (m.human) {
