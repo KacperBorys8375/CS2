@@ -15,10 +15,15 @@ Taktyczny FPS w przeglądarce, dziewięć trybów i dwie mapy (TypeScript, Vite,
 - Menu główne to prawdziwy mecz botów w tle.
 - Tryby opisuje tabela `state/Modes.ts`; reszta kodu pyta o jej pola (`bomb`, `respawn`, `freeBuy`), a nie o nazwę trybu.
 - Przetrwanie: skład i siła fal siedzą w `state/Waves.ts`, strony mają różną liczbę miejsc (`seatsOf`). Atuty: `state/Perks.ts`, kolejność `PERKS` jest częścią protokołu (najwyżej 16). Kafelki do wyboru po obu stronach obsługuje ten sam mechanizm co zestawy w Odbijaniu.
-- Skrzynki: czysta logika w `state/Crates.ts`, stan w profilu (`loot`). Wynik losowania zapisuje się przed animacją. Kolekcja trzyma pola `id` z `Skins.ts`, więc nie wolno ich zmieniać. Skrzynki daje wyłącznie skończony mecz.
+- Skrzynki: czysta logika w `state/Crates.ts`, stan w profilu (`loot`). Wynik losowania zapisuje się przed animacją. Kolekcja trzyma pola `id` z `Skins.ts`, więc nie wolno ich zmieniać. Skrzynki daje skończony mecz, a od razu tylko komplet wyzwań (raz na dzień lub tydzień, więc nie da się go nabijać).
+- Medale (`state/Medals.ts`), wyzwania (`state/Challenges.ts`) i ranga (`state/Rating.ts`) to czysta logika bez DOM; łączy je `Profile`, który słucha szyny meczu i woła `onMedal`, `onChallenge`. Nie ruszają protokołu sieciowego.
+- Zestaw wyzwań wynika z numeru doby. Długości grup w `Challenges.ts` nie mają wspólnych dzielników (dzięki temu zestawy się nie powtarzają), więc nowe wyzwanie dopisuj tak, żeby to zachować. Zmiana kolejności podmienia wyzwania w trakcie dnia.
+- Ranga: 10 000 punktów to jeden poziom botów. `MatchConfig.skill` (0–3) zastępuje `difficulty` w zachowaniu botów, a `difficulty` jest wtedy zaokrąglone w dół i służy nagrodom oraz falom. Ranga liczy się tylko w meczu z ustawionym `skill`, czyli nigdy w sieci.
 - Przejęcie bota: `Combatant.pilot` wskazuje człowieka prowadzącego cudze ciało. Zabójstwa i pieniądze idą na konto człowieka, a ciało wraca do bota w nowej rundzie.
 - Mapy budują pliki w `map/maps` narzędziami z `MapKit`. `Game.map` to stały obiekt, którego zawartość podmienia `stage()`, więc nikt nie może trzymać kopii jego pól.
 - `Skins.ts` to sam wygląd (noże, malowania, rękawice) bez wpływu na symulację. Kolejność `SKINS` i `GLOVES` jest częścią protokołu i zapisu ustawień: nowe pozycje dopisuj na końcu.
+- Kolejność `SHOP` w `Economy.ts` jest częścią protokołu. Układ kart w sklepie ustala osobna lista `ORDER` w `BuyMenu`.
+- Barwa interfejsu w grze to zmienna CSS `--hc` na korzeniu dokumentu; ustawia ją HUD według drużyny albo ustawień. Nowe elementy HUD-u i sklepu mają z niej korzystać.
 - Profil gracza (`state/Profile.ts`) słucha szyny meczu i zapisuje się w `localStorage`, tak jak ustawienia.
 
 ### Sieć (`src/net`, `server`)
@@ -42,7 +47,10 @@ Taktyczny FPS w przeglądarce, dziewięć trybów i dwie mapy (TypeScript, Vite,
 - Ślady obróbki, napisy i słoje na broni maluje `Detail.ts` w wątku roboczym; `loadDetail()` musi się skończyć przed utworzeniem `Viewmodel`.
 - Malowania broni to wzory liczone na karcie i nakładane jednym shaderem na wszystkie modele; które powierzchnie je przyjmują, wynika z opisu materiału (`paintBits`). Podgląd w ekwipunku używa celowo tych samych świateł i odbić co broń w rękach, bo inne wymuszają nowe shadery i zacięcie.
 - Każda bryła broni należy do strefy malowania (`ZONE` w `Paints.ts`). Korpus to `M.frame`, a dodatki, które mają zostać fabryczne, `M.park` albo `bare()`. Stan, ułożenie wzoru i licznik siedzą w jednej liczbie `tune` (`packTune`), która idzie przez sieć razem ze skinem. Miejsce licznika na każdej broni podaje `COUNTER_AT`.
-- Dłonie, ubrania i postacie powstają z funkcji odległości (`SdfMesh`). Ułożenie dłoni na broniach jest zapisane w `HandPoses.ts`: po zmianie kształtu broni, dłoni albo chwytów uruchom `node tools/bake-hands.mjs`.
+- Postać w sklepie i portrety w górnym pasku rysuje `Mannequin`: stoi wysoko nad mapą na warstwie `FRONT_LAYER` i używa tych samych materiałów, buforów i świateł co mecz. Osobna scena albo inna liczba świateł wymusiłaby nowe shadery i zacięcie przy pierwszym otwarciu.
+- Dłonie, ubrania i postacie powstają z funkcji odległości (`SdfMesh`). Ułożenie dłoni na broniach jest zapisane w `HandPoses.ts`: po zmianie kształtu broni, dłoni albo chwytów uruchom `node tools/bake-hands.mjs`. Postacie liczą te same bryły szybszym kodem z `character/sdf.ts`; w `SdfMesh` niczego nie przyspieszaj, bo z niego wypieczono dłonie.
+- Stroje opisuje `character/outfit.ts`: po trzy na drużynę, wariant wynika z numeru zawodnika. Tkaniny i nadruki to warstwy jednej tablicy tekstur, a jej kanał `ink` oznacza farbę, która ma własny kolor zamiast koloru części. Napis na fałdach robi `MeshBuilder.stamp()`. Kolory dobieraj przygaszone, bo słońce mocno je nasyca.
+- Wąski ciemny pasek położony na ubraniu chowa się w fałdach i wygląda na poszarpany. Listwy rób w barwie tkaniny, a części całkiem zakrytych strojem nie dodawaj, bo przebijają.
 
 ## Konwencje
 
@@ -96,7 +104,7 @@ Taktyczny FPS w przeglądarce, dziewięć trybów i dwie mapy (TypeScript, Vite,
 - Wyniki FPS skaczą między uruchomieniami o kilkanaście procent (temperatura, inne programy). Wersje porównuj naprzemiennie, a nie z liczbą sprzed godziny.
 - Czekanie na kartę (`readPixels`) po każdej klatce zawyża koszt 2–3 razy, bo karta zwalnia zegar. `meas()` w `tools/browser-debug.js` czeka co 10 klatek.
 - Zmiany w sieci sprawdzaj też z opóźnieniem: `node tools/lag-proxy.mjs 8934 5173`, a potem `tools/e2e-net.mjs http://localhost:8934`. Na samym localhost błędy przewidywania się nie pokazują.
-- Obraz Dockera buduje i uruchamia GitHub po każdej zmianie na `main` (`.github/workflows`). Lokalnie serwer sprawdza `npm run check:server` po `npm run build`.
+- Obraz Dockera buduje i uruchamia GitHub po każdej zmianie na `main` (`.github/workflows`). Lokalnie serwer sprawdza `npm run check:server` po `npm run build`. Dwóch budowań tego projektu nie da się puścić naraz: vite przerywa drugie.
 - `tools/browser-debug.js` daje w konsoli pomocniki do ręcznego krokowania klatek, ustawiania postaci i broni.
 - Główny `tsconfig` nie ma typów Node, więc testy nie mogą importować `node:*`. Kod serwera sprawdza `tsconfig.server.json`; `npm run typecheck` robi oba.
 - Po zmianach mapy, broni albo AI uruchom `npm run sim` na kilku ziarnach. Punkt odniesienia dla trybu klasycznego (udział rund wygranych przez T): Rekrut 41%, Weteran 52%, Elita 57%, Global 55%. Im lepsze boty, tym mniej daje obrona kąta. Przewagę wyrównuje zmiana stron. Cztery ziarna to za mało: wynik waha się wtedy o ±10 punktów.
