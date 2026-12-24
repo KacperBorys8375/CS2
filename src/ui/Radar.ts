@@ -171,6 +171,8 @@ export class Radar {
   private readonly fires = new Map<number, { x: number; z: number }>();
   private cone: CanvasGradient | null = null;
   private next = 0;
+  /** Rozmiar bufora na następne rysowanie; zmiana czyści obraz, więc robi ją dopiero `draw`. */
+  private size = 320;
   private wasFull = false;
   /** Kiedy gracz ostatnio narobił hałasu. */
   private loudAt = -10;
@@ -188,15 +190,14 @@ export class Radar {
 
   constructor(private readonly map: MapDef) {
     this.canvas.className = 'radar';
-    this.canvas.width = this.canvas.height = 320;
+    this.canvas.width = this.canvas.height = this.size;
     this.ctx = this.canvas.getContext('2d')!;
     this.plan = drawMapPlan(map);
     // Bufor dokładnie w rozmiarze na ekranie: ostre linie bez zbędnych pikseli.
     new ResizeObserver(([e]) => {
       const n = Math.round(e.contentRect.width * (window.devicePixelRatio || 1));
-      if (n < 40 || n === this.canvas.width) return;
-      this.canvas.width = this.canvas.height = n;
-      this.cone = null;
+      if (n < 40 || n === this.size) return;
+      this.size = n;
       this.next = 0;
     }).observe(this.canvas);
   }
@@ -270,6 +271,10 @@ export class Radar {
     if (t < this.next && v.full === this.wasFull) return;
     this.next = t + INTERVAL;
     this.wasFull = v.full;
+    if (this.size !== this.canvas.width) {
+      this.canvas.width = this.canvas.height = this.size;
+      this.cone = null;
+    }
 
     const c = this.ctx;
     const S = this.canvas.width;
