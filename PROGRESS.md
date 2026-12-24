@@ -4,6 +4,11 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Boty nie drżą i nie gubią się po strzelaninie.** Oślepiony bot przy ścianie zmieniał kierunek co klatkę, a postój na strzelanie liczył się jako zacięcie. Mecze są przy tym bardziej wyrównane: T wygrywa 43–56% rund.
+- **Sieć bez szarpnięć po krótkiej przerwie.** Serwer za wcześnie hamował postać gracza, którego komendy się spóźniły; skok kamery sięgał 30 cm.
+- **Przegląd kodu.** Trzy niezależne przeglądy (zasady, sieć, interfejs) i poprawki wszystkiego, co udało się odtworzyć: m.in. zerwane połączenie wyłączało serwer, powrót po zerwaniu łącza sadzał gracza w cudzym ciele, kursor sklepu znikał za drugim razem, a karty atutów mieszały się z zestawami broni.
+- **Bomba w rękach** pokazuje wpisywany kod, a dłoń i dźwięk klawiszy idą razem.
+- **Asysta błyskiem** w kartach zabójstw i tabeli.
 - **Zakup dla kolegi.** Ctrl i kliknięcie w sklepie rzucają rzecz pod nogi temu, na kogo patrzysz.
 - **Wybuch bomby.** Widać falę uderzeniową idącą po korytarzach, która zmiata broń z ziemi, a kula ognia ma rozmiar C4.
 - **Linie do rzutu** przy dłużej trzymanym granacie.
