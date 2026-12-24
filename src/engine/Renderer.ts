@@ -8,6 +8,7 @@ import { FLASHES, createWorldUniforms } from '../map/WorldMaterial';
 import { AdaptiveScale } from './AdaptiveScale';
 import { Ambience } from './Ambience';
 import { EXPOSURE, SUN_COLOR, SUN_DIR, createFog, createSky, installToneMapping } from './Atmosphere';
+import { FrameQueue } from './FrameQueue';
 import { PostFx } from './PostFx';
 import { ViewmodelAo } from './ViewmodelAo';
 import { contact } from '../weapons/models/Materials';
@@ -67,6 +68,7 @@ export class GameRenderer {
   private readonly eyeAt = new Vector3();
   private readonly post: PostFx;
   private readonly ao = new ViewmodelAo();
+  readonly queue: FrameQueue;
   private readonly sun: DirectionalLight;
   private readonly vmSun = new DirectionalLight(SUN_COLOR, 1);
   private readonly vmHemi = new HemisphereLight(0xb9d2ff, 0xcaa877, 1.4);
@@ -91,6 +93,7 @@ export class GameRenderer {
     // Wygładzanie i głębia są w buforze HDR, więc samo płótno ich nie potrzebuje.
     this.renderer = new WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, alpha: false, powerPreference: 'high-performance' });
     const r = this.renderer;
+    this.queue = new FrameQueue(r.getContext() as WebGL2RenderingContext);
     installToneMapping(r);
     r.shadowMap.enabled = true;
     // Od three r18x PCFShadowMap jest już miękki; dawny PCFSoftShadowMap usunięto z biblioteki.

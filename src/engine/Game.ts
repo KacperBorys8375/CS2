@@ -83,6 +83,8 @@ const SHOT_TIME = 9;
 /** Rozgrzewka w grze z botami i podium po meczu (s). */
 const WARMUP = 30;
 const PODIUM_TIME = 8;
+/** Najkrótszy odstęp klatek menu w tle, w ms. */
+const IDLE_FRAME = 45;
 const MENU_CUE: Cue = { id: 'menu', key: 'menu', at: -1 };
 
 /** Mapa dla symulacji. Obraz ma zawsze tylko jedną, ale opis i siatka nawigacji zostają na później. */
@@ -147,6 +149,8 @@ export class Game {
   private fps = 60;
   private target: Combatant | null = null;
   private mode: HudView['mode'] = 'play';
+  /** Początek ostatnio narysowanej klatki, w ms. */
+  private drawn = 0;
   private deathAt = -100;
   /** Ostatnia śmierć gracza, też wtedy, gdy prowadził przejętego bota. */
   private diedAt = -100;
@@ -491,18 +495,26 @@ export class Game {
     this.hud.setLink(this.net.retrying ? 'Zerwane połączenie. Próbuję wrócić…' : quiet > LINK_QUIET ? 'Problem z połączeniem' : '');
   }
 
+  /** Menu w oknie, z którego gracz właśnie nie korzysta, rysujemy rzadziej: karta i bateria są wtedy potrzebne czemu innemu. */
+  private idle(): boolean {
+    return (this.state === 'menu' || this.state === 'paused' || this.state === 'ended') && !document.hasFocus();
+  }
+
   run(): void {
     this.last = performance.now();
     const loop = (t: number): void => {
       requestAnimationFrame(loop);
+      const now = performance.now();
+      if (this.gr.queue.full(now) || (now - this.drawn < IDLE_FRAME && this.idle())) return;
       const dt = Math.min(MAX_FRAME, Math.max(0, (t - this.last) / 1000));
       this.last = t;
       if (dt <= 0 || this.hold || this.staging) return;
       this.fps = lerp(this.fps, 1 / dt, 0.05);
-      const s = performance.now();
+      const s = (this.drawn = performance.now());
       // Przed rysowaniem: zmiana rozmiaru bufora czyści obraz.
       if (this.state === 'playing') this.gr.adapt(dt);
       this.frame(dt);
+      this.gr.queue.mark(performance.now());
       const ms = performance.now() - s;
       this.perf.cpu = lerp(this.perf.cpu, ms, 0.05);
       this.perf.worst = Math.max(this.perf.worst * 0.995, ms);
