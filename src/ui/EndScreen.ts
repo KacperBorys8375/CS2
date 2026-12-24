@@ -7,6 +7,7 @@ import { TEAM_NAME, avatar } from './Avatar';
 import { ICON, el, plural, svg } from './dom';
 import { medalRow } from './Medal';
 import { levelBadge, xpBar } from './ProfilePage';
+import { rankChange } from './RankCard';
 import { adr, boardBody, hsRate, rankOf, roundsPlayed } from './Scoreboard';
 
 export class EndScreen {
@@ -31,6 +32,7 @@ export class EndScreen {
       el('div', `end-panel win-${w?.toLowerCase() ?? 'draw'}`,
         el('header', 'end-head',
           el('div', '', el('h1', '', match.mode.waves ? `Fala ${match.round}` : !w ? 'Remis' : my ? (w === my ? 'Zwycięstwo' : 'Porażka') : `${TEAM_NAME[w]} wygrywają`), el('span', '', match.mode.waves ? this.waveNote(match) : rounds ? `${match.map.name} · ${match.history.length} ${plural(match.history.length, 'runda', 'rundy', 'rund')}` : `${match.map.name} · ${match.mode.name}`)),
+          rankChange(this.profile),
           el('div', 'end-medals', ...medalRow(this.profile.medals)),
           !match.mode.waves && el('div', 'end-score', el('b', 'ct', String(match.score.CT)), el('i', '', ':'), el('b', 't', String(match.score.T)))),
         el('div', 'awards', ...awards(match)),
@@ -58,11 +60,11 @@ export class EndScreen {
     const { earned } = this.profile;
     if (!earned.length) return false;
     const n = (why: Reward['why']): number => earned.filter((r) => r.why === why).length;
-    const levels = n('level'), feats = n('feat'), sets = n('challenge');
+    const levels = n('level'), feats = n('feat'), sets = n('challenge'), ranks = n('rank');
     const why = [
       n('win') && (match.mode.waves ? `${n('win')} ${plural(n('win'), 'pokonanego szefa', 'pokonanych szefów', 'pokonanych szefów')}` : 'wygraną'), levels && (levels === 1 ? 'awans' : `${levels} ${plural(levels, 'awans', 'awanse', 'awansów')}`),
       feats && (feats === 1 ? 'osiągnięcie' : `${feats} ${plural(feats, 'osiągnięcie', 'osiągnięcia', 'osiągnięć')}`),
-      sets && 'komplet wyzwań',
+      sets && 'komplet wyzwań', ranks && 'nową rangę',
     ].filter((t) => typeof t === 'string');
     open.prepend(svg(ICON.crate), el('span', '', el('b', '', `${earned.length} ${plural(earned.length, 'skrzynka', 'skrzynki', 'skrzynek')}`), el('small', '', `za ${new Intl.ListFormat('pl').format(why)}`)));
     return open;

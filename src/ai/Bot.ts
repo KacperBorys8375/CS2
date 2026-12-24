@@ -161,8 +161,8 @@ export class Bot {
   ) {
     const { rng } = match;
     // Kopia, bo w Przetrwaniu sprawność rośnie z falą, a celowanie i spust trzymają ten sam obiekt.
-    this.diff = { ...DIFFICULTIES[match.config.difficulty] };
-    if (match.mode.waves && c.team === 'CT') this.diff = mixDifficulty(Object.keys(DIFFICULTIES).indexOf(match.config.difficulty) + ALLY_BONUS);
+    const level = match.config.skill ?? Object.keys(DIFFICULTIES).indexOf(match.config.difficulty);
+    this.diff = mixDifficulty(match.mode.waves && c.team === 'CT' ? level + ALLY_BONUS : level);
     this.seed = 1 + c.id * 7;
     this.taste = rollTaste(rng);
     this.nerve = rng.next();

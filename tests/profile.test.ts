@@ -92,6 +92,53 @@ describe('profil gracza', () => {
     expect(new Profile(s, [], () => now).challenges.daily.have).toEqual([0, 0, 0]);
   });
 
+  it('mecz z dobranymi botami zmienia rangę, a zwykły i Przetrwanie nie', () => {
+    const p = new Profile(store());
+    expect(p.fairBots('hard')).toEqual({ skill: 2, difficulty: 'hard' });
+    const won = (cfg: Partial<MatchConfig>): number | null => {
+      const m = played(p, cfg);
+      m.score.CT = 13;
+      m.bus.emit('matchEnd', { winner: 'CT' });
+      return p.change;
+    };
+    expect(won({ skill: 2 })).toBeGreaterThan(0);
+    expect(p.data.recent[0].rating).toBe(p.change);
+    // Po pierwszym meczu poziom z ustawień już nie ma znaczenia.
+    expect(p.fairBots('easy').skill).toBeGreaterThan(2);
+    const { points } = p.data.rating;
+    expect(won({})).toBeNull();
+    expect(won({ skill: 2, mode: 'survival' })).toBeNull();
+    expect(p.data.rating.points).toBe(points);
+    expect(p.data.recent[0].rating).toBeUndefined();
+  });
+
+  it('wyjście z meczu do rangi kosztuje dopiero po minucie i pierwszym punkcie', () => {
+    const p = new Profile(store());
+    const early = played(p, { skill: 1 });
+    early.score.T = 1;
+    expect(p.leaveCosts(early)).toBe(false);
+    p.close();
+    expect(p.change).toBeNull();
+    const late = played(p, { skill: 1 });
+    late.now = 90;
+    expect(p.leaveCosts(late)).toBe(false);
+    late.score.CT = 3;
+    expect(p.leaveCosts(late)).toBe(true);
+    p.close();
+    expect(p.change).toBeLessThan(0);
+  });
+
+  it('boty dobrane do rangi są sprawniejsze od niższego poziomu i słabsze od wyższego', () => {
+    const reaction = (cfg: Partial<MatchConfig>): number => {
+      const m = new Match(map, nav, { playerTeam: 'CT', playerName: 'Ja', difficulty: 'normal', seed: 5, ...cfg });
+      const { bots } = m.director as unknown as { bots: { diff: { reaction: number } }[] };
+      return [...bots.values()][0].diff.reaction;
+    };
+    expect(reaction({ skill: 1 })).toBe(reaction({}));
+    expect(reaction({ skill: 1.5 })).toBeLessThan(reaction({}));
+    expect(reaction({ skill: 1.5 })).toBeGreaterThan(reaction({ difficulty: 'hard' }));
+  });
+
   it('as i wygrana w pojedynkę przeciw trzem', () => {
     const p = new Profile(store());
     const m = played(p);

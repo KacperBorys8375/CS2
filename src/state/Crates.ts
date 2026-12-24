@@ -128,7 +128,7 @@ export function unlock(loot: Loot, id: string): boolean {
 }
 
 export interface Reward {
-  why: 'win' | 'level' | 'feat' | 'challenge';
+  why: 'win' | 'level' | 'feat' | 'challenge' | 'rank';
   better: boolean;
 }
 

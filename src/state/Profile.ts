@@ -8,6 +8,7 @@ import { blindness, type Combatant } from './Combatant';
 import { SPANS, advance, freshProgress, syncProgress, type Done, type Progress, type Step } from './Challenges';
 import { cleanLoot, openCrate, owns, reward, startLoot, unlock, type CrateKind, type Drop, type Loot, type Reward } from './Crates';
 import type { Match } from './Match';
+import { cleanRating, difficultyOf, freshRating, newBands, rate, ratedMode, skillOf, startPoints, type Rating } from './Rating';
 import { MEDALS, Streaks, type MedalCount, type MedalId } from './Medals';
 import type { ModeId } from './Modes';
 import { BOSS_EVERY } from './Waves';
@@ -47,6 +48,8 @@ export interface MatchRecord {
   kills: number;
   deaths: number;
   assists: number;
+  /** Zmiana rangi, jeśli mecz się do niej liczył. */
+  rating?: number;
 }
 
 export interface ProfileData {
@@ -71,6 +74,8 @@ export interface ProfileData {
   /** Medale za serie; w serii liczy się tylko najlepszy. */
   medals: MedalCount;
   recent: MatchRecord[];
+  /** Punkty rangi. */
+  rating: Rating;
   /** Postęp wyzwań z bieżącego dnia i tygodnia. */
   challenges: Progress;
   /** Skrzynki, części i odblokowany wygląd. */
@@ -80,7 +85,7 @@ export interface ProfileData {
 const KEY = 'strefa13.profile';
 const RECENT = 12;
 const empty = (): ProfileData => ({
-  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, medals: {}, recent: [], challenges: freshProgress(), loot: startLoot([], 1, 0),
+  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, medals: {}, recent: [], rating: freshRating(), challenges: freshProgress(), loot: startLoot([], 1, 0),
 });
 
 const TITLES = ['Rekrut', 'Szeregowy', 'Kapral', 'Plutonowy', 'Sierżant', 'Chorąży', 'Porucznik', 'Kapitan', 'Major', 'Pułkownik', 'Generał'];
@@ -105,12 +110,17 @@ export function rankFor(xp: number): Rank {
 const FACTOR: Record<Difficulty, number> = { easy: 0.6, normal: 1, hard: 1.4, expert: 1.8 };
 const XP = { kill: 10, head: 5, assist: 4, bomb: 20, round: 12, mvp: 15, win: 120, match: 40, feat: 100 };
 
+/** Tyle sekund od startu można wyjść z meczu rankingowego bez straty punktów. */
+const LEAVE_FREE = 60;
+
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
 
 export class Profile {
   readonly data: ProfileData = empty();
   /** Zdobyte w bieżącym meczu. */
   gained = 0;
+  /** Zmiana rangi po ostatnim meczu; null = mecz się nie liczył. */
+  change: number | null = null;
   /** Skrzynki z ostatniego skończonego meczu. */
   earned: Reward[] = [];
   /** Medale z bieżącego meczu. */
@@ -144,6 +154,7 @@ export class Profile {
       }
       this.data.recent = this.data.recent.filter((r) => r && typeof r.at === 'number' && typeof r.mode === 'string').slice(0, RECENT);
       loot = cleanLoot(raw.loot);
+      this.data.rating = cleanRating(raw.rating);
     } catch {
       // Uszkodzony zapis: zaczynamy od nowa.
     }
@@ -163,6 +174,14 @@ export class Profile {
 
   private get featCount(): number {
     return FEAT_IDS.filter((id) => this.data.feats[id]).length;
+  }
+
+  /** Ustawienia botów na poziomie gracza. Pierwszy mecz zaczyna od poziomu, na którym grał dotąd. */
+  fairBots(usual: Difficulty): { skill: number; difficulty: Difficulty } {
+    const { rating } = this.data;
+    if (rating.games === 0) rating.points = startPoints(usual);
+    const skill = skillOf(rating.points);
+    return { skill, difficulty: difficultyOf(skill) };
   }
 
   // --- skrzynki -------------------------------------------------------------------
@@ -248,10 +267,12 @@ export class Profile {
     this.gained = 0;
     this.earned = [];
     this.bonus = [];
+    this.change = null;
     this.medals = {};
     if (match.mode.id === 'training') return;
     this.match = match;
-    this.factor = FACTOR[match.config.difficulty];
+    const { skill } = match.config;
+    this.factor = skill === undefined ? FACTOR[match.config.difficulty] : FACTOR.easy + (skill / 3) * (FACTOR.expert - FACTOR.easy);
     this.roundKills = this.alone = 0;
     this.streaks = new Streaks(match.mode);
     this.base = null;
@@ -385,14 +406,35 @@ export class Profile {
       if (match.config.difficulty === 'expert') this.feat('global');
       if (match.mode.id === 'armsrace' && me.level > 0 && match.combatants.every((c) => c === me || c.level < me.level)) this.feat('race');
     }
+    if (match.config.skill !== undefined && ratedMode(match.mode)) this.rerank(match, me, won, ended, mine, theirs);
     data.recent.unshift({
       at: Date.now(), mode: match.mode.id, map: match.map.id, won, mine, theirs, kills, deaths: s.deaths - this.base.deaths, assists: s.assists - this.base.assists,
+      ...(this.change !== null && { rating: this.change }),
     });
     data.recent.length = Math.min(data.recent.length, RECENT);
     if (ended) this.step({ on: 'match', mode: match.mode.id, won: won === true, difficulty: match.config.difficulty });
     // Poziomy i osiągnięcia z meczu przerwanego czekają na następny dograny.
     if (ended) this.earned = reward(data.loot, this.rank.level, this.featCount, match.mode.waves ? Math.floor(mine / BOSS_EVERY) : Number(won === true)).concat(this.bonus);
     this.save();
+  }
+
+  /** Czy wyjście z tego meczu odbierze teraz punkty rangi. */
+  leaveCosts(match: Match): boolean {
+    return match.config.skill !== undefined && ratedMode(match.mode) && match.score.T + match.score.CT > 0 && match.now >= LEAVE_FREE && match.phase !== 'matchEnd';
+  }
+
+  /** Wyjście z rozpoczętego meczu liczy się jak przegrana, ale nie w pierwszej minucie. */
+  private rerank(match: Match, me: Combatant, won: boolean | null, ended: boolean, mine: number, theirs: number): void {
+    if (!ended && !this.leaveCosts(match)) return;
+    const rest = match.combatants.filter((c) => c !== me);
+    const { rating, loot } = this.data;
+    this.change = rate(rating, {
+      won: ended ? won : false, mine, theirs, damage: me.stats.damage, others: rest.reduce((sum, c) => sum + c.stats.damage, 0) / Math.max(1, rest.length),
+    });
+    for (let i = newBands(rating); i > 0; i--) {
+      loot.better++;
+      this.bonus.push({ why: 'rank', better: true });
+    }
   }
 
   /** Gracz wyszedł przed końcem: liczymy to, co już zagrał. */

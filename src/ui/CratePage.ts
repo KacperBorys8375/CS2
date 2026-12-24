@@ -76,7 +76,7 @@ export class CratePage {
     this.info.append(
       el('h3', '', 'Skrzynki'), ...KIND_IDS.map((id) => this.kinds[id].root), this.wallet,
       el('h3', '', 'Skąd się biorą'),
-      el('ul', 'crate-how', ...['Wygrany mecz: 1', 'Każdy szef pokonany w Przetrwaniu: 1', `Awans na poziom: 1, co ${BETTER_EVERY}. poziom lepsza`, 'Osiągnięcie: 1', 'Komplet wyzwań dnia: 1, a tygodnia: lepsza'].map((t) => el('li', '', t))),
+      el('ul', 'crate-how', ...['Wygrany mecz: 1', 'Każdy szef pokonany w Przetrwaniu: 1', `Awans na poziom: 1, co ${BETTER_EVERY}. poziom lepsza`, 'Osiągnięcie: 1', 'Komplet wyzwań dnia: 1, a tygodnia: lepsza', 'Nowa ranga: lepsza'].map((t) => el('li', '', t))),
       el('p', 'dim', 'Mecz trzeba dograć do końca. Strzelnica się nie liczy.'));
   }
 

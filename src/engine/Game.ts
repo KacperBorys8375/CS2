@@ -478,7 +478,7 @@ export class Game {
     const { map, nav } = this.ground(this.map.id);
     this.adopt(new Match(map, nav, background
       ? { playerTeam: null, playerName: '', difficulty: 'hard', freezeTime: 1 }
-      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout }));
+      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout, ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
   }
 
   private adopt(match: Match): void {

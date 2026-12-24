@@ -46,7 +46,13 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 
 **Rozkazy:** klawisz Z otwiera listę (za mną, atak na A lub B, trzymać pozycję, rozejść się, rzuć broń), a środkowy przycisk myszy pokazuje drużynie miejsce.
 
-**Profil i ekwipunek:** poziom, statystyki, osiągnięcia, celownik, noże, rękawice i skiny (ze stanem, ułożeniem wzoru i licznikiem zabójstw, w trzech zestawach) zapisują się w przeglądarce. Są tylko ozdobą, nie dają przewagi. Nowe odblokowujesz skrzynkami za wygrane mecze, szefów w Przetrwaniu, awanse i osiągnięcia albo za części z duplikatów.
+**Profil i ekwipunek:** poziom, statystyki, osiągnięcia, celownik, noże, rękawice i skiny (ze stanem, ułożeniem wzoru i licznikiem zabójstw, w trzech zestawach) zapisują się w przeglądarce. Są tylko ozdobą, nie dają przewagi. Nowe odblokowujesz skrzynkami za wygrane mecze, szefów w Przetrwaniu, awanse, osiągnięcia, komplety wyzwań i nowe rangi albo za części z duplikatów.
+
+**Medale:** drugie i każde następne zabójstwo w serii daje medal, aż do asa za całą drużynę rywali. W trybach z odradzaniem liczą się zabójstwa co najwyżej 5 sekund po sobie oraz 5, 10 i 20 bez śmierci.
+
+**Wyzwania:** trzy na dzień i trzy na tydzień, widoczne w menu. Za każde jest doświadczenie, za komplet skrzynka. Dzień bez gry niczego nie zabiera.
+
+**Ranga:** wybierz boty **Dobrane**, a ich poziom będzie rósł i malał razem z Twoimi punktami: 10 000 to Weteran, 20 000 Elita, 30 000 Global. Po trzech meczach wstępnych poznasz rangę od Brązu do Legendy. Punkty zależą od wyniku, a w mniejszym stopniu od rund i zadanych obrażeń. Wyjście w trakcie meczu liczy się jak przegrana. Przetrwanie, Strzelnica i gra przez sieć rangi nie zmieniają.
 
 ## Multiplayer
 

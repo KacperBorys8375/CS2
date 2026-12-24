@@ -12,6 +12,8 @@ import { crosshairUnit, drawCrosshair } from './Crosshair';
 import { PRESETS, decodeCrosshair, encodeCrosshair, type CrosshairSettings } from './CrosshairCode';
 import { ICON, copyText, el, svg } from './dom';
 import { goalsPanel } from './Goals';
+import { rankCard } from './RankCard';
+import { ratedMode } from '../state/Rating';
 import { boardBody } from './Scoreboard';
 import type { NetClient } from '../net/NetClient';
 import type { Side } from '../net/messages';
@@ -226,8 +228,15 @@ export class Menu {
       });
     const team = (id: Settings['team'], name: string, desc: string, art: HTMLElement, guns: WeaponId[]): HTMLElement =>
       pick('team', id, el('button', `team ${id === 'spec' ? 'watch' : id.toLowerCase()}${s.team === id ? ' on' : ''}`, art, el('strong', '', name), el('span', 'dim', desc), el('span', 'guns', ...guns.map((g) => weaponIcon(this.icons, g)))));
+    const level = (id: Difficulty | null, b: HTMLButtonElement): HTMLButtonElement =>
+      this.wire(b, () => {
+        this.store.set('ranked', id === null);
+        if (id) this.store.set('difficulty', id);
+        this.render();
+      });
+    const fair = level(null, el('button', `level fair${s.ranked ? ' on' : ''}`, svg(ICON.target), el('strong', '', 'Dobrane'), el('span', 'dim', ratedMode(MODES[s.mode]) ? 'Na Twoim poziomie, liczą się do rangi' : 'Na Twoim poziomie')));
     const diffs = (Object.entries(DIFFICULTIES) as [Difficulty, (typeof DIFFICULTIES)['easy']][]).map(([id, d], i) =>
-      pick('difficulty', id, el('button', `level${s.difficulty === id ? ' on' : ''}`, el('span', 'rank', ...[0, 1, 2, 3].map((k) => el('i', k <= i ? 'on' : ''))), el('strong', '', d.label), el('span', 'dim', d.desc))));
+      level(id, el('button', `level${!s.ranked && s.difficulty === id ? ' on' : ''}`, el('span', 'rank', ...[0, 1, 2, 3].map((k) => el('i', k <= i ? 'on' : ''))), el('strong', '', d.label), el('span', 'dim', d.desc))));
 
     const mode = MODES[s.mode];
     const map = mapFor(s.mode, s.map);
@@ -246,10 +255,10 @@ export class Menu {
             team('CT', TEAM_NAME.CT, mode.waves ? 'Odpierasz fale razem z botami' : !mode.bomb ? 'Grasz w niebieskich' : map === 'arena' ? 'Broń bombsite\'u i rozbrajaj' : 'Broń bombsite\'ów i rozbrajaj', emblem('CT'), ['m4a4', 'awp']),
             seatsOf(s.mode, 'T') > 0 && team('T', TEAM_NAME.T, !mode.bomb ? 'Grasz w żółtych' : map === 'arena' ? 'Podłóż bombę na A' : 'Podłóż bombę na A lub B', emblem('T'), ['ak47', 'galil']),
             team('spec', 'Obserwator', 'Oglądaj mecz samych botów', svg(ICON.eye, 'emblem eye'), []))),
-          el('section', '', el('h3', '', 'Poziom botów'), el('div', 'levels', ...diffs)),
+          el('section', '', el('h3', '', 'Poziom botów'), el('div', 'levels', fair, ...diffs)),
           el('section', 'quick', this.nickField(), this.slider('Czułość myszy', 'sensitivity', 0.2, 8, 0.05, fixed(2)))),
-        el('div', 'm-prog', goalsPanel(this.profile))),
-      el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[seatsOf(s.mode, s.team) ? s.team : 'CT']), el('span', '', `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
+        el('div', 'm-prog', rankCard(this.profile), goalsPanel(this.profile))),
+      el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[seatsOf(s.mode, s.team) ? s.team : 'CT']), el('span', '', s.ranked && s.team !== 'spec' ? 'Boty dobrane do rangi' : `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
   }
 
   private pausePage(): HTMLElement {
@@ -265,6 +274,7 @@ export class Menu {
       el('div', 'pause-col', el('h2', '', online ? 'Mecz trwa' : 'Gra wstrzymana'),
         online && el('p', 'dim', this.net.retrying ? 'Zerwane połączenie. Próbuję wrócić…' : `Pokój ${this.net.room?.code ?? ''}`),
         this.resumeBtn, online && sides,
+        !online && this.profile.leaveCosts(m) && el('p', 'dim', 'Mecz liczy się do rangi, więc wyjście to przegrana.'),
         this.btn('Ustawienia', 'wide', () => this.open('settings')), this.btn(online ? 'Wyjdź z pokoju' : 'Zakończ mecz i wróć do menu', 'wide quit', () => this.act.quit())),
       el('div', 'board-panel', el('header', '', el('b', '', m.map.name), el('span', '', m.mode.respawn || m.mode.waves ? m.mode.name : `Do ${m.roundsToWin} wygranych`), !m.mode.respawn && el('span', 'right', `Runda ${m.round}`)), boardBody(m)));
   }

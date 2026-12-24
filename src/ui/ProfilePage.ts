@@ -6,6 +6,8 @@ import { weaponName, type WeaponId } from '../weapons/WeaponDefs';
 import { MEDALS, MEDAL_IDS } from '../state/Medals';
 import { ICON, el, plural, svg } from './dom';
 import { medalIcon } from './Medal';
+import { isRated } from '../state/Rating';
+import { rankBadge, rankDelta } from './RankCard';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
@@ -33,7 +35,7 @@ export function profilePage(profile: Profile, name: string, icons: WeaponIcons):
   const got = FEAT_IDS.filter((id) => d.feats[id]).length;
   return el('main', 'm-panel profile',
     el('header', 'pf-head', levelBadge(r.level, 'big'),
-      el('div', '', el('strong', '', name), el('span', 'dim', `${r.title}, poziom ${r.level}`)),
+      el('div', '', el('strong', '', name), el('span', 'dim', `${r.title}, poziom ${r.level}`)), rankBadge(isRated(d.rating) ? d.rating.points : null, 'big'),
       el('div', 'pf-xp', xpBar(r.have, r.need), el('span', 'dim', `${r.have} / ${r.need} PD do następnego poziomu`))),
     el('div', 'pf-stats',
       tile(String(d.matches), plural(d.matches, 'mecz', 'mecze', 'meczów')), tile(share(d.wins, d.matches), 'wygranych'), tile(ratio(d.kills, d.deaths), 'zabójstw na śmierć'),
@@ -47,7 +49,7 @@ export function profilePage(profile: Profile, name: string, icons: WeaponIcons):
       }) : [el('p', 'dim', 'Pojawią się po pierwszych zabójstwach.')])),
       el('section', '', el('h3', '', 'Ostatnie mecze'), ...(d.recent.length ? d.recent.slice(0, 8).map((m) =>
         el('div', `pf-match${m.won === null ? '' : m.won ? ' won' : ' lost'}`, el('b', '', MODES[m.mode]?.waves ? String(m.mine) : `${m.mine}:${m.theirs}`),
-          el('span', '', `${MODES[m.mode]?.name ?? ''}, ${MAPS[m.map]?.name ?? ''}`), el('span', 'kda', `${m.kills} / ${m.deaths} / ${m.assists}`), el('span', 'dim', day.format(m.at))))
+          el('span', '', `${MODES[m.mode]?.name ?? ''}, ${MAPS[m.map]?.name ?? ''}`), m.rating === undefined ? el('span') : rankDelta(m.rating), el('span', 'kda', `${m.kills} / ${m.deaths} / ${m.assists}`), el('span', 'dim', day.format(m.at))))
         : [el('p', 'dim', 'Zagraj mecz, a pojawi się tutaj.')]))),
     el('section', 'pf-medals', el('h3', '', 'Medale za serie'), el('div', '', ...MEDAL_IDS.map((id) => {
       const e = el('div', d.medals[id] ? 'on' : '', medalIcon(id), el('b', '', String(d.medals[id] ?? 0)), el('span', 'dim', MEDALS[id].name));

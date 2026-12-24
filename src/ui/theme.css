@@ -42,6 +42,15 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 0.375em; border-radius
 .av svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgba(0, 0, 0, 0.3); }
 .av .cut { fill: var(--a); }
 #ui .av b { position: relative; font-size: 1.0625em; font-weight: 700; line-height: 1; letter-spacing: 0.02em; text-shadow: 0 0.0625em 0.125em rgba(0, 0, 0, 0.6); }
+/* --- ranga: menu, profil i koniec meczu --- */
+.rk-badge { position: relative; display: inline-flex; align-items: center; height: 2.25em; padding: 0 0.875em 0 1.375em; color: #fff; white-space: nowrap; }
+.rk-badge::before { content: ''; position: absolute; inset: 0 0 0 0.625em; background: linear-gradient(90deg, color-mix(in srgb, var(--rk) 78%, #000), color-mix(in srgb, var(--rk) 34%, #10151a)); transform: skewX(-14deg); border-radius: 0.125em; }
+.rk-badge i { position: absolute; left: 0.0625em; top: 0; bottom: 0; width: 0.3125em; background: var(--rk); transform: skewX(-14deg); border-radius: 0.0625em; }
+.rk-badge b { position: relative; font-size: 1.375em; font-weight: 700; line-height: 1; font-style: italic; text-shadow: 0 0.0625em 0.125em rgba(0, 0, 0, 0.6); }
+#ui .rk-badge small { margin-left: 0.1875em; font-size: 0.75em; font-weight: 600; }
+.rk-badge.big { font-size: 1.25em; }
+.rk-delta { font-weight: 700; color: #7fdc6a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rk-delta.down { color: #ff7b6e; }
 /* --- medale za serie: HUD, profil i koniec meczu --- */
 .medal-ico { display: block; width: 3em; height: 3em; color: #dfe5ea; }
 .medal-ico svg { display: block; width: 100%; height: 100%; overflow: visible; fill: currentColor; filter: drop-shadow(0 0.0625em 0.125em rgba(0, 0, 0, 0.7)); }

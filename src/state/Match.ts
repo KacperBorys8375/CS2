@@ -33,6 +33,8 @@ export interface MatchConfig {
   playerTeam: Team | null;
   playerName: string;
   difficulty: Difficulty;
+  /** Sprawność botów 0–3 dobrana do rangi gracza; zastępuje `difficulty` w ich zachowaniu. */
+  skill?: number;
   mode?: ModeId;
   loadout?: Loadout;
   seed?: number;

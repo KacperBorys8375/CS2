@@ -26,6 +26,15 @@
 .map-pick { margin-top: 0.75em; }
 .map-pick .btn { background: rgba(255, 255, 255, 0.16); }
 .map-pick .btn.on { background: #e9eced; color: var(--ink); }
+/* Ranga: tabliczka w barwie, karta z drogą do następnej. */
+.rk-card { padding: 0.875em; background: linear-gradient(100deg, color-mix(in srgb, var(--rk) 26%, transparent), transparent 70%), rgba(16, 20, 25, 0.86); border-radius: 0.1875em; }
+.rk-top { display: flex; align-items: center; gap: 0.75em; margin-bottom: 0.75em; }
+.rk-top > div { flex: 1; min-width: 0; }
+.rk-top strong { display: block; font-size: 1.25em; line-height: 1.2; }
+.rk-card .dim { font-size: max(0.8125em, 11px); }
+.rk-card > .dim { display: block; margin-top: 0.5em; }
+.rk-bar { display: block; width: 100%; }
+.rk-card .rk-bar i { background: var(--rk); }
 /* Trzecia kolumna: ranga i wyzwania. W wąskim oknie zjeżdża pod mapę. */
 @media (max-width: 1080px) {
   .m-cols { grid-template-columns: 19em minmax(0, 45em); grid-template-rows: minmax(16em, 1fr) auto; }
@@ -72,8 +81,11 @@
 .team.watch.on { background: linear-gradient(160deg, #56616d, #2c333b); }
 .team.on .dim { color: rgba(255, 255, 255, 0.86); }
 .team.on .emblem { color: rgba(0, 0, 0, 0.2); }
-.levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5em; }
+.levels { display: grid; grid-template-columns: 1.35fr repeat(4, 1fr); gap: 0.5em; }
 .level { display: flex; flex-direction: column; min-height: 5.75em; padding: 0.75em 0.875em; }
+.level.fair { position: relative; }
+.level.fair .ico { position: absolute; right: 0.625em; top: 0.625em; width: 1.5em; height: 1.5em; color: var(--t); }
+.level.fair strong { margin-top: 0; padding-right: 1.5em; }
 .level strong { margin-top: 0.375em; font-size: 1.125em; }
 .level .dim { font-size: max(0.875em, 11px); }
 .level.on { background: rgba(70, 80, 92, 0.95); box-shadow: inset 0 0 0 0.125em #fff; }
@@ -231,7 +243,7 @@ input.sw::-webkit-color-swatch { border: 0.125em solid #111; }
 button.m-user { pointer-events: auto; cursor: pointer; display: flex; align-items: center; gap: 0.625em; height: 2.75em; padding: 0 0.75em; border: 0; border-radius: 0.1875em; background: none; font: inherit; font-weight: 600; color: var(--text); }
 button.m-user:hover { background: rgba(255, 255, 255, 0.08); }
 .profile { width: 68em; overflow: auto; margin-bottom: 1.5em; scrollbar-width: thin; }
-.pf-head { display: grid; grid-template-columns: auto 1fr 22em; align-items: center; gap: 1.125em; padding: 1.25em 1.75em; background: rgba(255, 255, 255, 0.05); }
+.pf-head { display: grid; grid-template-columns: auto 1fr auto 20em; align-items: center; gap: 1.125em; padding: 1.25em 1.75em; background: rgba(255, 255, 255, 0.05); }
 .pf-head strong { display: block; font-size: 1.625em; line-height: 1.2; }
 .pf-xp { display: grid; gap: 0.5em; text-align: right; }
 .pf-stats { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); padding: 1.125em 1.25em; }
@@ -242,7 +254,7 @@ button.m-user:hover { background: rgba(255, 255, 255, 0.08); }
 .pf-cols p { margin: 0; }
 .pf-gun { position: relative; display: grid; grid-template-columns: 5.5em 1fr auto; align-items: center; gap: 0.75em; height: 2.25em; padding: 0 0.625em; margin-bottom: 0.1875em; background: linear-gradient(90deg, rgba(234, 190, 84, 0.24) var(--p), rgba(255, 255, 255, 0.05) var(--p)); }
 .pf-gun .wico { height: 1.125em; max-width: 5.5em; }
-.pf-match { display: grid; grid-template-columns: 4em 1fr 6em 7.5em; align-items: center; gap: 0.75em; height: 2.25em; padding: 0 0.625em; margin-bottom: 0.1875em; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0.1875em 0 0 rgba(255, 255, 255, 0.3); font-variant-numeric: tabular-nums; }
+.pf-match { display: grid; grid-template-columns: 4em 1fr 3.5em 6em 7.5em; align-items: center; gap: 0.75em; height: 2.25em; padding: 0 0.625em; margin-bottom: 0.1875em; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0.1875em 0 0 rgba(255, 255, 255, 0.3); font-variant-numeric: tabular-nums; }
 .pf-match.won { box-shadow: inset 0.1875em 0 0 var(--go); }
 .pf-match.lost { box-shadow: inset 0.1875em 0 0 var(--red); }
 .pf-match b { padding-left: 0.25em; }
