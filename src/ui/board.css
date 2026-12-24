@@ -24,6 +24,7 @@
 #ui .team-table .av b { font-size: 0.75em; }
 .team-table .nick { font-weight: 600; }
 .team-table .name .ico { width: 1.125em; height: 1.125em; color: var(--dim); }
+.team-table .name .rv { color: var(--red); }
 .team-table .name .c4 { color: #ffb03a; }
 .team-table .cash { width: 5em; color: var(--green); }
 .team-table .k { font-weight: 600; }
@@ -63,6 +64,15 @@
 .end-rank > div small { display: block; opacity: 0.85; }
 .end-rank > div > span { display: flex; gap: 0.5em; font-size: 1.125em; opacity: 1; }
 .end-medals:empty { display: none; }
+.end-rival { display: flex; align-items: center; gap: 0.875em; padding: 0.625em 2em; background: rgba(255, 255, 255, 0.06); }
+.end-rival.me { background: linear-gradient(90deg, rgba(164, 214, 94, 0.24), rgba(255, 255, 255, 0.05) 60%); }
+.end-rival.him { background: linear-gradient(90deg, rgba(255, 80, 67, 0.26), rgba(255, 255, 255, 0.05) 60%); }
+.end-rival > .ico { width: 1.75em; height: 1.75em; flex: none; }
+.end-rival > div { flex: 1; min-width: 0; }
+.end-rival > div b, .end-rival > div span { display: block; line-height: 1.3; }
+.end-rival > div b { font-size: 1.125em; }
+.end-rival > div span { color: var(--dim); }
+.end-rival .rv-score { font-size: 1.25em; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .end-rank + .end-score, .end-rank + .end-medals:empty + .end-score { margin-left: 2em; }
 .end-medals { display: flex; gap: 1em; margin: 0 2em 0 auto; }
 .end-medals .medal-ico { width: 3.25em; height: 3.25em; }

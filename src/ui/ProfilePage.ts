@@ -8,6 +8,7 @@ import { ICON, el, plural, svg } from './dom';
 import { medalIcon } from './Medal';
 import { isRated } from '../state/Rating';
 import { rankBadge, rankDelta } from './RankCard';
+import { habitsPanel, rivalCard } from './RivalCard';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
@@ -26,7 +27,7 @@ export function xpBar(have: number, need: number): HTMLElement {
   return bar;
 }
 
-export function profilePage(profile: Profile, name: string, icons: WeaponIcons): HTMLElement {
+export function profilePage(profile: Profile, name: string, icons: WeaponIcons, wipe: HTMLElement): HTMLElement {
   const d = profile.data;
   const r = profile.rank;
   const tile = (value: string, label: string): HTMLElement => el('div', 'pf-stat', el('b', '', value), el('span', '', label));
@@ -51,6 +52,7 @@ export function profilePage(profile: Profile, name: string, icons: WeaponIcons):
         el('div', `pf-match${m.won === null ? '' : m.won ? ' won' : ' lost'}`, el('b', '', MODES[m.mode]?.waves ? String(m.mine) : `${m.mine}:${m.theirs}`),
           el('span', '', `${MODES[m.mode]?.name ?? ''}, ${MAPS[m.map]?.name ?? ''}`), m.rating === undefined ? el('span') : rankDelta(m.rating), el('span', 'kda', `${m.kills} / ${m.deaths} / ${m.assists}`), el('span', 'dim', day.format(m.at))))
         : [el('p', 'dim', 'Zagraj mecz, a pojawi się tutaj.')]))),
+    el('div', 'pf-cols pf-rival', rivalCard(profile), habitsPanel(profile, wipe)),
     el('section', 'pf-medals', el('h3', '', 'Medale za serie'), el('div', '', ...MEDAL_IDS.map((id) => {
       const e = el('div', d.medals[id] ? 'on' : '', medalIcon(id), el('b', '', String(d.medals[id] ?? 0)), el('span', 'dim', MEDALS[id].name));
       e.title = MEDALS[id].desc;

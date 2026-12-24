@@ -76,7 +76,11 @@ export class Bot {
   /** Do celu nie ma drogi — dowódca musi dać inny. */
   lost = false;
   /** Charakter: 0 = ostrożny, 1 = zadziorny. */
-  readonly nerve: number;
+  nerve: number;
+  /** Poziom trudności jako liczba 0–3. */
+  readonly level: number;
+  /** Miejsca, w których spodziewa się gracza po poprzednich rundach (wysokość oczu). */
+  readonly marks: Vector3[] = [];
   /** Do tej chwili nie rusza z miejsca zbiórki (kolejność wejścia na bombsite). */
   goAt = 0;
 
@@ -162,7 +166,8 @@ export class Bot {
     const { rng } = match;
     // Kopia, bo w Przetrwaniu sprawność rośnie z falą, a celowanie i spust trzymają ten sam obiekt.
     const level = match.config.skill ?? Object.keys(DIFFICULTIES).indexOf(match.config.difficulty);
-    this.diff = mixDifficulty(match.mode.waves && c.team === 'CT' ? level + ALLY_BONUS : level);
+    this.level = match.mode.waves && c.team === 'CT' ? level + ALLY_BONUS : level;
+    this.diff = mixDifficulty(this.level);
     this.seed = 1 + c.id * 7;
     this.taste = rollTaste(rng);
     this.nerve = rng.next();
@@ -553,7 +558,10 @@ export class Bot {
     const ct = this.contact;
     const expected = ct !== null && now - ct.time < 4 && ct.pos.distanceTo(e.body.pos) < 4.5;
     let react = diff.reaction * this.skill * Math.exp(clamp(r.gauss(), -1.6, 2.2) * 0.2);
+    // Gracz tam, gdzie zwykle: mniejsze zaskoczenie, ale celownik nadal trzeba przenieść.
+    const haunt = !expected && this.marks.some((m) => Math.hypot(m.x - e.body.pos.x, m.z - e.body.pos.z) < 3);
     if (expected) react *= 0.72;
+    else if (haunt) react *= 0.86;
     // Przerzut na drugiego przeciwnika w trakcie walki.
     if (this.target !== null) react *= 0.65;
     // Trzymanie kąta: cel wchodzi prosto w celownik nieruchomego obrońcy.
@@ -562,7 +570,7 @@ export class Bot {
     // Kto biegnie, ma głowę zajętą drogą.
     else if (!this.arrived && Math.hypot(c.body.vel.x, c.body.vel.z) > 2.5) react *= 1.15;
     // Obrońca czeka z celownikiem na kącie; biegnący musi się zatrzymać i dopiero celuje.
-    this.rough = holding ? 0.5 : this.arrived ? 1.1 : expected ? 1.7 : 2.3;
+    this.rough = holding ? 0.5 : this.arrived ? 1.1 : expected ? 1.7 : haunt ? 2 : 2.3;
     // Kątem oka i z daleka zauważa się później.
     react += Math.min(0.24, Math.max(0, ang - 0.15) * 0.16) + clamp((dist - 25) * 0.004, 0, 0.12);
     // Zaskoczony przy przeładowaniu, z granatem albo nożem w ręce.
@@ -1235,6 +1243,21 @@ export class Bot {
     return this.post;
   }
 
+  /** Najbliższe widoczne miejsce, w którym lubi stawać gracz; trafia do `lookAt`. `ahead` = tylko przed sobą, na drodze. */
+  private findMark(range: number, ahead: boolean): boolean {
+    const { c, match } = this;
+    let best = range;
+    let found = false;
+    for (const m of this.marks) {
+      const d = m.distanceTo(eye);
+      if (d > best || d < 3 || (ahead && (m.x - eye.x) * c.body.vel.x + (m.z - eye.z) * c.body.vel.z < 0) || !match.world.clear(eye, m, SOLID_SIGHT)) continue;
+      best = d;
+      this.lookAt.copy(m);
+      found = true;
+    }
+    return found;
+  }
+
   /** Pilnowanie kątów: rozglądanie się między punktami, reakcja na dźwięki. */
   private watch(points: Vector3[], dt: number): void {
     const { match } = this;
@@ -1250,6 +1273,8 @@ export class Bot {
           for (const p of points) if (p.distanceToSquared(w) < best.distanceToSquared(w)) best = p;
           this.lookAt.copy(best);
         }
+      } else if (this.marks.length && match.rng.chance(0.35) && this.findMark(45, false)) {
+        // Spogląda tam, skąd gracz zwykle strzela.
       } else if (points.length) {
         if (match.rng.chance(0.55)) this.lookIndex = 0;
         else this.lookIndex = (this.lookIndex + 1) % points.length;
@@ -1347,6 +1372,7 @@ export class Bot {
         this.lookAt.set(ct.pos.x, ct.pos.y + 1.45, ct.pos.z);
         this.hasLook = now < this.preAimUntil || ct.pos.distanceTo(c.body.pos) < 12 || match.world.clear(eye, this.lookAt, SOLID_SIGHT);
       }
+      if (!this.hasLook && this.marks.length && match.rng.chance(0.7)) this.hasLook = this.findMark(32, true);
       if (!this.hasLook) {
         const use = c.team === 'T' ? 'hold' : 'post';
         const want = c.team === 'CT' && match.bomb.state !== 'planted' && match.mode.respawn === 0 ? null : use;

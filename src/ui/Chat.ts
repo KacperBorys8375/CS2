@@ -1,6 +1,6 @@
 /** Czat: w lobby stałe okno, w grze lewy dolny róg, który znika po chwili. */
 import type { ChatLine, NetClient } from '../net/NetClient';
-import { el, setClass } from './dom';
+import { ICON, el, setClass, svg } from './dom';
 
 const FADE_MS = 9000;
 const MAX_LINES = 60;
@@ -67,6 +67,14 @@ export class Chat {
     this.lines.append(line);
     while (this.lines.childElementCount > MAX_LINES) this.lines.firstElementChild!.remove();
     window.setTimeout(() => line.classList.add('old'), FADE_MS * 0.6);
+  }
+
+  /** Rywal z przeciwnej drużyny zaczepia gracza. */
+  rival(name: string, team: string, text: string): void {
+    const line = el('p', 'rival', svg(ICON.duel), el('b', team, name), `: ${text}`);
+    this.lines.append(line);
+    while (this.lines.childElementCount > MAX_LINES) this.lines.firstElementChild!.remove();
+    window.setTimeout(() => line.classList.add('old'), FADE_MS * 0.8);
   }
 
   /** Inny pokój to inna rozmowa. */

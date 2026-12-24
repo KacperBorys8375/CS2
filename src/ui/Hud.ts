@@ -345,13 +345,14 @@ export class Hud {
   }
 
   private onKill(e: GameEvents['kill']): void {
-    this.feed.add(e, this.local);
+    const rival = this.match?.rival ?? null;
+    this.feed.add(e, this.local, rival);
     const me = this.local;
     if (!me) return;
     if (e.victim === me) this.showDeath(e);
     else if (e.attacker === me && e.victim.team !== me.team) {
       this.mark('kill', e.headshot);
-      const token = el('span', e.headshot ? 'token hs' : 'token', svg(e.headshot ? ICON.head : ICON.skull));
+      const token = el('span', e.headshot ? 'token hs' : 'token', svg(e.victim === rival ? ICON.duel : e.headshot ? ICON.head : ICON.skull));
       this.kills.append(token);
       replay(this.kills, [{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0.5 }], 4000, 'linear');
     }
@@ -378,8 +379,10 @@ export class Hud {
   private showDeath(e: GameEvents['kill']): void {
     const a = e.attacker && e.attacker !== e.victim ? e.attacker : null;
     const w = e.weapon;
+    const { me, him } = this.clash();
+    const nemesis = a !== null && a === this.match?.rival;
     const head = a
-      ? el('div', 'dc-head', avatar(a), el('div', 'dc-who', el('small', '', 'Zabił cię'), el('b', a.team.toLowerCase(), shownName(a))),
+      ? el('div', 'dc-head', avatar(a), el('div', 'dc-who', el('small', '', nemesis ? `Zabił cię rywal, w tym meczu ${me}:${him + 1}` : 'Zabił cię'), el('b', a.team.toLowerCase(), shownName(a))),
         el('div', 'dc-gun', causeIcon(this.icons, w, a), el('small', '', `${w === 'bomb' || w === 'fall' ? '' : w === 'knife' ? KNIVES[a.loadout.knife].name : weaponName(w)}${e.headshot ? ' · headshot' : ''}${e.wallbang ? ' · przez ścianę' : ''}`)),
         el('div', 'dc-hp', el('b', '', a.alive ? String(a.hp) : '0'), el('small', '', 'HP')))
       : el('div', 'dc-head', causeIcon(this.icons, w), el('div', 'dc-who', el('b', '', w === 'bomb' ? 'Zginąłeś w wybuchu bomby' : 'Zginąłeś')));
@@ -424,6 +427,9 @@ export class Hud {
     setClass(this.banner, 'on', true);
     this.noticeUntil = 0;
   }
+
+  /** Bilans z rywalem sprzed bieżącego zdarzenia: profil liczy zabójstwo dopiero po HUD-zie. */
+  clash: () => { me: number; him: number } = () => ({ me: 0, him: 0 });
 
   /** Zdobyte osiągnięcie: wjeżdża z prawej i samo znika. */
   feat(name: string, desc: string, label = 'Osiągnięcie', icon: string = ICON.star): void {

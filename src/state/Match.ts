@@ -10,6 +10,7 @@ import { bestWeapon, landPenalty, maxSpeedOf, switchTo, updateWeapon } from '../
 import { GUNS, GUN_SLOTS, NADE_ORDER, isGun, startPistol, type GunId } from '../weapons/WeaponDefs';
 import { Perception } from '../ai/Perception';
 import { BotDirector } from '../ai/BotDirector';
+import { studies } from '../ai/Study';
 import type { Difficulty } from '../ai/Difficulty';
 import { createArms, createCmd, createCombatant, eyePos, freshGun, ownedWeapons, type Combatant, type GunState, type UserCmd } from './Combatant';
 import type { RadioLine, RadioOrder } from './Radio';
@@ -23,6 +24,7 @@ import { HEAL_DELAY, HEAL_STEP, WAVE_MONEY, WAVE_SLOTS, armFoe, foeDamage, rollF
 import {
   LEECH_HP, MARK_TIME, PERKS, PERK_CASH, RUSH_TIME, dealPerks, has, hasteOf, magOf, perkRound, type PerkId,
 } from './Perks';
+import type { Memory } from './Rival';
 import { LADDER, dmArms, dmWeapon, raceArms, raceWeapon } from './Race';
 import type { DamageInfo, SimContext } from './Sim';
 import { DEFAULT_LOADOUT, rollLoadout, type Loadout } from '../weapons/Skins';
@@ -35,6 +37,8 @@ export interface MatchConfig {
   difficulty: Difficulty;
   /** Sprawność botów 0–3 dobrana do rangi gracza; zastępuje `difficulty` w ich zachowaniu. */
   skill?: number;
+  /** Czego boty nauczyły się o graczu i kto jest jego rywalem. Mecz dopisuje tu nowe nawyki. */
+  memory?: Memory;
   mode?: ModeId;
   loadout?: Loadout;
   seed?: number;
@@ -103,6 +107,8 @@ export class Match implements SimContext {
   readonly director: BotDirector;
   /** Zawodnik sterowany na tym komputerze. */
   human: Combatant | null = null;
+  /** Rywal gracza z poprzednich meczów, zawsze po drugiej stronie. */
+  rival: Combatant | null = null;
   /** Komendy gracza wypełniane przez warstwę wejścia. */
   humanCmd: UserCmd = createCmd();
 
@@ -142,7 +148,8 @@ export class Match implements SimContext {
     this.movement = new PlayerMovement(this.world);
     this.mode = MODES[config.mode ?? 'classic'];
     this.freezeTime = config.freezeTime ?? this.mode.freeze;
-    const names = [...NAMES].sort(() => this.rng.next() - 0.5);
+    const rival = studies(this) ? config.memory?.rival : null;
+    const names = NAMES.filter((n) => n !== rival?.name).sort(() => this.rng.next() - 0.5);
     let id = 0;
     for (const team of ['T', 'CT'] as Team[]) {
       // Na strzelnicy gracz jest sam, a naprzeciw ma ruchome cele.
@@ -150,7 +157,9 @@ export class Match implements SimContext {
       for (let i = 0; i < n; i++) {
         const human = config.playerTeam === team && i === 0;
         const loadout = human ? (config.loadout ?? DEFAULT_LOADOUT) : rollLoadout(this.rng);
-        const c = createCombatant(id++, human ? config.playerName : names.pop() ?? `Bot ${id}`, team, human, loadout);
+        const nemesis = rival && i === 0 && team !== config.playerTeam;
+        const c = createCombatant(id++, human ? config.playerName : nemesis ? rival.name : names.pop() ?? `Bot ${id}`, team, human, loadout);
+        if (nemesis) this.rival = c;
         this.combatants.push(c);
         if (human) this.human = c;
       }

@@ -11,6 +11,7 @@ import { GUNS, type NadeId } from '../weapons/WeaponDefs';
 import { U } from '../physics/PlayerMovement';
 import { Bot, type Order } from './Bot';
 import { mixDifficulty } from './Difficulty';
+import { Study, studies } from './Study';
 import { botBuy, planTeamBuy, type BuyPlan } from './BotBuy';
 import { Comms } from './Comms';
 import { Orders } from './Orders';
@@ -69,6 +70,8 @@ export class BotDirector {
   private readonly shiftAt = new Map<number, number>();
   /** Tryby z odradzaniem: do kiedy bot pilnuje obecnego miejsca. */
   private readonly roamAt = new Map<number, number>();
+  /** Co boty wiedzą o graczu z poprzednich rund i meczów; null = ten mecz niczego nie uczy. */
+  readonly study: Study | null;
   /** Przetrwanie: kiedy wróg najpóźniej odświeży cel. */
   private readonly huntAt = new Map<number, number>();
 
@@ -79,6 +82,8 @@ export class BotDirector {
     this.strategy = match.map.tactics.strategies[0];
     this.danger = { T: new Float32Array(match.nav.walkable.length), CT: new Float32Array(match.nav.walkable.length) };
     for (const c of match.combatants) if (!c.human) this.bots.set(c.id, new Bot(c, match));
+    this.study = studies(match) ? new Study(match, this, match.config.memory!) : null;
+    for (const b of this.bots.values()) this.study?.shape(b);
     const bus = match.bus;
     bus.on('footstep', ({ who, loud }) => {
       if (loud >= 1) this.noise(who, 1, 2);
@@ -290,12 +295,15 @@ export class BotDirector {
       if (!list.some((b) => b.sniper)) {
         const rich = list.filter((b) => b.c.money >= 5750 && !b.c.arms.primary);
         const poor = list.filter((b) => b.c.money >= 2350 && b.c.money < 4400 && !b.c.arms.primary);
-        if (rich.length) {
+        const ace = rich.find((b) => this.study?.sniper(b));
+        if (ace) ace.sniper = true;
+        else if (rich.length) {
           if (rng.chance(list.length === 1 ? 0.3 : 0.8)) rng.pick(rich).sniper = true;
         } else if (poor.length && this.plan[t] === 'force' && rng.chance(0.4)) rng.pick(poor).sniper = true;
       }
     }
     this.bombSeen = false;
+    this.study?.recall(true);
     if (match.bomb.state === 'planted' && match.bomb.site) return this.onBombPlanted(match.bomb.site);
     this.pickStrategy();
     this.assignDefence();
@@ -410,7 +418,8 @@ export class BotDirector {
   private pickStrategy(): void {
     const rng = this.match.rng;
     const { strategies } = this.match.map.tactics;
-    const weight = (s: Strategy) => (this.plan.T === 'full' ? (s.full ?? s.weight) : s.weight) * (this.record.get(s.name) ?? 1);
+    const lean = this.study && { A: this.study.lean('A'), B: this.study.lean('B') };
+    const weight = (s: Strategy) => (this.plan.T === 'full' ? (s.full ?? s.weight) : s.weight) * (this.record.get(s.name) ?? 1) * (lean?.[s.site] ?? 1);
     let sum = 0;
     for (const s of strategies) sum += weight(s);
     let r = rng.next() * sum;
@@ -453,7 +462,12 @@ export class BotDirector {
   private assignDefence(): void {
     const rng = this.match.rng;
     const cts = this.alive('CT').sort(() => rng.next() - 0.5);
-    const layout = rng.pick(this.match.map.tactics.defence);
+    const { defence } = this.match.map.tactics;
+    let layout = rng.pick(defence);
+    // Strona, na którą gracz zwykle chodzi, dostaje więcej obrońców.
+    const side = this.study?.expected();
+    const crowd = (l: Area[]): number => l.slice(0, cts.length).filter((a) => a === side).length;
+    if (side) for (const l of defence) if (crowd(l) > crowd(layout)) layout = l;
     // Snajper dostaje pierwszeństwo do pozycji z długą linią strzału.
     cts.sort((a, b) => Number(b.sniper) - Number(a.sniper));
     cts.forEach((b, i) => {
@@ -517,6 +531,7 @@ export class BotDirector {
 
   onBombPlanted(site: SiteId): void {
     this.orders.onPlanted();
+    this.study?.recall(false);
     for (const b of this.alive('T')) this.giveSpot(b, site, 'post');
     this.defuser = null;
     for (const b of this.alive('CT')) this.sendRetake(b);
@@ -627,6 +642,7 @@ export class BotDirector {
     for (const c of match.combatants) if (c.team === 'T' && c.alive && c.spottedUntil > now + 1) this.report(c);
     this.shareIntel();
     this.orders.update();
+    this.study?.tick(this.toHaunt);
     if (match.mode.respawn > 0) {
       this.updateRoam();
       return;
@@ -665,7 +681,7 @@ export class BotDirector {
   private updateAttack(): void {
     const { match } = this;
     const rng = match.rng;
-    const bots = this.alive('T').filter((b) => !this.orders.has(b));
+    const bots = this.free('T');
     if (!bots.length) return;
     const t = match.now - match.liveStart;
     const bomb = match.bomb;
@@ -902,6 +918,13 @@ export class BotDirector {
     return true;
   }
 
+  private readonly toHaunt = (b: Bot, kind: NadeId, to: Vector3): boolean => b.throwAt(kind, to);
+
+  /** Boty, którymi rządzi plan drużyny: bez rozkazów gracza i bez rywala na tropie. */
+  private free(team: Team): Bot[] {
+    return this.alive(team).filter((b) => !this.orders.has(b) && b !== this.study?.hunter);
+  }
+
   private flashOrHe(b: Bot): 'flash' | 'he' | null {
     const he = b.canNade('he');
     if (he && (!b.canNade('flash') || this.match.rng.chance(0.4))) return 'he';
@@ -926,7 +949,7 @@ export class BotDirector {
   private updatePostPlant(): void {
     const { match } = this;
     const defusing = match.combatants.find((c) => c.team === 'CT' && c.defusing > 0);
-    const bots = this.alive('T').filter((b) => !this.orders.has(b));
+    const bots = this.free('T');
     const left = match.bomb.explodeAt - match.now;
     const at = v.copy(match.bomb.pos).setY(match.bomb.pos.y + 0.8).clone();
     for (const b of bots) {
@@ -982,7 +1005,7 @@ export class BotDirector {
   private updateDefence(): void {
     const { match } = this;
     const now = match.now;
-    const bots = this.alive('CT').filter((b) => !this.orders.has(b));
+    const bots = this.free('CT');
     if (!bots.length) return;
     this.sightings = this.sightings.filter((s) => now - s.time < 9 && match.combatants[s.id].alive);
     const small = match.mode.teamSize <= 2;
@@ -1117,7 +1140,7 @@ export class BotDirector {
 
   private updateRetake(): void {
     const { match } = this;
-    const bots = this.alive('CT').filter((b) => !this.orders.has(b));
+    const bots = this.free('CT');
     if (!bots.length) return;
     const b0 = match.bomb;
     const left = b0.explodeAt - match.now;

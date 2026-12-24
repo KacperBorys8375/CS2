@@ -29,6 +29,8 @@ import { Scoreboard } from '../ui/Scoreboard';
 import { SettingsStore } from '../ui/Settings';
 import { ICON } from '../ui/dom';
 import { MEDALS } from '../state/Medals';
+import { TRAITS } from '../state/Rival';
+import { rivalTitle } from '../ui/RivalCard';
 import { SPANS } from '../state/Challenges';
 import { FEATS, Profile } from '../state/Profile';
 import { createWeaponIcons, pngUrl } from '../ui/WeaponIcons';
@@ -59,6 +61,8 @@ const VIEW_PUNCH = 0.5;
 /** Dym rysuje sama scena; płaska zasłona interfejsu tylko lekko ją domyka. */
 const SMOKE_VEIL = 0.3;
 const DEATH_CAM = 2.6;
+/** Rywal odzywa się po takiej chwili (ms), jak człowiek, który musi to napisać. */
+const RIVAL_DELAY = 1100;
 
 type State = 'menu' | 'playing' | 'paused' | 'ended';
 
@@ -227,6 +231,12 @@ export class Game {
       this.hud.medal(id);
       this.audio.ui(`ui_medal_${MEDALS[id].tier}`, 0.55);
     };
+    this.profile.onRival = (who, text) => window.setTimeout(() => {
+      if (this.state !== 'playing' || !this.match.combatants.includes(who)) return;
+      this.chat.rival(who.name, who.team.toLowerCase(), text);
+      this.audio.ui('ui_radio', 0.5);
+    }, RIVAL_DELAY);
+    this.hud.clash = () => this.profile.clash;
     this.menu.gear = new Inventory(this.store, icons, this.gr, { click: () => this.audio.ui('ui_click', 0.7), hover: () => this.audio.ui('ui_hover', 0.5), play: (id, gain) => this.audio.ui(id, gain) }, this.profile);
     this.profile.onCrates = () => this.menu.countCrates();
     this.chat = new Chat(this.net, 'game');
@@ -478,7 +488,7 @@ export class Game {
     const { map, nav } = this.ground(this.map.id);
     this.adopt(new Match(map, nav, background
       ? { playerTeam: null, playerName: '', difficulty: 'hard', freezeTime: 1 }
-      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout, ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
+      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout, ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
   }
 
   private adopt(match: Match): void {
@@ -533,6 +543,8 @@ export class Game {
       // Na strzelnicy nie ma czego oglądać bez strzelca.
       this.newMatch(t === 'spec' ? (mode === 'training' ? 'CT' : null) : seatsOf(mode, t) ? t : 'CT', false);
     });
+    const rival = this.match.rival && this.profile.data.memory.rival;
+    if (rival) this.hud.feat(rivalTitle(rival), `${TRAITS[rival.trait].desc}. Seria ${rival.me}:${rival.him}`, 'Twój rywal', ICON.duel);
   }
 
   async resume(): Promise<void> {

@@ -48,6 +48,10 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 
 **Profil i ekwipunek:** poziom, statystyki, osiągnięcia, celownik, noże, rękawice i skiny (ze stanem, ułożeniem wzoru i licznikiem zabójstw, w trzech zestawach) zapisują się w przeglądarce. Są tylko ozdobą, nie dają przewagi. Nowe odblokowujesz skrzynkami za wygrane mecze, szefów w Przetrwaniu, awanse, osiągnięcia, komplety wyzwań i nowe rangi albo za części z duplikatów.
 
+**Boty z pamięcią:** w trybach z bombą boty zapamiętują, skąd zabijasz i gdzie giniesz, osobno dla każdej mapy i strony. W następnych rundach i meczach zaglądają w te miejsca, wrzucają tam granaty i ustawiają pod to plan. Nie wiedzą, gdzie stoisz teraz, a miejsca, z których przestaniesz korzystać, zapominają. Co o Tobie wiedzą, widać w profilu; można to tam wymazać, a całość wyłączyć w ustawieniach gry.
+
+**Rywal:** bot, który najbardziej da Ci się we znaki, wraca w następnych meczach. Ma charakter (łowca, snajper, lis albo taran), zaczepia Cię na czacie i trenuje po porażkach. Pojedynek wygrywa ten, kto w meczu częściej zabije drugiego. Seria trwa do trzech wygranych, a za pokonanie rywala dostajesz lepszą skrzynkę.
+
 **Medale:** drugie i każde następne zabójstwo w serii daje medal, aż do asa za całą drużynę rywali. W trybach z odradzaniem liczą się zabójstwa co najwyżej 5 sekund po sobie oraz 5, 10 i 20 bez śmierci.
 
 **Wyzwania:** trzy na dzień i trzy na tydzień, widoczne w menu. Za każde jest doświadczenie, za komplet skrzynka. Dzień bez gry niczego nie zabiera.

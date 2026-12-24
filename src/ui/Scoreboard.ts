@@ -41,7 +41,7 @@ export function teamTable(match: Match, team: Team, own: boolean, final = false)
     const s = c.stats;
     const dead = !c.alive && !final;
     const stars = s.mvps > 0 ? el('td', 'mvp', svg(ICON.star), String(s.mvps)) : cell('', 'mvp');
-    const name = el('td', 'name', el('div', '', avatar(c), el('span', 'nick', c.name), dead && svg(ICON.skull), own && c.arms.c4 && svg(ICON.bomb, 'ico c4'), own && c.kit && svg(ICON.kit)));
+    const name = el('td', 'name', el('div', '', avatar(c), el('span', 'nick', c.name), c === match.rival && svg(ICON.duel, 'ico rv'), dead && svg(ICON.skull), own && c.arms.c4 && svg(ICON.bomb, 'ico c4'), own && c.kit && svg(ICON.kit)));
     const row = el('tr', `${c === match.me ? 'me ' : ''}${dead ? 'dead' : ''}`, name,
       ...(cash ? [cell(own ? `$${c.money}` : '', 'cash')] : []), ...(race ? [cell(String(c.level + 1), 'k')] : []),
       cell(String(s.kills), 'k'), cell(String(s.deaths)), cell(String(s.assists)), cell(hsRate(c)), ...(endless ? [cell(String(Math.round(s.damage)))] : [cell(String(adr(c, rounds))), stars]), ...(online ? [cell(c.human ? `${c.ping ?? 0}` : 'BOT', c.human ? 'ping' : 'ping bot')] : []));

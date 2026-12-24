@@ -18,9 +18,9 @@ export class KillFeed {
     this.root.replaceChildren();
   }
 
-  add(e: GameEvents['kill'], me: Combatant | null): void {
+  add(e: GameEvents['kill'], me: Combatant | null, rival: Combatant | null = null): void {
     const row = el('div', 'kill');
-    const name = (c: Combatant): HTMLElement => el('span', `n ${c.team.toLowerCase()}`, shownName(c));
+    const name = (c: Combatant): HTMLElement => el('span', `n ${c.team.toLowerCase()}`, c === rival && svg(ICON.duel), shownName(c));
     const by = e.attacker && e.attacker !== e.victim ? e.attacker : null;
     const w = e.weapon;
     if (by) {

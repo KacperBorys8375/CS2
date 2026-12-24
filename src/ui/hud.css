@@ -330,3 +330,8 @@
 .feat-toast b { font-size: 1.125em; line-height: 1.2; }
 .feat-toast div > span { color: #d5d9dc; }
 .feat-toast .ico svg { display: block; }
+
+/* --- rywal --- */
+.kill .n .ico { width: 1em; height: 1em; margin-right: 0.25em; vertical-align: -0.125em; color: var(--red); }
+.chat .rival .ico { width: 1em; height: 1em; margin-right: 0.375em; vertical-align: -0.125em; color: var(--red); }
+.pc .rv { position: absolute; left: 0.125em; top: 0.125em; z-index: 1; width: 0.875em; height: 0.875em; padding: 0.125em; box-sizing: content-box; border-radius: 0.125em; background: rgba(9, 12, 15, 0.8); color: var(--red); }

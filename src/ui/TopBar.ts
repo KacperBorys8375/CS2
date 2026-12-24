@@ -57,7 +57,7 @@ export class TopBar {
         const bar = el('i');
         const known = this.friendly === null || this.friendly === t;
         const buy = this.friendly === t ? el('div', 'pc-buy') : null;
-        const root = el('div', `pc${c === match.me ? ' me' : ''}${known ? '' : ' foe'}`, avatar(c), svg(ICON.skull, 'ico skull'), known && el('div', 'pc-hp', bar), svg(ICON.bomb, 'ico pc-c4'), buy);
+        const root = el('div', `pc${c === match.me ? ' me' : ''}${known ? '' : ' foe'}`, avatar(c), svg(ICON.skull, 'ico skull'), c === match.rival && svg(ICON.duel, 'ico rv'), known && el('div', 'pc-hp', bar), svg(ICON.bomb, 'ico pc-c4'), buy);
         root.style.setProperty('--pc', this.friendly === null ? `var(--${t.toLowerCase()})` : playerColor(c));
         box.append(root);
         this.cards.push({ c, root, bar, buy, buyKey: '' });

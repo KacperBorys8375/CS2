@@ -20,6 +20,8 @@ export interface Settings {
   difficulty: Difficulty;
   /** Boty dobrane do rangi zamiast stałego poziomu z `difficulty`. */
   ranked: boolean;
+  /** Boty uczą się nawyków gracza i ma on stałego rywala. */
+  botMemory: boolean;
   mode: ModeId;
   /** Mapa w trybach, które mają wybór. */
   map: MapId;
@@ -72,6 +74,7 @@ export const DEFAULTS: Settings = {
   team: 'CT',
   difficulty: 'normal',
   ranked: true,
+  botMemory: true,
   mode: 'classic',
   map: 'piaskowiec',
   sensitivity: 2,

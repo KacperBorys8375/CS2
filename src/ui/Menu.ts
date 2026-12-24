@@ -13,6 +13,7 @@ import { PRESETS, decodeCrosshair, encodeCrosshair, type CrosshairSettings } fro
 import { ICON, copyText, el, svg } from './dom';
 import { goalsPanel } from './Goals';
 import { rankCard } from './RankCard';
+import { rivalCard } from './RivalCard';
 import { ratedMode } from '../state/Rating';
 import { boardBody } from './Scoreboard';
 import type { NetClient } from '../net/NetClient';
@@ -210,7 +211,10 @@ export class Menu {
     nav.querySelectorAll('button')[items.findIndex(([id]) => id === 'gear')]?.append(this.unopened);
     this.countCrates();
     if (this.tab === 'multi') this.lobby.update();
-    const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons) : this.mode === 'main' ? this.mainPage() : this.pausePage();
+    const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons, this.btn('Wymaż pamięć', 'small', () => {
+      this.profile.forget();
+      this.render();
+    })) : this.mode === 'main' ? this.mainPage() : this.pausePage();
     this.root.replaceChildren(
       el('header', 'm-top', el('div', 'brand', el('i'), 'PIASKOWIEC'), nav, this.wire(el('button', 'm-user', levelBadge(this.profile.rank.level), el('span', '', this.store.data.name)), () => this.mode === 'main' && this.open('profile'))),
       page,
@@ -257,7 +261,7 @@ export class Menu {
             team('spec', 'Obserwator', 'Oglądaj mecz samych botów', svg(ICON.eye, 'emblem eye'), []))),
           el('section', '', el('h3', '', 'Poziom botów'), el('div', 'levels', fair, ...diffs)),
           el('section', 'quick', this.nickField(), this.slider('Czułość myszy', 'sensitivity', 0.2, 8, 0.05, fixed(2)))),
-        el('div', 'm-prog', rankCard(this.profile), goalsPanel(this.profile))),
+        el('div', 'm-prog', rankCard(this.profile), s.botMemory && rivalCard(this.profile), goalsPanel(this.profile))),
       el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[seatsOf(s.mode, s.team) ? s.team : 'CT']), el('span', '', s.ranked && s.team !== 'spec' ? 'Boty dobrane do rangi' : `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
   }
 
@@ -362,6 +366,7 @@ export class Menu {
       this.choice<'hudColor'>('Barwa interfejsu', 'hudColor', [['team', 'Drużyny'], ['white', 'Biała'], ['green', 'Zielona'], ['amber', 'Bursztynowa'], ['blue', 'Niebieska'], ['pink', 'Różowa']], 'Zdrowie, amunicja, pieniądze i sklep.'),
       this.slider('Przybliżenie radaru', 'radarZoom', 0.6, 1.6, 0.05, percent),
       this.toggle('Obracaj radar z graczem', 'radarRotate'),
+      this.toggle('Boty z pamięcią', 'botMemory', 'Uczą się, gdzie zwykle stoisz, a jeden z nich zostaje Twoim rywalem.'),
       this.toggle('Znacznik trafienia', 'hitmarker', 'Krzyżyk na celowniku po trafieniu. CS2 go nie pokazuje.'),
     ] : this.section === 'video' ? [
       this.choice<'quality'>('Jakość grafiki', 'quality', [['low', 'Niska'], ['medium', 'Średnia'], ['high', 'Wysoka']] as [Quality, string][]),

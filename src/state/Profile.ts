@@ -9,12 +9,13 @@ import { SPANS, advance, freshProgress, syncProgress, type Done, type Progress, 
 import { cleanLoot, openCrate, owns, reward, startLoot, unlock, type CrateKind, type Drop, type Loot, type Reward } from './Crates';
 import type { Match } from './Match';
 import { cleanRating, difficultyOf, freshRating, newBands, rate, ratedMode, skillOf, startPoints, type Rating } from './Rating';
+import { Feud, cleanMemory, freshMemory, type Clash, type Memory, type Outcome } from './Rival';
 import { MEDALS, Streaks, type MedalCount, type MedalId } from './Medals';
 import type { ModeId } from './Modes';
 import { BOSS_EVERY } from './Waves';
 
 export type FeatId =
-  | 'first' | 'ace' | 'clutch' | 'knife' | 'zeus' | 'noscope' | 'smoke' | 'wall' | 'blind' | 'double' | 'defuse' | 'race' | 'clean' | 'global' | 'waves' | 'heads' | 'veteran';
+  | 'first' | 'ace' | 'clutch' | 'knife' | 'zeus' | 'noscope' | 'smoke' | 'wall' | 'blind' | 'double' | 'defuse' | 'race' | 'clean' | 'global' | 'waves' | 'rival' | 'heads' | 'veteran';
 
 export const FEATS: Record<FeatId, { name: string; desc: string }> = {
   first: { name: 'Pierwsza krew', desc: 'Zdobądź pierwsze zabójstwo' },
@@ -32,6 +33,7 @@ export const FEATS: Record<FeatId, { name: string; desc: string }> = {
   clean: { name: 'Do zera', desc: 'Wygraj mecz na rundy bez straty rundy' },
   global: { name: 'Bez litości', desc: 'Wygraj mecz z botami na poziomie Global' },
   waves: { name: 'Twierdza', desc: 'Odeprzyj 10 fal w Przetrwaniu' },
+  rival: { name: 'Koniec sporu', desc: 'Wygraj serię pojedynków ze swoim rywalem' },
   heads: { name: 'Łowca głów', desc: 'Zdobądź 100 headshotów' },
   veteran: { name: 'Stary wyjadacz', desc: 'Zdobądź 500 zabójstw' },
 };
@@ -80,12 +82,14 @@ export interface ProfileData {
   challenges: Progress;
   /** Skrzynki, części i odblokowany wygląd. */
   loot: Loot;
+  /** Co boty pamiętają o graczu i kto jest jego rywalem. */
+  memory: Memory;
 }
 
 const KEY = 'strefa13.profile';
 const RECENT = 12;
 const empty = (): ProfileData => ({
-  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, medals: {}, recent: [], rating: freshRating(), challenges: freshProgress(), loot: startLoot([], 1, 0),
+  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, medals: {}, recent: [], rating: freshRating(), memory: freshMemory(), challenges: freshProgress(), loot: startLoot([], 1, 0),
 });
 
 const TITLES = ['Rekrut', 'Szeregowy', 'Kapral', 'Plutonowy', 'Sierżant', 'Chorąży', 'Porucznik', 'Kapitan', 'Major', 'Pułkownik', 'Generał'];
@@ -123,17 +127,22 @@ export class Profile {
   change: number | null = null;
   /** Skrzynki z ostatniego skończonego meczu. */
   earned: Reward[] = [];
+  /** Pojedynek z rywalem w ostatnim skończonym meczu. */
+  outcome: Outcome | null = null;
   /** Medale z bieżącego meczu. */
   medals: MedalCount = {};
   onFeat: (id: FeatId) => void = () => {};
   onMedal: (id: MedalId) => void = () => {};
   onChallenge: (done: Done) => void = () => {};
+  /** Rywal odzywa się do gracza. */
+  onRival: (who: Combatant, text: string) => void = () => {};
   /** Ubyło skrzynek do otwarcia. */
   onCrates: () => void = () => {};
   private match: Match | null = null;
   private factor = 1;
   private roundKills = 0;
   private streaks: Streaks | null = null;
+  private feud: Feud | null = null;
   /** Ilu rywali żyło, gdy gracz został sam. */
   private alone = 0;
   private lastNade = { weapon: '', at: -10 };
@@ -155,6 +164,7 @@ export class Profile {
       this.data.recent = this.data.recent.filter((r) => r && typeof r.at === 'number' && typeof r.mode === 'string').slice(0, RECENT);
       loot = cleanLoot(raw.loot);
       this.data.rating = cleanRating(raw.rating);
+      this.data.memory = cleanMemory(raw.memory);
     } catch {
       // Uszkodzony zapis: zaczynamy od nowa.
     }
@@ -269,6 +279,8 @@ export class Profile {
     this.bonus = [];
     this.change = null;
     this.medals = {};
+    this.outcome = null;
+    this.feud = null;
     if (match.mode.id === 'training') return;
     this.match = match;
     const { skill } = match.config;
@@ -276,6 +288,10 @@ export class Profile {
     this.roundKills = this.alone = 0;
     this.streaks = new Streaks(match.mode);
     this.base = null;
+    if (match.director.study) {
+      this.feud = new Feud(match);
+      this.feud.onLine = (who, text) => this.onRival(who, text);
+    }
     // W grze sieciowej gracz pojawia się dopiero z pierwszą migawką, a w trakcie meczu może mieć już dorobek.
     const player = (): Combatant | null => {
       if (match.me && !this.base) this.base = { ...match.me.stats };
@@ -413,8 +429,29 @@ export class Profile {
     });
     data.recent.length = Math.min(data.recent.length, RECENT);
     if (ended) this.step({ on: 'match', mode: match.mode.id, won: won === true, difficulty: match.config.difficulty });
+    if (ended) this.settle();
     // Poziomy i osiągnięcia z meczu przerwanego czekają na następny dograny.
     if (ended) this.earned = reward(data.loot, this.rank.level, this.featCount, match.mode.waves ? Math.floor(mine / BOSS_EVERY) : Number(won === true)).concat(this.bonus);
+    this.save();
+  }
+
+  /** Bilans z rywalem w trwającym meczu. */
+  get clash(): Clash {
+    return this.feud?.clash ?? { me: 0, him: 0 };
+  }
+
+  /** Wynik pojedynku z rywalem; za wygraną serię należy się lepsza skrzynka. */
+  private settle(): void {
+    this.outcome = this.feud?.finish(this.data.memory, this.clock()) ?? null;
+    if (!this.outcome?.over || this.outcome.point !== 'me') return;
+    this.data.loot.better++;
+    this.bonus.push({ why: 'rival', better: true });
+    this.feat('rival');
+  }
+
+  /** Boty zapominają wszystko, czego nauczyły się o graczu. Rywal zostaje. */
+  forget(): void {
+    this.data.memory.habits = {};
     this.save();
   }
 

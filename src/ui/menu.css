@@ -42,6 +42,21 @@
   .m-prog { grid-row: 2; grid-column: 1; }
 }
 .m-prog { display: flex; flex-direction: column; gap: 1.125em; }
+/* --- rywal --- */
+.rv-card { display: grid; gap: 0.375em; padding: 0.875em; background: linear-gradient(100deg, rgba(255, 80, 67, 0.2), transparent 70%), rgba(16, 20, 25, 0.86); border-radius: 0.1875em; }
+.rv-card.none { background: rgba(16, 20, 25, 0.86); }
+.rv-top { display: flex; align-items: center; gap: 0.75em; }
+.rv-top > .ico { width: 2em; height: 2em; flex: none; color: var(--red); }
+.rv-card.none .rv-top > .ico { color: var(--dim); }
+.rv-top > div { flex: 1; min-width: 0; }
+.rv-top strong { display: block; font-size: 1.25em; line-height: 1.2; }
+.rv-card .dim { font-size: max(0.8125em, 11px); line-height: 1.3; }
+.rv-series { display: flex; align-items: center; gap: 0.5em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rv-pips { display: flex; gap: 0.1875em; }
+.rv-pips.me { flex-direction: row-reverse; }
+.rv-pips i { width: 0.5em; height: 0.875em; background: rgba(255, 255, 255, 0.16); transform: skewX(-12deg); }
+.rv-pips.me .on { background: var(--green); }
+.rv-pips.him .on { background: var(--red); }
 .goals { padding: 0.75em 0.875em 0.625em; background: rgba(16, 20, 25, 0.86); border-radius: 0.1875em; }
 .goals + .goals { margin-top: 0.5em; }
 .goals header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.5em; }
@@ -279,3 +294,14 @@ button.m-user:hover { background: rgba(255, 255, 255, 0.08); }
 /* Liczba nieotwartych skrzynek przy zakładce ekwipunku. */
 .m-count { display: inline-block; min-width: 1.5em; margin-left: 0.5em; padding: 0 0.375em; border-radius: 0.75em; background: var(--t); font-size: max(0.75em, 11px); font-style: normal; font-weight: 700; line-height: 1.5; letter-spacing: 0; text-align: center; color: var(--ink); vertical-align: 0.0625em; }
 .m-count[hidden] { display: none; }
+
+/* --- pamięć botów w profilu --- */
+.pf-rival h3 { margin-top: 0; }
+.pf-habits > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); gap: 0.375em; }
+.pf-habit { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 0.5em; align-content: start; padding: 0.625em 0.75em 0.75em; background: rgba(255, 255, 255, 0.05); }
+.pf-habit > .dim { font-size: max(0.8125em, 11px); }
+.pf-place { position: relative; grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; padding: 0.375em 0 0.3125em; background: linear-gradient(90deg, var(--red) var(--p), rgba(255, 255, 255, 0.14) 0) bottom / 100% 0.125em no-repeat; }
+.pf-place small { font-size: max(0.8125em, 11px); }
+.pf-habits footer { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin-top: 0.625em; }
+.pf-habits footer .dim { font-size: max(0.8125em, 11px); line-height: 1.3; }
+.pf-habits .btn { flex: none; }
