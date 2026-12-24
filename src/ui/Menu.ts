@@ -412,6 +412,7 @@ export class Menu {
       this.slider('Pole widzenia', 'fov', 75, 105, 1, (v) => `${v}°`),
       this.slider('Pole widzenia broni', 'vmFov', 50, 62, 1, (v) => `${v}°`, 'Większa wartość odsuwa i zmniejsza broń.'),
       this.choice<'vmPos'>('Położenie broni', 'vmPos', [['desktop', 'Z boku'], ['couch', 'Bliżej środka'], ['classic', 'Klasyczne']]),
+      this.choice<'hand'>('Ręka z bronią', 'hand', [['right', 'Prawa'], ['left', 'Lewa']], 'W grze zmienia ją klawisz H.'),
       this.choice<'upscale'>('Skalowanie obrazu', 'upscale', [['off', 'Wył.'], ['ultra', '77%'], ['quality', '67%'], ['balanced', '59%'], ['fast', '50%']] as [Upscale, string][], 'Jak FSR w CS2: gra rysuje mniejszy obraz i ostro go powiększa. Im mniej, tym więcej FPS.'),
       this.toggle('Pilnuj 60 FPS', 'dynRes', 'Obniża rozdzielczość, gdy karta nie nadąża.'),
       this.toggle('Pełny ekran w grze', 'fullscreen'),

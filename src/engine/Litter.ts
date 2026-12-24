@@ -71,6 +71,8 @@ export class Litter {
   private readonly pending: Pending[] = [];
   /** Skąd wypadają łuski danego zawodnika; `null` = nie widać (własna broń pod lunetą). */
   ejectPort: (who: Combatant) => Vector3 | null = () => null;
+  /** Strona, w którą wylatuje łuska: broń w lewej ręce wyrzuca ją w lewo. */
+  ejectSide: (who: Combatant) => 1 | -1 = () => 1;
   onLand: ((pos: Vector3, kind: LitterKind, mat: SurfaceMat, bounce: number) => void) | null = null;
 
   constructor(
@@ -128,7 +130,7 @@ export class Litter {
     const shape: Shape = def.kind === 'shotgun' ? 'hull' : def.kind === 'pistol' || def.kind === 'smg' ? 'pistol' : 'rifle';
     const p = this.casing(shape);
     const cos = Math.cos(who.yaw), sin = Math.sin(who.yaw);
-    const side = rnd(1.5, 2.6), back = rnd(-0.2, 0.7);
+    const side = rnd(1.5, 2.6) * this.ejectSide(who), back = rnd(-0.2, 0.7);
     p.pos.copy(port);
     p.vel.set(cos * side + sin * back, rnd(1, 1.9), -sin * side + cos * back).add(who.body.vel);
     p.rot.setFromAxisAngle(FWD, 1.57);

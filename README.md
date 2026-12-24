@@ -124,7 +124,8 @@ Gra działa na Twoim komputerze, a tunel Cloudflare daje jej tymczasowy adres HT
 | B | Sklep: cyfry wybierają kolumnę i przedmiot, F lub F3 kupuje zestaw, R lub F4 powtarza zakup, PPM zwraca |
 | Y, U | Czat do wszystkich, czat do drużyny (gra sieciowa) |
 | Tab, Esc | Tabela wyników, pauza |
-| N, H, X | Strzelnica: następny rzut, czyszczenie śladów, cele stoją lub chodzą |
+| H | Broń w drugiej ręce |
+| N, J, X | Strzelnica: następny rzut, czyszczenie śladów, cele stoją lub chodzą |
 
 Ctrl+W zamyka kartę przeglądarki. W trybie pełnoekranowym gra blokuje ten skrót, a poza nim kucaj klawiszem C.
 

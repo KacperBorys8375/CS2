@@ -68,7 +68,7 @@ export class Trainer {
     this.panel.append(
       el('header', '', svg(ICON.head), el('b', '', 'Strzelnica')),
       row('Celność', this.rows.acc), row('W głowę', this.rows.head), row('Trafione cele', this.rows.kills), row('Ostatnia seria', this.rows.burst),
-      key('X', this.still), key('N', 'następny rzut do nauki'), key('H', 'wyzeruj wynik'), this.tip);
+      key('X', this.still), key('N', 'następny rzut do nauki'), key('J', 'wyzeruj wynik'), this.tip);
   }
 
   bind(match: Match): void {
@@ -139,7 +139,7 @@ export class Trainer {
     const { match } = this;
     if (!match) return null;
     if (code === 'KeyX') this.setStill(!match.stillTargets);
-    else if (code === 'KeyH') this.reset();
+    else if (code === 'KeyJ') this.reset();
     else if (code === 'KeyN') {
       const list = this.map.lineups;
       if (!list.length) return true;

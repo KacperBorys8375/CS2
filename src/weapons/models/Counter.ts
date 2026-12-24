@@ -30,6 +30,7 @@ export class Counter {
   private readonly g: CanvasRenderingContext2D;
   private readonly map: CanvasTexture;
   private shown: number | null | undefined;
+  private readonly screen: Mesh;
 
   constructor() {
     // Obudowa w osiach broni: długość wzdłuż lufy, ekran na lewym boku.
@@ -43,7 +44,7 @@ export class Counter {
     this.map = new CanvasTexture(el);
     this.map.colorSpace = SRGBColorSpace;
     this.map.anisotropy = 8;
-    const screen = new Mesh(new PlaneGeometry(0.0245, 0.0086), new MeshBasicMaterial({ map: this.map, color: new Color(1.7, 1.7, 1.7) }));
+    const screen = (this.screen = new Mesh(new PlaneGeometry(0.0245, 0.0086), new MeshBasicMaterial({ map: this.map, color: new Color(1.7, 1.7, 1.7) })));
     screen.rotation.y = -Math.PI / 2;
     screen.position.x = -0.00115;
     const shell = new Mesh(k.build()!, gunMaterial());
@@ -53,6 +54,11 @@ export class Counter {
     this.group.rotation.set(0, 0.2, -0.16);
     this.group.visible = false;
     this.draw(null);
+  }
+
+  /** W lewej ręce cała broń jest lustrem, więc ekran odwraca się z powrotem, żeby cyfry dało się czytać. */
+  mirror(hand: 1 | -1): void {
+    this.screen.scale.x = hand;
   }
 
   /** Przykręca licznik do broni i pokazuje liczbę; `null` to kreski, bo nie wiadomo, ile trafień ma cudza sztuka. */

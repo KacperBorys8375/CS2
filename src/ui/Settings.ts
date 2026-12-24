@@ -38,6 +38,8 @@ export interface Settings {
   /** Broń na ekranie: pole widzenia (większe = mniejsza broń) i położenie, jak `viewmodel_fov` i `viewmodel_presetpos`. */
   vmFov: number;
   vmPos: ViewmodelPos;
+  /** W której ręce jest broń; w grze zmienia to klawisz H. */
+  hand: 'right' | 'left';
   volume: number;
   /** Muzyka rund i menu oraz lektor (głos z systemu). */
   music: number;
@@ -102,6 +104,7 @@ export const DEFAULTS: Settings = {
   fov: 90,
   vmFov: 55,
   vmPos: 'desktop',
+  hand: 'right',
   volume: 0.7,
   music: 0.4,
   menuMusic: 0.4,
@@ -147,6 +150,7 @@ const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
   quality: ['low', 'medium', 'high'],
   upscale: ['off', 'ultra', 'quality', 'balanced', 'fast'],
   vmPos: ['desktop', 'couch', 'classic'],
+  hand: ['right', 'left'],
   xhStyle: ['static', 'dynamic', 'split'],
 };
 

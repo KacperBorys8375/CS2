@@ -296,6 +296,7 @@ export class Game {
       const at = own ? this.viewToWorld(this.vm.ejectPort(new Vector3())) : this.chars.eject(c);
       return at.distanceToSquared(this.gr.camera.position) < 26 * 26 ? at : null;
     };
+    this.fx.litter.ejectSide = (c) => (this.firstPerson(c) ? this.vm.hand : 1);
     this.fx.litter.onLand = (pos, kind, mat, bounce) => this.audio.landed(kind, pos, mat, bounce);
 
     this.input.onKey = (c) => this.onKey(c);
@@ -547,6 +548,7 @@ export class Game {
     this.gr.upscale = UPSCALE[s.upscale];
     this.gr.setWeaponFov(s.vmFov);
     this.vm.place(s.vmPos);
+    this.vm.switchHand(s.hand === 'left' ? -1 : 1);
     this.hud.applySettings();
   }
 
@@ -879,6 +881,7 @@ export class Game {
       if (drill !== true && me?.alive) this.standAt(me, drill);
       return;
     }
+    if (code === 'KeyH' && this.target) return this.store.set('hand', this.store.data.hand === 'left' ? 'right' : 'left');
     const slots: Record<string, Slot> = { Digit1: 'primary', Digit2: 'secondary', Digit3: 'knife', Digit4: 'nade', Digit5: 'c4' };
     if (slots[code]) this.input.select = slots[code];
     else if (code === 'Digit6') this.input.select = 'he';

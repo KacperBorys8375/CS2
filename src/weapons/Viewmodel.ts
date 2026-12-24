@@ -161,6 +161,9 @@ const ELBOW_R_PISTOL = new Vector3(0.2, -0.46, -0.16);
 const ELBOW_PAIR_R = new Vector3(0.26, -0.44, -0.1);
 const ELBOW_PAIR_L = new Vector3(-0.26, -0.44, -0.1);
 
+/** Czas przełożenia broni do drugiej ręki (s). */
+const HAND_SWAP = 0.34;
+
 const POINT: HandPose = { f: [[24, 26, 14, 2], [66, 82, 44, 0], [72, 84, 44, -2], [76, 84, 44, -4]], t: [10, 20, 30, 30] };
 
 export class Viewmodel {
@@ -225,6 +228,11 @@ export class Viewmodel {
   private arms: Combatant['arms'] | null = null;
   private modeAt = -10;
   private reloadT = 0;
+  /** W której ręce jest broń: 1 = prawa, −1 = lewa. Lewa to lustro całego układu. */
+  hand: 1 | -1 = 1;
+  private nextHand: 1 | -1 = 1;
+  private handAt = -10;
+  private readonly spot = new Vector3();
 
   constructor(scene: Scene) {
     scene.add(this.root);
@@ -237,7 +245,25 @@ export class Viewmodel {
 
   /** Przesuwa ręce razem z bronią zgodnie z ustawieniem gracza. */
   place(pos: ViewmodelPos): void {
-    this.root.position.fromArray(PLACES[pos]);
+    this.spot.fromArray(PLACES[pos]);
+  }
+
+  /** Przekłada broń do drugiej ręki: schodzi z kadru i wraca z drugiej strony. */
+  switchHand(hand: 1 | -1): void {
+    if (hand === this.nextHand) return;
+    this.nextHand = hand;
+    this.handAt = this.time;
+  }
+
+  private mirror(now: number): void {
+    const t = (now - this.handAt) / HAND_SWAP;
+    if (this.hand !== this.nextHand && (t > 0.5 || t < 0)) {
+      this.hand = this.nextHand;
+      this.counter.mirror(this.hand);
+    }
+    const { root, spot, hand } = this;
+    root.scale.x = hand;
+    root.position.set(spot.x * hand, spot.y - (t > 0 && t < 1 ? Math.sin(Math.PI * t) * 0.3 : 0), spot.z);
   }
 
   private setTeam(team: Team, gloves = 0): void {
@@ -343,6 +369,7 @@ export class Viewmodel {
   /** `kills` to liczba na liczniku broni albo null, gdy to nie jest sztuka gracza. */
   update(c: Combatant, now: number, dt: number, mouse: { x: number; y: number }, viewPunch: { yaw: number; pitch: number }, kills: number | null = null): void {
     this.time = now;
+    this.mirror(now);
     this.setTeam(c.team, c.loadout.gloves);
     const a = (this.arms = c.arms);
     const id = a.active;
@@ -387,7 +414,7 @@ export class Viewmodel {
     }
     // Lufa idzie za torem kul tylko częściowo, żeby broń nie weszła na celownik.
     rot.x += clamp((a.punch.pitch - viewPunch.pitch) * DEG * 0.4, -0.03, 0.03);
-    rot.y -= clamp((a.punch.yaw - viewPunch.yaw) * DEG * 0.4, -0.03, 0.03);
+    rot.y -= clamp((a.punch.yaw - viewPunch.yaw) * DEG * 0.4, -0.03, 0.03) * this.hand;
     const j = this.jolt.step(dt);
     pos.y += j * 0.35;
     rot.x += j;
@@ -571,7 +598,9 @@ export class Viewmodel {
 
     const h = Math.max(dt, 1e-3);
     const slow = dt / Math.sqrt(heft), pull = 0.0000165 * (0.35 + 0.65 * heft);
-    const sx = this.swayX.step(slow, clamp((mouse.x / h) * pull, -0.07, 0.07));
+    // Układ jest liczony jak dla prawej ręki, więc to, co dzieje się w bok, w lewej trzeba odwrócić.
+    const { hand } = this;
+    const sx = this.swayX.step(slow, clamp((mouse.x / h) * pull, -0.07, 0.07) * hand);
     const sy = this.swayY.step(slow, clamp((mouse.y / h) * pull, -0.055, 0.055));
     pos.x -= sx * 0.22;
     pos.y += sy * 0.2;
@@ -585,7 +614,7 @@ export class Viewmodel {
     was.x = vx;
     was.z = vz;
     const cy = Math.cos(c.yaw), sy0 = Math.sin(c.yaw);
-    lagX.kick(-(ax * cy - az * sy0));
+    lagX.kick(-(ax * cy - az * sy0) * hand);
     lagZ.kick(-(ax * sy0 + az * cy));
     const lx = lagX.step(slow), lz = lagZ.step(slow);
     pos.x += lx;
@@ -595,7 +624,7 @@ export class Viewmodel {
     rot.x += lz * 0.7;
 
     const lateral = (vx * Math.cos(c.yaw) - vz * Math.sin(c.yaw)) / 6;
-    const lean = this.tilt.step(dt, clamp(lateral, -1, 1));
+    const lean = this.tilt.step(dt, clamp(lateral, -1, 1) * hand);
     rot.z -= lean * 0.03;
     pos.x -= lean * 0.0045;
 
