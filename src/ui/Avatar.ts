@@ -1,4 +1,4 @@
-/** Generowane awatary: popiersie w barwach drużyny i inicjały. Bez plików graficznych. */
+/** Awatary: portret postaci sfotografowany przy wczytywaniu i inicjały. Zanim powstanie zdjęcie, rysowane jest popiersie w barwach drużyny. */
 import type { Team } from '../map/MapData';
 import type { Combatant } from '../state/Combatant';
 import { el } from './dom';
@@ -28,6 +28,12 @@ const HEADS: Record<Team, string[]> = {
 };
 const SHOULDERS = '<path d="M3 42c.500-8 7-11.500 17-11.500S36.500 34 37 42z"/>';
 
+/** Zdjęcia kolejnych strojów każdej drużyny (patrz `Mannequin.portraits`). */
+let photos: Record<Team, string[]> = { T: [], CT: [] };
+export function setPortraits(p: Record<Team, string[]>): void {
+  photos = p;
+}
+
 function hash(s: string): number {
   let h = 7;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
@@ -42,7 +48,16 @@ export function avatar(c: Combatant, cls = ''): HTMLElement {
   const e = el('span', `av ${c.team.toLowerCase()} ${cls}`);
   e.style.setProperty('--a', `hsl(${hue} ${c.team === 'T' ? 52 : 46}% ${light}%)`);
   e.style.setProperty('--b', `hsl(${hue} ${c.team === 'T' ? 48 : 48}% ${light - 17}%)`);
-  e.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true">${HEADS[c.team][(h >> 9) % 3]}${SHOULDERS}</svg>`;
+  const list = photos[c.team];
+  if (list.length) {
+    // Ten sam strój, w którym zawodnik biega po mapie.
+    const im = el('img');
+    im.src = list[c.id % list.length];
+    im.alt = '';
+    im.draggable = false;
+    e.append(im);
+    e.classList.add('photo');
+  } else e.innerHTML = `<svg viewBox="0 0 40 40" aria-hidden="true">${HEADS[c.team][(h >> 9) % 3]}${SHOULDERS}</svg>`;
   e.append(el('b', '', c.name.slice(0, 2).toUpperCase()));
   return e;
 }

@@ -1,29 +1,28 @@
-/** Prawy dolny róg: lista broni rozwijana przy zmianie, granaty, bomba, zestaw i amunicja. */
+/** Prawy dolny róg: stała lista broni pod klawiszami 1–5 i amunicja, w układzie z CS. */
 import { activeGun, type Combatant } from '../state/Combatant';
-import { GUNS, NADE_ORDER, isNade, weaponName, type WeaponId } from '../weapons/WeaponDefs';
+import { GUNS, NADE_ORDER, weaponName, type WeaponId } from '../weapons/WeaponDefs';
 import { magOf } from '../state/Perks';
 import { ICON, el, setClass, setStyle, setText, svg } from './dom';
 import { KNIVES, modelOf } from '../weapons/Skins';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
-/** Jak długo (ms) lista zostaje rozwinięta po zmianie broni. */
+/** Jak długo (ms) lista jest jaśniejsza i ma podpis po zmianie broni. */
 const OPEN_MS = 2200;
-const SLOTS = ['primary', 'secondary', 'knife'] as const;
 
 export class WeaponPanel {
   readonly root: HTMLElement;
-  private readonly rows = SLOTS.map(() => el('div', 'arm'));
-  private readonly util = el('div', 'util');
+  /** Broń główna, pistolet, nóż, granaty, bomba. */
+  private readonly rows = Array.from({ length: 5 }, () => el('div', 'arm'));
   private readonly mag = el('b');
   private readonly reserve = el('span');
   private readonly level = el('i');
-  private readonly ammo = el('div', 'ammo', el('span', 'mag', this.level), this.mag, el('em', '', '/'), this.reserve);
+  private readonly ammo = el('div', 'ammo', this.mag, el('em', '', '/'), this.reserve, el('span', 'rounds', this.level));
   private key = '';
   private openUntil = 0;
 
   constructor(private readonly icons: WeaponIcons) {
-    this.root = el('div', 'arms', ...this.rows, this.util, this.ammo);
+    this.root = el('div', 'arms', ...this.rows, this.ammo);
   }
 
   reset(): void {
@@ -38,7 +37,7 @@ export class WeaponPanel {
       const size = magOf(c, GUNS[g.id]);
       setText(this.mag, String(g.ammo));
       setText(this.reserve, String(g.reserve));
-      setStyle(this.level, 'transform', `scaleY(${(g.ammo / size).toFixed(3)})`);
+      setStyle(this.level, 'transform', `scaleX(${(g.ammo / size).toFixed(3)})`);
       setClass(this.ammo, 'low', g.ammo <= Math.ceil(size * 0.2));
       setClass(this.ammo, 'reload', a.reloadEnd > 0);
     }
@@ -53,26 +52,29 @@ export class WeaponPanel {
 
   private build(c: Combatant): void {
     const a = c.arms;
-    const ids: (WeaponId | null)[] = [a.primary?.id ?? null, a.secondary?.id ?? null, 'knife'];
-    ids.forEach((id, i) => {
+    const gun = (id: WeaponId, name: string): HTMLElement[] => [el('span', 'nm', name), weaponIcon(this.icons, modelOf(id, c.loadout))];
+    const small = (id: WeaponId, on: boolean): HTMLElement => {
+      const e = weaponIcon(this.icons, id);
+      setClass(e, 'on', on);
+      return e;
+    };
+    const nades = NADE_ORDER.flatMap((id) => Array.from({ length: a.nades[id] }, (_, k) => small(id, a.active === id && k === 0)));
+    const knife = gun('knife', KNIVES[c.loadout.knife].name);
+    if (a.taser) knife.unshift(small(a.taser.id, a.active === a.taser.id));
+    const list: [items: HTMLElement[], on: boolean][] = [
+      [a.primary ? gun(a.primary.id, weaponName(a.primary.id)) : [], a.active === a.primary?.id],
+      [a.secondary ? gun(a.secondary.id, weaponName(a.secondary.id)) : [], a.active === a.secondary?.id],
+      [knife, a.active === 'knife' || a.active === a.taser?.id],
+      [nades, nades.some((e) => e.classList.contains('on'))],
+      [a.c4 ? [svg(ICON.bomb, 'ico c4')] : c.kit ? [svg(ICON.kit, 'ico kit')] : [], a.active === 'c4'],
+    ];
+    list.forEach(([items, on], i) => {
       const row = this.rows[i];
-      setClass(row, 'none', id === null);
-      setClass(row, 'on', id === a.active);
-      // O ile wierszy ma zjechać aktywna broń, gdy reszta listy zniknie.
-      setStyle(row, '--n', String(ids.slice(i + 1).filter(Boolean).length));
-      const look = id && modelOf(id, c.loadout);
-      if (id && look && row.dataset.id !== look) {
-        row.dataset.id = look;
-        row.replaceChildren(el('span', 'nm', id === 'knife' ? KNIVES[c.loadout.knife].name : weaponName(id)), weaponIcon(this.icons, look), el('kbd', '', String(i + 1)));
-      }
+      setClass(row, 'none', items.length === 0);
+      setClass(row, 'on', on);
+      setClass(row, 'split', i === 3 || (i === 2 && a.taser !== null));
+      // Zestaw do rozbrajania tylko się ma, nie wybiera się go klawiszem.
+      row.replaceChildren(...items, el('kbd', '', i === 4 && !a.c4 ? '' : String(i + 1)));
     });
-    const items: HTMLElement[] = [];
-    if (a.taser) items.push(el('span', `u${a.active === a.taser.id ? ' on' : ''}`, weaponIcon(this.icons, a.taser.id)));
-    for (const id of NADE_ORDER)
-      for (let k = 0; k < a.nades[id]; k++) items.push(el('span', `u${a.active === id && k === 0 ? ' on' : ''}`, weaponIcon(this.icons, id)));
-    if (a.c4) items.push(el('span', `u c4${a.active === 'c4' ? ' on' : ''}`, svg(ICON.bomb)));
-    if (c.kit) items.push(el('span', 'u kit', svg(ICON.kit)));
-    this.util.replaceChildren(...items);
-    setClass(this.util, 'held', isNade(a.active) || a.active === 'c4' || a.active === a.taser?.id);
   }
 }

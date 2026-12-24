@@ -15,6 +15,8 @@
   --green: #a4d65e;
   --go: #4f9f2f;
   --hud: 1;
+  /* Barwa interfejsu w grze: drużynowa albo wybrana w ustawieniach (`Hud.tint`). */
+  --hc: #57e04c;
   /* Bahnschrift w odmianie zwężonej jest w Windows najbliżej kroju z CS2. */
   --display: Bahnschrift, 'DIN Alternate', 'Roboto Condensed', 'Arial Narrow', 'Segoe UI', sans-serif;
   color-scheme: dark;
@@ -40,6 +42,8 @@ kbd { display: inline-block; min-width: 1.5em; padding: 0 0.375em; border-radius
 .av svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgba(0, 0, 0, 0.3); }
 .av .cut { fill: var(--a); }
 #ui .av b { position: relative; font-size: 1.0625em; font-weight: 700; line-height: 1; letter-spacing: 0.02em; text-shadow: 0 0.0625em 0.125em rgba(0, 0, 0, 0.6); }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#ui .av.photo b { position: absolute; left: 0; right: 0; bottom: 0; padding: 0.375em 0 0.0625em; font-size: 0.75em; text-align: center; background: linear-gradient(transparent, rgba(0, 0, 0, 0.72)); }
 .emblem { display: inline-block; flex: none; width: 3em; height: 3em; }
 .emblem svg { display: block; width: 100%; height: 100%; fill: currentColor; fill-rule: evenodd; }
 .emblem .cut { fill: rgba(0, 0, 0, 0.55); }

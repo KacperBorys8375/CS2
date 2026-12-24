@@ -28,7 +28,9 @@ import { EndScreen, Menu } from '../ui/Menu';
 import { Scoreboard } from '../ui/Scoreboard';
 import { SettingsStore } from '../ui/Settings';
 import { FEATS, Profile } from '../state/Profile';
-import { createWeaponIcons } from '../ui/WeaponIcons';
+import { createWeaponIcons, pngUrl } from '../ui/WeaponIcons';
+import { setPortraits } from '../ui/Avatar';
+import { Mannequin } from './Mannequin';
 import { Viewmodel } from '../weapons/Viewmodel';
 import { GLOVE_LOOKS } from '../weapons/models/Gloves';
 import { loadDetail } from '../weapons/models/Materials';
@@ -94,6 +96,8 @@ export class Game {
   /** Znaczniki pokazane drużynie. */
   private readonly points: { pos: Vector3; until: number; enemy: boolean }[] = [];
   private buy!: BuyMenu;
+  /** Własna postać obok sklepu. */
+  private model!: Mannequin;
   private board!: Scoreboard;
   private menu!: Menu;
   private end!: EndScreen;
@@ -171,6 +175,7 @@ export class Game {
     this.fx = new Effects(this.gr, this.map, this.volume);
     this.contact = new ContactShadows(this.gr.scene, (x, z) => this.map.groundAt(x, z));
     this.gr.markCasters();
+    this.model = new Mannequin(this.gr, this.chars.parts);
     const icons = createWeaponIcons(this.gr.renderer);
     this.audio = new AudioEngine(this.map.collision, this.volume);
     await step(0.68, 'Dźwięki');
@@ -222,6 +227,7 @@ export class Game {
     this.hud.root.append(this.chat.root);
     this.buy.onBuy = (ok) => this.audio.ui(ok ? 'buy' : 'ui_deny', 0.8);
     this.buy.onHover = () => this.audio.ui('ui_hover', 0.4);
+    this.buy.onClose = () => this.closeBuy();
     this.fx.litter.ejectPort = (c) => {
       const own = this.firstPerson(c);
       if (own && c.arms.zoom > 0) return null;
@@ -249,6 +255,13 @@ export class Game {
     this.frame(1 / 60);
     await this.gr.warmUp();
     this.vm.settle();
+    const [t] = this.match.team('T'), [ct] = this.match.team('CT');
+    setPortraits(this.model.portraits({ T: t, CT: ct }, pngUrl));
+    this.hud.refresh();
+    this.model.open = true;
+    this.model.update(ct, 'ak47', 1);
+    this.gr.render();
+    this.model.open = false;
     await this.rehearse();
     await step(1, 'Gotowe');
     const code = new URLSearchParams(location.search).get('pokoj')?.toUpperCase() ?? lastRoom();
@@ -596,6 +609,7 @@ export class Game {
 
   private closeBuy(): void {
     if (this.buy.open) this.buy.hide();
+    this.model.open = false;
   }
 
   // --- wejście -------------------------------------------------------------------
@@ -1195,7 +1209,11 @@ export class Game {
     }
     if (this.buy.open) {
       if (!m.human || !m.canBuy(m.human)) this.closeBuy();
-      else this.buy.refresh();
+      else {
+        this.buy.refresh();
+        this.model.open = true;
+        this.model.update(m.human, this.buy.held, dt);
+      }
     }
     this.board.update(m, board);
   }

@@ -3,12 +3,17 @@ import type { Team } from '../map/MapData';
 import type { Combatant } from '../state/Combatant';
 import type { Match } from '../state/Match';
 import { avatar, playerColor } from './Avatar';
+import { weaponIcon } from './WeaponArt';
+import type { WeaponIcons } from './WeaponIcons';
 import { ICON, clock, el, setClass, setStyle, setText, svg } from './dom';
 
 interface Card {
   c: Combatant;
   root: HTMLElement;
   bar: HTMLElement;
+  /** W czasie zakupów: pieniądze i broń kolegi, żeby wiedzieć, kto może kupić, a komu brakuje. */
+  buy: HTMLElement | null;
+  buyKey: string;
 }
 
 const rosterKey = (m: Match): string => m.combatants.map((c) => c.name).join('|');
@@ -29,7 +34,7 @@ export class TopBar {
   private friendly: Team | null = null;
   private names = '';
 
-  constructor() {
+  constructor(private readonly icons: WeaponIcons) {
     this.root = el('div', 'top',
       this.side.CT, el('div', 'alive ct', svg(ICON.person), this.alive.CT),
       el('div', 'mid', this.clockBox, el('div', 'scores', this.score.CT, this.score.T, this.wave)),
@@ -51,10 +56,11 @@ export class TopBar {
       for (const c of list) {
         const bar = el('i');
         const known = this.friendly === null || this.friendly === t;
-        const root = el('div', `pc${c === match.me ? ' me' : ''}${known ? '' : ' foe'}`, avatar(c), svg(ICON.skull, 'ico skull'), known && el('div', 'pc-hp', bar), svg(ICON.bomb, 'ico pc-c4'));
+        const buy = this.friendly === t ? el('div', 'pc-buy') : null;
+        const root = el('div', `pc${c === match.me ? ' me' : ''}${known ? '' : ' foe'}`, avatar(c), svg(ICON.skull, 'ico skull'), known && el('div', 'pc-hp', bar), svg(ICON.bomb, 'ico pc-c4'), buy);
         root.style.setProperty('--pc', this.friendly === null ? `var(--${t.toLowerCase()})` : playerColor(c));
         box.append(root);
-        this.cards.push({ c, root, bar });
+        this.cards.push({ c, root, bar, buy, buyKey: '' });
       }
     }
   }
@@ -62,6 +68,19 @@ export class TopBar {
   /** Ikona bomby mruga w rytm pikania, więc przyspiesza razem z nim. */
   beep(): void {
     this.bomb.animate([{ opacity: 1, transform: 'scale(1.14)' }, { opacity: 0.5, transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' });
+  }
+
+  /** Pieniądze i broń drużyny pod kartami; wołane tylko przy otwartym sklepie. */
+  updateBuy(): void {
+    for (const card of this.cards) {
+      const { c, buy } = card;
+      if (!buy) continue;
+      const gun = c.arms.primary?.id ?? c.arms.secondary?.id;
+      const key = `${c.money}|${gun}`;
+      if (key === card.buyKey) continue;
+      card.buyKey = key;
+      buy.replaceChildren(el('span', '', `$${c.money}`), ...(gun ? [weaponIcon(this.icons, gun)] : []));
+    }
   }
 
   update(m: Match, target: Combatant | null): void {

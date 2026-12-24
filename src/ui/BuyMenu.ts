@@ -1,20 +1,25 @@
-/** Sklep pod B: klawisze 1–6 (kategoria, potem przedmiot), mysz przez wirtualny kursor, więc Pointer Lock nie jest zrywany. */
+/** Sklep pod B: klawisze 1–5 (kolumna, potem przedmiot), mysz przez wirtualny kursor, więc Pointer Lock nie jest zrywany. */
 import type { Combatant } from '../state/Combatant';
 import { SHOP, denyReason, priceFor, unused, type ItemId, type ShopCategory, type ShopItem } from '../state/Economy';
 import type { Match } from '../state/Match';
-import { GUNS, NADES, NADE_ORDER, isGun, isNade, type GunDef } from '../weapons/WeaponDefs';
-import { avatar } from './Avatar';
+import { GUNS, NADES, NADE_ORDER, isGun, isNade, type GunDef, type WeaponId } from '../weapons/WeaponDefs';
 import { ICON, el, setClass, setStyle, setText, svg } from './dom';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
-const CATS: { id: ShopCategory; name: string }[] = [
-  { id: 'gear', name: 'Wyposażenie' },
-  { id: 'pistols', name: 'Pistolety' },
-  { id: 'smg', name: 'Pistolety masz.' },
-  { id: 'heavy', name: 'Ciężka broń' },
-  { id: 'rifles', name: 'Karabiny' },
-  { id: 'nades', name: 'Granaty' },
+/** Kolumny jak w CS2; broń średnia ma dwa rzędy kafli obok siebie. */
+const CATS: { name: string; of: ShopCategory[] }[] = [
+  { name: 'Wyposażenie', of: ['gear'] },
+  { name: 'Pistolety', of: ['pistols'] },
+  { name: 'Broń średnia', of: ['smg', 'heavy'] },
+  { name: 'Karabiny', of: ['rifles'] },
+  { name: 'Granaty', of: ['nades'] },
+];
+/** Kolejność na liście. Osobno od `SHOP`, bo tamta jest częścią protokołu sieci. */
+const ORDER: ItemId[] = ['galil', 'famas', 'ak47', 'm4a4', 'm4a1s', 'ssg08', 'sg553', 'aug', 'awp', 'g3sg1', 'scar20', 'flash', 'smoke', 'he', 'molotov', 'decoy'];
+/** Klawisze kolejnych przedmiotów w kolumnie; w broni średniej jest ich więcej niż cyfr. */
+const KEYS: readonly [code: string, label: string][] = [
+  ...Array.from({ length: 9 }, (_, i): [string, string] => [`Digit${i + 1}`, String(i + 1)]), ['Digit0', '0'], ['Minus', '-'], ['Equal', '='],
 ];
 
 const KIND: Record<GunDef['kind'], string> = {
@@ -42,7 +47,9 @@ interface Card {
   root: HTMLButtonElement;
   price: HTMLElement;
   why: HTMLElement;
-  count: HTMLElement;
+  /** Kropki na dole kafla: ile sztuk granatu już masz. */
+  dots: HTMLElement;
+  cat: number;
 }
 
 /** Odpowiednik broni po drugiej stronie. */
@@ -57,9 +64,9 @@ export class BuyMenu {
   open = false;
   private readonly cols = el('div', 'buy-cols');
   private readonly money = el('b');
+  private readonly bigMoney = el('b', 'buy-big');
   private readonly time = el('b');
-  private readonly mates = el('div', 'mates');
-  private readonly detail = el('aside', 'detail');
+  private readonly detail = el('footer', 'detail');
   private cards: Card[] = [];
   private catEls: HTMLElement[] = [];
   private nadeCount = el('span', 'limit');
@@ -71,29 +78,36 @@ export class BuyMenu {
   private cy = 0;
   private hover: HTMLButtonElement | null = null;
   private shown: ItemId | null = null;
-  private matesKey = '';
   private next = 0;
   /** Zakupy bieżącej rundy i poprzedniej rundy z zakupami. */
   private bought: { match: Match | null; round: number; list: ItemId[] } = { match: null, round: 0, list: [] };
   private last: ItemId[] = [];
-  private readonly againBtn = el('button', 'btn small', el('kbd', '', 'R'), 'Powtórz zakup');
+  private readonly againBtn = el('button', 'buy-act', '[F4] Powtórz zakup');
   onBuy: (ok: boolean) => void = () => {};
   onHover: () => void = () => {};
+  onClose: () => void = () => {};
 
   constructor(private readonly icons: WeaponIcons) {
-    const auto = el('button', 'btn small', el('kbd', '', 'F'), 'Kup zestaw');
-    auto.type = 'button';
-    auto.addEventListener('click', () => this.autoBuy());
+    const act = (label: string, run: () => void): HTMLButtonElement => {
+      const b = el('button', 'buy-act', label);
+      b.type = 'button';
+      b.addEventListener('click', run);
+      return b;
+    };
     this.againBtn.type = 'button';
     this.againBtn.addEventListener('click', () => this.rebuy());
     this.root.append(
       el('div', 'buy-panel',
-        el('header', '',
-          el('div', 'buy-money', this.money),
-          el('div', 'buy-time', 'Pozostały czas zakupów', this.time),
-          el('div', 'buy-keys', this.againBtn, auto, el('span', '', el('kbd', '', 'B'), 'Zamknij'))),
-        el('div', 'buy-main', el('aside', 'team-loadout', el('h3', '', 'Twoja drużyna'), this.mates), this.cols, this.detail)),
+        el('header', '', this.money, el('span', 'buy-time', 'Pozostały czas zakupów', this.time), this.nadeCount),
+        this.cols, this.detail),
+      el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), act('[B] Zamknij', () => this.onClose()))),
     );
+  }
+
+  /** Co pokazać postaci w rękach: wskazaną broń albo tę, którą gracz naprawdę trzyma. */
+  get held(): WeaponId {
+    const id = this.shown;
+    return id && (isGun(id) || isNade(id)) ? id : this.me!.arms.active;
   }
 
   show(match: Match, me: Combatant): void {
@@ -112,7 +126,8 @@ export class BuyMenu {
     this.cx = window.innerWidth / 2;
     this.cy = window.innerHeight / 2;
     this.moveCursor(0, 0);
-    this.focus(me.arms.primary?.id ?? (me.team === 'T' ? 'ak47' : 'm4a4'));
+    this.shown = null;
+    this.focus(me.arms.primary?.id ?? me.arms.secondary?.id ?? (me.team === 'T' ? 'ak47' : 'm4a4'));
     this.refresh(true);
   }
 
@@ -131,37 +146,33 @@ export class BuyMenu {
     this.catEls = [];
     this.cols.replaceChildren();
     CATS.forEach((cat, ci) => {
-      const col = el('section', 'buy-col', el('h3', '', el('kbd', '', String(ci + 1)), cat.name, cat.id === 'nades' && this.nadeCount));
-      const items = SHOP.filter((s) => s.category === cat.id && (s.team === 'both' || s.team === me.team));
-      items.forEach((item, i) => {
-        const price = el('span', 'price');
-        const why = el('span', 'why');
-        const count = el('span', 'count');
-        const b = el('button', `card ${cat.id}`, el('kbd', '', String(i + 1)), count, this.art(item.id), el('span', 'card-foot', el('strong', '', item.name), price), why);
-        b.type = 'button';
-        b.dataset.item = item.id;
-        b.addEventListener('click', () => this.buy(item.id));
-        b.addEventListener('pointerenter', () => this.focus(item.id));
-        col.append(b);
-        this.cards.push({ item, root: b, price, why, count });
+      let n = 0;
+      const lists = cat.of.map((of) => {
+        const items = SHOP.filter((s) => s.category === of && (s.team === 'both' || s.team === me.team)).sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+        return el('div', 'buy-list', ...items.map((item) => this.card(item, ci, KEYS[n++][1])));
       });
+      const col = el('section', `buy-col${lists.length > 1 ? ' wide' : ''}`, el('h3', '', el('i', '', String(ci + 1)), cat.name), el('div', 'buy-lists', ...lists));
       this.cols.append(col);
       this.catEls.push(col);
     });
   }
 
+  private card(item: ShopItem, cat: number, key: string): HTMLElement {
+    const price = el('span', 'price');
+    const why = el('span', 'why');
+    const dots = el('span', 'dots');
+    const b = el('button', `card ${item.category}`, el('i', 'key', key), el('strong', '', item.name), this.art(item.id), why, dots, price);
+    b.type = 'button';
+    b.dataset.item = item.id;
+    b.addEventListener('click', () => this.buy(item.id));
+    b.addEventListener('pointerenter', () => this.focus(item.id));
+    this.cards.push({ item, root: b, price, why, dots, cat });
+    return b;
+  }
+
   private art(id: ItemId): HTMLElement {
-    const box = el('span', 'art');
-    if (isGun(id) || isNade(id)) {
-      const im = el('img');
-      im.src = this.icons[id].photo;
-      im.alt = '';
-      im.draggable = false;
-      if (isNade(id)) im.className = 'tall';
-      box.append(im);
-    } else if (id === 'helmet') box.append(svg(ICON.armor), svg(ICON.helmetOnly));
-    else box.append(svg(id === 'kit' ? ICON.kit : ICON.armor));
-    return box;
+    if (isGun(id) || isNade(id)) return el('span', 'art', weaponIcon(this.icons, id));
+    return el('span', 'art', id === 'helmet' && svg(ICON.helmetOnly), svg(id === 'kit' ? ICON.kit : ICON.vest));
   }
 
   private nades(): number {
@@ -238,17 +249,16 @@ export class BuyMenu {
   }
 
   key(code: string): boolean {
-    if (code === 'KeyR') {
+    if (code === 'KeyR' || code === 'F4') {
       this.rebuy();
       return true;
     }
-    if (code === 'KeyF') {
+    if (code === 'KeyF' || code === 'F3') {
       this.autoBuy();
       return true;
     }
-    const m = /^(?:Digit|Numpad)([1-9])$/.exec(code);
-    if (!m) return false;
-    const n = Number(m[1]) - 1;
+    const n = KEYS.findIndex(([c]) => c === code.replace('Numpad', 'Digit').replace('DigitSubtract', 'Minus'));
+    if (n < 0) return false;
     if (this.cat < 0) {
       if (n < CATS.length) {
         this.setCat(n);
@@ -256,7 +266,7 @@ export class BuyMenu {
       }
       return true;
     }
-    const list = this.cards.filter((c) => c.item.category === CATS[this.cat].id);
+    const list = this.cards.filter((c) => c.cat === this.cat);
     if (list[n]) this.buy(list[n].item.id);
     this.setCat(-1);
     return true;
@@ -293,28 +303,28 @@ export class BuyMenu {
     if (document.pointerLockElement) this.hover?.click();
   }
 
-  /** Panel szczegółów: miniatura, opis i paski porównawcze broni. */
+  /** Pasek pod listą: nazwa, opis i liczby porównawcze broni. */
   private focus(id: ItemId): void {
     if (this.shown === id) return;
     this.shown = id;
-    const item = SHOP.find((s) => s.id === id)!;
+    const item = SHOP.find((s) => s.id === id && (s.team === 'both' || s.team === this.team))!;
     const fact = (k: string, v: string): HTMLElement => el('div', 'fact', el('span', '', k), el('b', '', v));
-    const body = el('div', 'stats');
+    const body: HTMLElement[] = [];
     if (isGun(id)) {
       const g = GUNS[id];
       for (const s of STATS) {
         const bar = el('i');
         bar.style.transform = `scaleX(${Math.max(0.08, Math.min(1, s.value(g))).toFixed(2)})`;
-        body.append(el('div', 'stat-row', el('span', '', s.name), el('b', '', s.text(g)), el('div', 'bar', bar)));
+        const f = fact(s.name, s.text(g));
+        f.append(el('div', 'bar', bar));
+        body.push(f);
       }
-      body.append(fact('Magazynek', `${g.mag} / ${g.reserve}`), fact('Nagroda za zabójstwo', `$${g.killReward}`));
-    } else if (isNade(id)) body.append(fact('Można nieść', String(NADES[id].max)), fact('Wszystkich granatów', `maks. ${MAX_NADES}`));
-    else if (id === 'kit') body.append(fact('Bez zestawu', '10 s'), fact('Z zestawem', '5 s'));
-    else body.append(fact('Pancerz', '100'), fact('Ochrona głowy', id === 'helmet' ? 'tak' : 'nie'));
+      body.push(fact('Magazynek', `${g.mag} / ${g.reserve}`), fact('Za zabójstwo', `$${g.killReward}`));
+    } else if (isNade(id)) body.push(fact('Można nieść', String(NADES[id].max)), fact('Wszystkich granatów', `maks. ${MAX_NADES}`));
+    else if (id === 'kit') body.push(fact('Bez zestawu', '10 s'), fact('Z zestawem', '5 s'));
+    else body.push(fact('Pancerz', '100'), fact('Ochrona głowy', id === 'helmet' ? 'tak' : 'nie'));
     this.detail.replaceChildren(
-      this.art(id),
-      el('div', 'd-head', el('b', '', item.name), el('span', '', isGun(id) ? KIND[GUNS[id].kind] : isNade(id) ? 'Granat' : 'Wyposażenie')),
-      el('p', '', item.desc), body);
+      el('div', 'd-head', el('b', '', item.name), el('span', '', `${isGun(id) ? KIND[GUNS[id].kind] : isNade(id) ? 'Granat' : 'Wyposażenie'}. ${item.desc}`)), ...body);
   }
 
   refresh(force = false): void {
@@ -324,11 +334,12 @@ export class BuyMenu {
     if (!force && t < this.next) return;
     this.next = t + REFRESH_MS;
     setText(this.money, `$${c.money}`);
+    setText(this.bigMoney, `$${c.money}`);
     const left = Math.ceil(this.match!.buyTimeLeft);
-    setText(this.time, Number.isFinite(left) ? `${left} s` : 'bez limitu');
+    setText(this.time, Number.isFinite(left) ? `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}` : 'bez limitu');
     setClass(this.time, 'low', left <= 5);
     const total = this.nades();
-    setText(this.nadeCount, `${total} / ${MAX_NADES}`);
+    setText(this.nadeCount, `Granaty ${total} / ${MAX_NADES}`);
     setClass(this.nadeCount, 'full', total >= MAX_NADES);
     for (const card of this.cards) {
       const id = card.item.id;
@@ -338,31 +349,12 @@ export class BuyMenu {
       setText(card.price, `$${priceFor(c, id)}`);
       const back = this.canReturn(id);
       setClass(card.root, 'back', back);
-      setText(card.why, back ? 'PPM: zwrot' : owned ? 'Posiadasz' : poor || !why ? '' : why);
+      setText(card.why, back ? 'PPM: zwrot' : owned ? (isNade(id) ? '' : 'Posiadasz') : poor || !why ? '' : why);
       const n = isNade(id) ? c.arms.nades[id] : 0;
-      setText(card.count, n > 0 ? `${n}/${NADES[id as 'he'].max}` : '');
+      if (card.dots.childElementCount !== n) card.dots.replaceChildren(...Array.from({ length: n }, () => el('i')));
       setClass(card.root, 'owned', owned);
       setClass(card.root, 'denied', why !== null && !owned);
       setClass(card.root, 'poor', poor);
     }
-    this.refreshMates(c);
-  }
-
-  /** Co mają koledzy — pomaga zdecydować, kto kupuje AWP albo komu brakuje pieniędzy. */
-  private refreshMates(me: Combatant): void {
-    const list = this.match!.team(me.team);
-    let key = '';
-    for (const c of list) key += `${c.id}:${c.money}:${c.arms.primary?.id}:${c.arms.secondary?.id}:${c.armor}:${c.helmet}:${c.kit}:${c.arms.c4}:${NADE_ORDER.map((n) => c.arms.nades[n]).join('')}|`;
-    if (key === this.matesKey) return;
-    this.matesKey = key;
-    this.mates.replaceChildren(...list.map((c) => {
-      const a = c.arms;
-      const gun = a.primary?.id ?? a.secondary?.id;
-      const extra = el('span', 'extra', c.armor > 0 && svg(c.helmet ? ICON.helmet : ICON.armor), c.kit && svg(ICON.kit), a.c4 && svg(ICON.bomb));
-      for (const n of NADE_ORDER) for (let k = 0; k < a.nades[n]; k++) extra.append(weaponIcon(this.icons, n));
-      return el('div', `mate${c === this.match?.human ? ' me' : ''}`, avatar(c),
-        el('div', 'mate-top', el('b', '', c.name), el('span', 'price', `$${c.money}`)),
-        el('div', 'mate-gear', gun && weaponIcon(this.icons, gun), extra));
-    }));
   }
 }

@@ -16,7 +16,7 @@ import { OfferPanel, perkIcons } from './OfferPanel';
 import { PERKS, has } from '../state/Perks';
 import { Radar } from './Radar';
 import { ScopeOverlay } from './ScopeOverlay';
-import type { Settings } from './Settings';
+import type { HudColor, Settings } from './Settings';
 import { TopBar } from './TopBar';
 import { KNIVES, modelOf } from '../weapons/Skins';
 import { causeIcon, weaponIcon } from './WeaponArt';
@@ -33,6 +33,9 @@ export const REASON_ICON: Record<RoundEndReason, string> = {
 /** Ile sekund po śmierci zostaje karta z podsumowaniem obrażeń. */
 const DEATH_CARD_TIME = 6;
 const HIT_DIR_MS = 1300;
+
+/** Barwy interfejsu; `team` bierze barwę strony: bursztyn u T, zieleń u CT. */
+export const HUD_COLORS: Record<HudColor, string> = { team: '', white: '#f1f2f3', green: '#57e04c', amber: '#ecbd45', blue: '#8dc4ff', pink: '#ff9ad2' };
 
 export interface HudView {
   /** Kogo oglądamy (gracz albo obserwowany bot). */
@@ -51,6 +54,7 @@ export interface HudView {
   scoped: boolean;
   smokeInside: number;
   fps: number;
+  /** Otwarty sklep: zostaje górny pasek i lista posiadanej broni. */
   buyOpen: boolean;
   /** Otwarta tabela wyników: radar pokazuje całą mapę. */
   board: boolean;
@@ -68,7 +72,7 @@ export class Hud {
   readonly root = el('div', 'hud');
   readonly radar: Radar;
   private readonly crosshair = new Crosshair();
-  private readonly topBar = new TopBar();
+  private readonly topBar: TopBar;
   private readonly feed: KillFeed;
   private readonly arms: WeaponPanel;
   private readonly log = new DamageLog();
@@ -78,6 +82,7 @@ export class Hud {
   private readonly moneyDelta = el('span', 'delta');
   private readonly buyTime = el('span');
   private readonly buyZone = el('span', 'zone', svg(ICON.cart), this.buyTime);
+  private color = '';
   private lastMoney = -1;
   private moneyOf = -1;
 
@@ -165,6 +170,7 @@ export class Hud {
     private readonly icons: WeaponIcons,
     private readonly settings: () => Settings,
   ) {
+    this.topBar = new TopBar(icons);
     this.radar = new Radar(map);
     this.feed = new KillFeed(icons);
     this.arms = new WeaponPanel(icons);
@@ -174,7 +180,7 @@ export class Hud {
       this.smokeVeil, this.flash, ...this.scope.nodes, this.hurtVeil, this.crosshair.canvas, this.feats, this.aimName, this.hitmark,
       ...this.dirs.map((d) => d.el),
       this.topBar.root,
-      el('div', 'left-top', el('div', 'place', svg(ICON.pin), this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
+      el('div', 'left-top', el('div', 'place', this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
       this.feed.root,
       this.phase, this.notice, this.banner,
       this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.perks, this.boss, this.link,
@@ -190,6 +196,15 @@ export class Hud {
     // Na korzeniu dokumentu, bo sklep leży poza HUD-em, a odsuwa się od górnego paska.
     document.documentElement.style.setProperty('--hud', String(s.hudScale));
     this.crosshair.invalidate();
+  }
+
+  /** Barwa liczb i sklepu. Stoi na korzeniu dokumentu, bo sklep leży poza HUD-em. */
+  private tint(team: Team): void {
+    const pick = this.settings().hudColor;
+    const color = pick === 'team' ? (team === 'T' ? HUD_COLORS.amber : HUD_COLORS.green) : HUD_COLORS[pick];
+    if (color === this.color) return;
+    this.color = color;
+    document.documentElement.style.setProperty('--hc', color);
   }
 
   // --- zdarzenia ------------------------------------------------------------
@@ -435,6 +450,7 @@ export class Hud {
     const real = performance.now();
     const live = c !== null && c.alive && v.mode !== 'death';
 
+    this.tint((c ?? this.local)?.team ?? 'CT');
     this.topBar.update(m, c);
     // Gdy cała drużyna padła, kamera stoi przy bombie, a radar nadal pokazuje wiedzę drużyny gracza.
     const eye = c ?? this.local;
@@ -446,6 +462,7 @@ export class Hud {
     setClass(this.root, 'no-body', !live);
     setClass(this.root, 'covered', v.covered);
     setClass(this.root, 'buying', v.buyOpen);
+    if (v.buyOpen) this.topBar.updateBuy();
     if (c && live) {
       this.updateVitals(c);
       this.arms.update(c, real);

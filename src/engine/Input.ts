@@ -1,7 +1,7 @@
 /** Klawiatura, mysz i Pointer Lock. Nasłuchy rejestrowane raz na cały czas życia strony. */
 import type { UserCmd } from '../state/Combatant';
 
-const BLOCKED = new Set(['Tab', 'Space', 'AltLeft', 'AltRight', 'F1', 'F3', 'Slash', 'Quote', 'ArrowUp', 'ArrowDown']);
+const BLOCKED = new Set(['Tab', 'Space', 'AltLeft', 'AltRight', 'F1', 'F3', 'F4', 'Slash', 'Quote', 'ArrowUp', 'ArrowDown']);
 
 export class Input {
   readonly keys = new Set<string>();

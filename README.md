@@ -103,7 +103,7 @@ Gra działa na Twoim komputerze, a tunel Cloudflare daje jej tymczasowy adres HT
 | R, G, F | Przeładowanie, wyrzucenie broni, obejrzenie broni |
 | E | Podłożenie lub rozbrojenie bomby, podniesienie broni, po śmierci przejęcie bota |
 | Z, środkowy przycisk | Rozkazy dla botów, wskazanie miejsca drużynie |
-| B | Sklep: cyfry wybierają kategorię i przedmiot, F kupuje zestaw, R powtarza zakup, PPM zwraca |
+| B | Sklep: cyfry wybierają kolumnę i przedmiot, F lub F3 kupuje zestaw, R lub F4 powtarza zakup, PPM zwraca |
 | Y, U | Czat do wszystkich, czat do drużyny (gra sieciowa) |
 | Tab, Esc | Tabela wyników, pauza |
 | N, H, X | Strzelnica: następny rzut, czyszczenie śladów, cele stoją lub chodzą |

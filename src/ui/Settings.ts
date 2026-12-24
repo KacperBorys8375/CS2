@@ -2,12 +2,15 @@
 import type { Difficulty } from '../ai/Difficulty';
 import type { Quality } from '../engine/Renderer';
 import type { MapId, Team } from '../map/MapData';
-import type { ModeId } from '../state/Modes';
+import { MODE_IDS, type ModeId } from '../state/Modes';
 import { cleanLoadout, starterLoadout, type Loadout } from '../weapons/Skins';
 import type { ViewmodelPos } from '../weapons/Viewmodel';
 
 /** `split` = styl CS2: część wewnętrzna stoi w miejscu, zewnętrzna odjeżdża z rozrzutem. */
 export type CrosshairStyle = 'static' | 'dynamic' | 'split';
+
+/** Barwa liczb w grze i sklepu. */
+export type HudColor = 'team' | 'white' | 'green' | 'amber' | 'blue' | 'pink';
 
 export interface Settings {
   /** Wersja domyślnych ustawień; starszy zapis dostaje nowe wartości pól, których gracz nie ruszał. */
@@ -31,6 +34,7 @@ export interface Settings {
   showFps: boolean;
   /** Skala całego HUD-u (1 = domyślna). */
   hudScale: number;
+  hudColor: HudColor;
   /** Przybliżenie radaru; mniejsza wartość pokazuje większy obszar. */
   radarZoom: number;
   radarRotate: boolean;
@@ -78,6 +82,7 @@ export const DEFAULTS: Settings = {
   fullscreen: true,
   showFps: false,
   hudScale: 1,
+  hudColor: 'team',
   radarZoom: 1,
   radarRotate: true,
   hitmarker: true,
@@ -104,7 +109,8 @@ const KEY = 'strefa13.settings';
 const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
   team: ['T', 'CT', 'spec'],
   difficulty: ['easy', 'normal', 'hard', 'expert'],
-  mode: ['classic', 'wingman', 'duel', 'deathmatch', 'armsrace', 'training'],
+  mode: MODE_IDS,
+  hudColor: ['team', 'white', 'green', 'amber', 'blue', 'pink'],
   map: ['piaskowiec', 'arena'],
   quality: ['low', 'medium', 'high'],
   vmPos: ['desktop', 'couch', 'classic'],

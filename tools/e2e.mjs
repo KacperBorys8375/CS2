@@ -46,9 +46,25 @@ try {
   await sleep(300);
   check('sklep otwarty, mysz nadal przejęta', await js(`!!document.querySelector('.buy.on')&&document.pointerLockElement!==null`));
   await shot('sklep');
+  if (dev) {
+    // Kolumna i przedmiot z klawiatury, a potem najdłuższa klatka przy otwieraniu: postać obok listy nie może zaciąć obrazu.
+    await js(`game.match.human.money=9000`);
+    await tap('Digit4', '4');
+    await tap('Digit2', '2');
+    check('klawisze 4 i 2 kupują drugi karabin', await until(`['m4a4','ak47'].includes(game.match.human.arms.primary?.id)`, 1500), await js('game.match.human.arms.primary?.id'));
+    await tap('KeyB', 'b');
+    await sleep(300);
+    await js(`window.__gap=0;(()=>{let p=performance.now();const f=(t)=>{__gap=Math.max(__gap,t-p);p=t;if(!window.__stop)requestAnimationFrame(f)};requestAnimationFrame((t)=>{p=t;requestAnimationFrame(f)})})()`);
+    await tap('KeyB', 'b');
+    await sleep(700);
+    const gap = await js('window.__stop=true,__gap');
+    check('otwarcie sklepu bez zacięcia', gap < 90, `najdłuższa klatka ${gap.toFixed(0)} ms`);
+  }
   await tap('KeyB', 'b');
 
   if (dev) {
+    // Dalej liczymy strzały na kliknięcie, więc w rękach ma być pistolet, a nie kupiony karabin.
+    await tap('Digit2', '2');
     await js(`game.match.phaseEnd=game.match.now+0.2`);
     await sleep(500);
     const p0 = await js(`game.match.human.body.pos.toArray()`);

@@ -17,6 +17,7 @@ import { createAnim, solvePose, writeBones, type Anim, type Hold } from './chara
 import { Ragdoll } from './character/ragdoll';
 import { B, ORIGIN, RigSkeleton } from './character/rig';
 import { createCharacterMaterial, type CharacterMaterial } from './character/surface';
+import type { MannequinParts } from './Mannequin';
 
 /** Przetrwanie ma 4 obrońców i 7 wrogów. */
 const CAP = 12;
@@ -163,17 +164,11 @@ export class CharacterRenderer {
     patchWorldSteel(this.gunMat);
     patchWorldPaint(this.gunMat);
     for (const id of ALL_MODELS) {
-      const src = worldWeaponGeometry(id);
-      // Płytka kopia: siatka jest wspólna, ale numery malowań należą do tej puli instancji.
-      const geo = new BufferGeometry();
-      for (const [name, a] of Object.entries(src.attributes)) geo.setAttribute(name, a);
-      geo.setIndex(src.index);
-      for (const name of ['aPaint', 'aTone']) geo.setAttribute(name, new InstancedBufferAttribute(new Float32Array(GUN_CAP * 4), 4).setUsage(DynamicDrawUsage));
       this.extents.set(id, createWeaponModel(id).extent);
-      const mesh = this.instanced(geo, this.gunMat, GUN_CAP);
+      const mesh = this.gunPool(id, GUN_CAP);
       this.guns.set(id, mesh);
       this.group.add(mesh);
-      this.holds.set(id, holdOf(id, geo));
+      this.holds.set(id, holdOf(id, mesh.geometry));
     }
     const cone = new ConeGeometry(0.09, 0.14, 4).rotateX(Math.PI);
     this.marker = new InstancedMesh(cone, new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false }), CAP);
@@ -181,6 +176,27 @@ export class CharacterRenderer {
     this.marker.renderOrder = 20;
     this.group.add(this.marker);
     scene.add(this.group);
+  }
+
+  /** Pula instancji broni. Siatka jest wspólna, ale numery malowań należą do tej puli. */
+  private gunPool(id: ModelId, cap: number): InstancedMesh {
+    const src = worldWeaponGeometry(id);
+    const geo = new BufferGeometry();
+    for (const [name, a] of Object.entries(src.attributes)) geo.setAttribute(name, a);
+    geo.setIndex(src.index);
+    for (const name of ['aPaint', 'aTone']) geo.setAttribute(name, new InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DynamicDrawUsage));
+    return this.instanced(geo, this.gunMat, cap);
+  }
+
+  /** Części dla manekina, który stoi poza światem (sklep, portrety). */
+  get parts(): MannequinParts {
+    return {
+      material: this.skins.material, world: this.world,
+      body: (team, variant) => this.bodies[team][0][variant],
+      hold: (id) => this.holds.get(id)!,
+      gun: (id, cap) => this.gunPool(id, cap),
+      paint: (id, mesh, i, look) => this.paint(id, mesh, i, look),
+    };
   }
 
   private instanced(g: BufferGeometry, mat: MeshStandardMaterial, cap: number): InstancedMesh {

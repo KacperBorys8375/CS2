@@ -348,6 +348,7 @@ export class Menu {
     const body = this.section === 'game' ? [
       this.nickField(),
       this.slider('Skala HUD-u', 'hudScale', 0.8, 1.2, 0.05, percent),
+      this.choice<'hudColor'>('Barwa interfejsu', 'hudColor', [['team', 'Drużyny'], ['white', 'Biała'], ['green', 'Zielona'], ['amber', 'Bursztynowa'], ['blue', 'Niebieska'], ['pink', 'Różowa']], 'Zdrowie, amunicja, pieniądze i sklep.'),
       this.slider('Przybliżenie radaru', 'radarZoom', 0.6, 1.6, 0.05, percent),
       this.toggle('Obracaj radar z graczem', 'radarRotate'),
       this.toggle('Znacznik trafienia', 'hitmarker', 'Krzyżyk na celowniku po trafieniu. CS2 go nie pokazuje.'),

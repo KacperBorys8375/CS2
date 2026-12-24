@@ -3,6 +3,8 @@ import {
   BackSide, Box3, BoxGeometry, DirectionalLight, FrontSide, Group, Mesh, MeshBasicMaterial, OrthographicCamera, PMREMGenerator, Scene, WebGLRenderTarget, type WebGLRenderer,
 } from 'three';
 import { ALL_MODELS, type ModelId } from '../weapons/Skins';
+import { smoothstep } from '../engine/math';
+import { isNade } from '../weapons/WeaponDefs';
 import { createWeaponModel } from '../weapons/WeaponModels';
 
 export interface WeaponIcon {
@@ -66,7 +68,7 @@ const crcTable = new Uint32Array(256).map((_, n) => {
  * PNG bez kompresji jako adres `blob:`. Zwykłe `toDataURL` pakuje każdy obraz kilkanaście milisekund,
  * a ikon jest prawie pół setki i powstają przy starcie gry.
  */
-function pngUrl(w: number, h: number, rgba: Uint8Array): string {
+export function pngUrl(w: number, h: number, rgba: Uint8Array): string {
   const row = w * 4 + 1;
   const size = row * h;
   const blocks = Math.ceil(size / 65535);
@@ -191,8 +193,10 @@ export function createWeaponIcons(r: WebGLRenderer): WeaponIcons {
         // Ładunek to prosty prostokąt, więc jego sylwetkę rysują jasne laski i cyfry na ciemnym zapalniku.
         // Paralizator odróżnia od pistoletu żółta osłona, w sylwetce wycięta na przestrzał.
         const cut = id === 'c4' ? Math.min(1, Math.max(0, (px[i] - 24) / 60)) : id === 'zeus' && px[i] - px[i + 2] > 70 ? 0.2 : 1;
+        // Granaty mają prawie ten sam obrys, więc w sylwetce zostają ich paski, otwory i dźwignie.
+        const tone = isNade(id) ? 0.4 + 0.6 * smoothstep(34, 120, a > 0 ? (Math.max(px[i], px[i + 1], px[i + 2]) * 255) / a : 0) : 1;
         // Szkło jest półprzezroczyste; w sylwetce ma być wyraźniejsze niż na miniaturze.
-        mask[o + 3] = Math.min(255, a * 1.4) * cut;
+        mask[o + 3] = Math.min(255, a * 1.4) * cut * tone;
       }
     out[id] = { mask: pngUrl(pw, ph, mask), photo: pngUrl(pw, ph, photo), ratio };
   }

@@ -40,6 +40,13 @@ export interface Stage {
   render(r: WebGLRenderer, target: WebGLRenderTarget): void;
 }
 
+/** Coś rysowane tuż przed graczem zamiast broni w rękach, na tle świata: postać obok sklepu. */
+export interface Front {
+  draw(r: WebGLRenderer, scene: Scene): void;
+}
+
+/** Warstwa obiektów, które widzi tylko kamera `Front`. */
+export const FRONT_LAYER = 2;
 /** Warstwa obiektów rzucających ruchome cienie. */
 export const CASTER_LAYER = 1;
 const DYN_HALF = 34;
@@ -75,6 +82,7 @@ export class GameRenderer {
   private time = 0;
   drawViewmodel = true;
   stage: Stage | null = null;
+  front: Front | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // Wygładzanie i głębia są w buforze HDR, więc samo płótno ich nie potrzebuje.
@@ -117,7 +125,10 @@ export class GameRenderer {
     }
 
     // Światła muszą być widoczne także dla kamery cieni: zmiana ich liczby między przebiegami przestawia wszystkie materiały.
-    for (const l of [this.sun, hemi, ...this.flashes]) l.layers.enable(CASTER_LAYER);
+    for (const l of [this.sun, hemi, ...this.flashes]) {
+      l.layers.enable(CASTER_LAYER);
+      l.layers.enable(FRONT_LAYER);
+    }
 
     // Odbicia dla metalu: niebo przefiltrowane PMREM.
     const pm = new PMREMGenerator(r);
@@ -412,15 +423,17 @@ export class GameRenderer {
     }
     w.uFlashN.value = n;
     this.dynamicShadows();
-    if (this.drawViewmodel && PRESETS[this.quality].contact) this.occlude();
+    const { front } = this;
+    const hands = this.drawViewmodel && !front;
+    if (hands && PRESETS[this.quality].contact) this.occlude();
     else contact.use(null);
     r.setRenderTarget(this.post.target);
     r.clear();
     const { target } = this.post;
     const { samples } = target;
-    if (this.drawViewmodel) {
-      // three scala próbki MSAA po każdym `render()`, a tu liczy się dopiero gotowy obraz.
-      target.samples = 0;
+    // three scala próbki MSAA po każdym `render()`, a tu liczy się dopiero gotowy obraz.
+    if (hands || front) target.samples = 0;
+    if (hands) {
       // Bryły broni i rąk z głębią „tuż przed okiem”: karta nie cieniuje świata, który i tak zasłonią.
       const gl = r.getContext();
       gl.depthRange(0, 0);
@@ -429,7 +442,10 @@ export class GameRenderer {
     }
     r.render(this.scene, this.camera);
     target.samples = samples;
-    if (this.drawViewmodel) {
+    if (front) {
+      r.clearDepth();
+      front.draw(r, this.scene);
+    } else if (hands) {
       r.clearDepth();
       r.shadowMap.needsUpdate = true;
       r.render(this.vmScene, this.vmCamera);
