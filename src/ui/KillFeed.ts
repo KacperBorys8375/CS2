@@ -27,7 +27,7 @@ export class KillFeed {
     if (by) {
       if (e.blind) row.append(svg(ICON.blind));
       row.append(name(by));
-      if (e.assist) row.append(el('span', 'plus', '+'), name(e.assist));
+      if (e.assist) row.append(el('span', 'plus', '+'), ...(e.flashAssist ? [svg(ICON.blind)] : []), name(e.assist));
       if (!by.body.onGround && isGun(w)) row.append(svg(ICON.air));
     }
     const cause = causeIcon(this.icons, w, e.attacker);

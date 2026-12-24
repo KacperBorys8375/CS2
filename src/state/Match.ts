@@ -109,6 +109,8 @@ const MATE_OTHER = 0.4;
 const MATE_KILL_FINE = 300;
 /** Tak oślepiony strzelec dostaje znaczek przy zabójstwie. */
 const BLIND_KILL = 0.7;
+/** Tak oślepiona musi być ofiara, żeby asystę dostał ten, kto rzucił flasha. */
+const FLASH_ASSIST = 0.4;
 /** Prędkość upadku (m/s), od której boli — ok. 5,4 m wysokości. */
 const SAFE_FALL = 580 * U;
 
@@ -1434,6 +1436,10 @@ export class Match implements SimContext {
     for (const [id, dmg] of victim.damageFrom) {
       if (dmg >= 41 && id !== attacker?.id) assist = this.combatants[id];
     }
+    // Kto oślepił ofiarę koledze, ma asystę, o ile nikt nie zasłużył na nią obrażeniami.
+    const by = victim.flashedBy;
+    const flashAssist = !assist && by !== null && attacker !== null && by !== attacker && by.team === attacker.team && by.team !== victim.team && blindness(victim, this.now) >= FLASH_ASSIST;
+    if (flashAssist) assist = by;
     if (assist) assist.stats.assists++;
     if (attacker && attacker !== victim) {
       if (attacker.team !== victim.team) {
@@ -1469,7 +1475,7 @@ export class Match implements SimContext {
     this.dropBomb(victim);
     victim.kit = false;
     this.bus.emit('kill', {
-      victim, attacker, assist, weapon: info.weapon,
+      victim, attacker, assist, flashAssist, weapon: info.weapon,
       headshot: info.group === 'head',
       wallbang: info.wallbang ?? false,
       throughSmoke: info.throughSmoke ?? false,

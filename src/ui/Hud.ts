@@ -292,7 +292,7 @@ export class Hud {
     const [victim] = match.team('T');
     const was = this.match;
     this.match = match;
-    const kill = { victim, attacker, assist: match.team('CT')[1] ?? null, weapon: 'ak47', headshot: true, wallbang: true, throughSmoke: true, blind: true, dir: new Vector3(1, 0, 0) } as const;
+    const kill = { victim, attacker, assist: match.team('CT')[1] ?? null, flashAssist: true, weapon: 'ak47', headshot: true, wallbang: true, throughSmoke: true, blind: true, dir: new Vector3(1, 0, 0) } as const;
     this.topBar.build(match);
     this.feed.add(kill, victim);
     this.showDeath(kill);

@@ -272,6 +272,7 @@ export class GrenadeSystem {
       if (dur < 0.15 || ctx.now + dur < c.flashUntil) continue;
       c.flashStart = ctx.now;
       c.flashUntil = ctx.now + dur;
+      c.flashedBy = p.owner;
       // Nachylenie zaniku: biel trzyma się przez `full` sekund, potem równo gaśnie. Z daleka od razu jest słabsza.
       c.flashPower = (total / (total - full)) * Math.min(1, fall * 1.6);
       ctx.bus.emit('flashed', { who: c, amount: Math.min(1, dur / 2.6) });

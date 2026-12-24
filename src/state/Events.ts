@@ -16,7 +16,7 @@ export interface GameEvents {
   impact: { pos: Vector3; normal: Vector3; mat: SurfaceMat; exit: boolean };
   blood: { pos: Vector3; dir: Vector3; head: boolean };
   hurt: { victim: Combatant; attacker: Combatant | null; damage: number; group: HitGroup; armorHit: boolean; weapon: WeaponId | 'bomb' | 'fall' };
-  kill: { victim: Combatant; attacker: Combatant | null; assist: Combatant | null; weapon: WeaponId | 'bomb' | 'fall'; headshot: boolean; wallbang: boolean; throughSmoke: boolean; blind: boolean; dir: Vector3 };
+  kill: { victim: Combatant; attacker: Combatant | null; assist: Combatant | null; /** Asysta za oślepienie, a nie za obrażenia. */ flashAssist: boolean; weapon: WeaponId | 'bomb' | 'fall'; headshot: boolean; wallbang: boolean; throughSmoke: boolean; blind: boolean; dir: Vector3 };
   knife: { who: Combatant; stab: boolean; hit: 'none' | 'wall' | 'flesh' };
   dryFire: { who: Combatant };
   reload: { who: Combatant; weapon: GunId };

@@ -116,6 +116,8 @@ export interface Combatant {
   roundKills: number;
   roundDamage: number;
   flashUntil: number;
+  /** Kto oślepił; liczy się do asysty. */
+  flashedBy: Combatant | null;
   flashStart: number;
   flashPower: number;
   planting: number;
@@ -231,6 +233,7 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     roundKills: 0,
     roundDamage: 0,
     flashUntil: 0,
+    flashedBy: null,
     flashStart: 0,
     flashPower: 0,
     planting: 0,

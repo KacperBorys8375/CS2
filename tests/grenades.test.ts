@@ -340,4 +340,23 @@ describe('granaty przy ścianach', () => {
     }
     expect(bad).toEqual([]);
   });
+
+  it('kto oślepi wroga koledze, dostaje asystę', () => {
+    const { m } = puppetMatch({ teamSize: 2, friendlyFire: false });
+    run(m, 0.2);
+    const [me, mate] = m.team('T');
+    const [foe] = m.team('CT');
+    place(me, 48, 62, 0);
+    place(mate, 50, 62, 0);
+    place(foe, 48, 54, Math.PI);
+    const kills: { assist: unknown; flashAssist: boolean }[] = [];
+    m.bus.on('kill', (e) => kills.push(e));
+    foe.flashStart = m.now;
+    foe.flashUntil = m.now + 3;
+    foe.flashPower = 1;
+    foe.flashedBy = mate;
+    m.damage(foe, me, { amount: 500, group: 'chest', armorPen: 1, weapon: 'ak47', dir: new Vector3(0, 0, -1) });
+    expect(kills[0]).toMatchObject({ assist: mate, flashAssist: true });
+    expect(mate.stats.assists).toBe(1);
+  });
 });

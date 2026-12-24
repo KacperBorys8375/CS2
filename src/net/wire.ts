@@ -63,7 +63,7 @@ const EVENTS: Shape = {
   blood: { pos: c(vec), dir: c(vec), head: c(bool) },
   hurt: { victim: c(who), attacker: c(who), damage: c(int), group: c(group), armorHit: c(bool), weapon: c(weapon) },
   kill: {
-    victim: c(who), attacker: c(who), assist: c(who), weapon: c(weapon), headshot: c(bool), wallbang: c(bool), throughSmoke: c(bool), blind: c(bool), dir: c(vec),
+    victim: c(who), attacker: c(who), assist: c(who), flashAssist: c(bool), weapon: c(weapon), headshot: c(bool), wallbang: c(bool), throughSmoke: c(bool), blind: c(bool), dir: c(vec),
   },
   knife: { who: c(who), stab: c(bool), hit: c(knifeHit) },
   dryFire: { who: c(who) },
