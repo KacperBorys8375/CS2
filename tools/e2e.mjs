@@ -39,6 +39,7 @@ try {
   const gpu = await js(`(()=>{const g=document.createElement('canvas').getContext('webgl2');const e=g.getExtension('WEBGL_debug_renderer_info');return g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)})()`);
   console.log(`     GPU: ${gpu}`);
 
+  if (dev) check('lista widoczności pasuje do mapy', await js('!!game.world.views'), 'gdy nie: node tools/bake-visible.mjs');
   await clickText('Graj');
   check('mysz przejęta po „Graj”', await until(`document.pointerLockElement!==null`, 6000), await js(`__lock.join(', ')`));
   await sleep(700);

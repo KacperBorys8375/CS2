@@ -205,6 +205,7 @@ export class Game {
     this.gr.world.uVol.value = this.volume.texture;
     this.world = new MapBuilder(this.map);
     this.gr.scene.add(this.world.group);
+    this.gr.cull = (eye) => this.world.cull(eye);
     await this.world.bake(this.gr, (k) => step(0.14 + k * 0.42, 'Światło'));
     this.gr.bakeSun();
     await step(0.6, 'Modele');

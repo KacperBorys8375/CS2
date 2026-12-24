@@ -15,7 +15,8 @@ import { Leaves, buildProp, clothSheet } from './PropMeshes';
 import { buildSignAtlas } from './SignAtlas';
 import { SURFACES, bakeSurfaces, type SurfaceArrays, type SurfaceName } from './SurfaceBaker';
 import { WIND_GLSL, createDepthMaterial, createWorldMaterial, useSurfaces } from './WorldMaterial';
-import { WorldMesh } from './WorldMesh';
+import { VIEWS, ViewSets, signOf } from './ViewSets';
+import { WorldMesh, chunkKey } from './WorldMesh';
 
 /** Rozjaśnienie lakierowanych materiałów: tekstura lakieru ma ok. 60% jasności. */
 const LIFT: Partial<Record<TexName, number>> = { metal: 1.55, container: 2, planks: 1.5 };
@@ -38,6 +39,10 @@ let painted: { surf: SurfaceArrays; size: number } | null = null;
 
 export class MapBuilder {
   readonly group = new Group();
+  /** Kawałki mapy, które lista widoczności włącza razem: głębia i kolor tego samego miejsca albo liście. */
+  readonly pieces: Mesh[][] = [];
+  private views: ViewSets | null = null;
+  private shown = -1;
   readonly world = new WorldMesh();
   readonly rng = new Rng(77);
   readonly leaves = new Leaves();
@@ -440,6 +445,7 @@ export class MapBuilder {
       const m = new Mesh(g, mat);
       m.castShadow = true;
       this.group.add(pre, m);
+      this.pieces.push([pre, m]);
     }
     const d = this.decals;
     if (d?.index.length) {
@@ -461,14 +467,51 @@ export class MapBuilder {
           .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += wind(position, sway);');
       };
       this.owned.push(map, green);
-      const mesh = new Mesh(merge(this.leaves.list, ['position', 'normal', 'uv', 'color', 'sway']), green);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      this.group.add(mesh);
+      const palms = new Map<string, BufferGeometry[]>();
+      for (const g of this.leaves.list) {
+        g.computeBoundingSphere();
+        const { x, z } = g.boundingSphere!.center, key = chunkKey(x, z, 16);
+        palms.set(key, [...(palms.get(key) ?? []), g]);
+      }
+      for (const list of palms.values()) {
+        const mesh = new Mesh(merge(list, ['position', 'normal', 'uv', 'color', 'sway']), green);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        this.group.add(mesh);
+        this.pieces.push([mesh]);
+      }
     }
     for (const o of this.group.children) if (o.matrixAutoUpdate) {
       o.updateMatrix();
       o.matrixAutoUpdate = false;
+    }
+    await this.loadViews();
+  }
+
+  /** Odcisk podziału na kawałki, zapisywany razem z listą widoczności. */
+  get sign(): number {
+    return signOf(this.pieces.map((p) => p[0].geometry.getIndex()!.count));
+  }
+
+  private async loadViews(): Promise<void> {
+    try {
+      const { VIEWS: packed } = await VIEWS[this.map.id]();
+      if (packed.sign === this.sign) this.views = await ViewSets.unpack(packed);
+      else console.warn('Lista widoczności nie pasuje do mapy, uruchom: node tools/bake-visible.mjs');
+    } catch {
+      // Stara przeglądarka bez dekompresji: gra działa, tylko rysuje całą mapę.
+    }
+  }
+
+  /** Zostawia na scenie tylko kawałki widoczne z punktu `eye`. Bez punktu albo poza policzonym obszarem pokazuje wszystko. */
+  cull(eye: Vector3 | null): void {
+    const { views } = this;
+    const set = eye && views ? views.at(eye.x, eye.y, eye.z) : -1;
+    if (set === this.shown) return;
+    this.shown = set;
+    for (const [i, list] of this.pieces.entries()) {
+      const on = set < 0 || views!.has(set, i);
+      for (const m of list) m.visible = on;
     }
   }
 
@@ -493,7 +536,7 @@ export class MapBuilder {
     for (const m of this.materials) m.dispose();
     for (const o of this.owned) o.dispose();
     this.group.clear();
-    this.materials.length = this.owned.length = 0;
+    this.materials.length = this.owned.length = this.pieces.length = 0;
   }
 }
 

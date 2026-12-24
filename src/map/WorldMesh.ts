@@ -30,8 +30,10 @@ const slide = (band: number): number => {
   const s = Math.sin(band * 127.1 + 3.7) * 43758.5453;
   return s - Math.floor(s);
 };
-/** Bok kawałka mapy, który karta odrzuca w całości, gdy jest poza kadrem. */
-const CHUNK = 20;
+/** Bok kawałka mapy, który gra pomija w całości, gdy jest poza kadrem albo zasłonięty. Dalekie tło jest cięte grubiej. */
+const CHUNK = 8;
+const FAR_CHUNK = 80;
+export const chunkKey = (x: number, z: number, size = Math.max(Math.abs(x), Math.abs(z)) > 50 ? FAR_CHUNK : CHUNK): string => `${size}|${Math.floor(x / size)}|${Math.floor(z / size)}`;
 
 export class WorldMesh {
   private readonly pos: number[] = [];
@@ -204,9 +206,7 @@ export class WorldMesh {
     const cells = new Map<string, number[]>();
     for (let i = 0; i < this.idx.length; i += 3) {
       const at = (k: number): number => (this.pos[this.idx[i] * 3 + k] + this.pos[this.idx[i + 1] * 3 + k] + this.pos[this.idx[i + 2] * 3 + k]) / 3;
-      const x = at(0), z = at(2);
-      const size = Math.max(Math.abs(x), Math.abs(z)) > 50 ? CHUNK * 4 : CHUNK;
-      const key = `${size}|${Math.floor(x / size)}|${Math.floor(z / size)}`;
+      const key = chunkKey(at(0), at(2));
       let c = cells.get(key);
       if (!c) cells.set(key, (c = []));
       c.push(this.idx[i], this.idx[i + 1], this.idx[i + 2]);

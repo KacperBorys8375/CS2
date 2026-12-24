@@ -49,6 +49,7 @@ try {
     const n = await js('game.match.combatants.length');
     check(`tryb ${name}`, on && (players ? n === players : n > 1), `${n} zawodników, start po ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     if (!on) break;
+    if (!(await js('!!game.world.views'))) check('  lista widoczności pasuje do mapy', false, 'uruchom node tools/bake-visible.mjs');
     if (id === 'retake') {
       check('  bomba już leży, trzy karty na ekranie', await until(`game.match.bomb.state==='planted'&&document.querySelectorAll('.offer.on .offer-card').length===3`, 3000));
       const other = (await js('game.match.human.pick')) === 1 ? 2 : 1;

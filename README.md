@@ -142,6 +142,7 @@ npm run e2e
 | --- | --- |
 | `npm run sim -- hard 1,2,3 24 wingman arena` | Całe mecze botów bez grafiki i statystyki balansu: poziom, ziarna, a opcjonalnie rundy (albo sekundy), tryb i mapa |
 | `npx tsx tools/lineups.ts arena` | Dobiera kąty rzutów do nauki i sprawdza granaty botów po zmianach mapy |
+| `node tools/bake-visible.mjs` | Lista widoczności map: gra nie rysuje tego, czego z danego miejsca nie widać. Uruchom po każdej zmianie brył; `CHECK=1` tylko sprawdza |
 | `node tools/e2e-modes.mjs` | Każdy tryb uruchomiony w przeglądarce, przejęcie bota, strzał z każdej broni, profil |
 | `node tools/e2e-net.mjs` | Dwóch graczy w dwóch kartach: pokój, link, ruch, strzały, czat, powrót po odświeżeniu |
 | `node tools/e2e-net-modes.mjs` | Dwóch graczy w każdym trybie sieciowym i na obu mapach |

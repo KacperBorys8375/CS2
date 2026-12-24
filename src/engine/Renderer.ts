@@ -82,6 +82,9 @@ export class GameRenderer {
   private time = 0;
   drawViewmodel = true;
   stage: Stage | null = null;
+  /** Ukrywa kawałki mapy niewidoczne z podanego punktu; `null` pokazuje całą. */
+  cull: ((eye: Vector3 | null) => void) | null = null;
+  private warming = false;
   front: Front | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -187,6 +190,7 @@ export class GameRenderer {
   bakeSun(): void {
     const r = this.renderer;
     this.world.uSunMap.value = null;
+    this.cull?.(null);
     const hidden: Object3D[] = [];
     for (const o of this.scene.children)
       if (o.visible && !o.userData.world && !(o as DirectionalLight).isLight) {
@@ -369,6 +373,7 @@ export class GameRenderer {
     await Promise.all(ready);
     // Sterownik kończy pracę dopiero przy pierwszym rysowaniu, więc jedna klatka naprawdę rysuje wszystko:
     // także obiekty ukryte, poza kadrem i pule z zerem instancji (łuski, dziury po kulach, iskry).
+    this.cull?.(null);
     const undo: (() => void)[] = [];
     // W menu broni nie widać, ale jej cień też ma własne shadery.
     const { drawViewmodel } = this;
@@ -392,7 +397,9 @@ export class GameRenderer {
         undo.push(() => (g.instanceCount = 0));
       }
     });
+    this.warming = true;
     this.render();
+    this.warming = false;
     // Przy niskiej jakości okluzji nie widać, ale jej shadery mają czekać gotowe na zmianę ustawień.
     if (!PRESETS[this.quality].contact) this.occlude();
     for (const f of undo) f();
@@ -412,6 +419,7 @@ export class GameRenderer {
       this.post.present(this.time, EXPOSURE);
       return;
     }
+    this.cull?.(this.warming ? null : this.camera.position);
     this.scene.updateMatrixWorld();
     const w = this.world;
     let n = 0;
