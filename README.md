@@ -57,8 +57,35 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 Pokój ma wybór trybu i mapy (wszystkie poza strzelnicą). Do 10 graczy i kilku obserwatorów, wolne miejsca zajmują boty. Po odświeżeniu strony gracz wraca na swoje miejsce.
 
 - **Sieć lokalna:** zapora Windows pyta przy pierwszym uruchomieniu, czy przepuścić Node.js. Trzeba się zgodzić dla sieci prywatnej.
-- **Internet:** potrzebny jest serwer z publicznym adresem albo przekierowanie portu. Za reverse proxy trzeba przepuścić WebSocket pod ścieżką `/mp`.
+- **Internet:** patrz [Gra przez internet](#gra-przez-internet).
 - **Oszukiwanie:** o ruchu, trafieniach i pieniądzach decyduje serwer, ale pozycje wszystkich graczy trafiają do każdej przeglądarki. Zmodyfikowany klient mógłby więc pokazać wrogów za ścianą.
+
+## Gra przez internet
+
+GitHub tylko przechowuje kod. Żeby znajomi mogli wejść z dowolnego miejsca, gra musi gdzieś działać. Są dwie drogi.
+
+### Na jeden wieczór, bez serwera
+
+Gra działa na Twoim komputerze, a tunel Cloudflare daje jej tymczasowy adres HTTPS. Potrzebny jest program `cloudflared` (`winget install Cloudflare.cloudflared`).
+
+1. W pierwszym oknie: `npm run build`, potem `npm start`.
+2. W drugim: `cloudflared tunnel --url http://localhost:8080`.
+3. Otwórz adres `https://….trycloudflare.com`, który się wypisze, załóż pokój i wyślij link. Adres wygasa po zamknięciu tunelu.
+
+### Na stałe: Coolify albo Docker
+
+**Coolify:** nowy zasób z tego repozytorium, *Build Pack* `Dockerfile`, port `8080`, własna domena z HTTPS, *Health Check* na `/health`. WebSocket nie wymaga dodatkowych ustawień.
+
+**Sam Docker:** `docker compose up -d --build` uruchamia grę na porcie 8080 (inny: zmienna `PORT`). HTTPS dokłada serwer proxy, który musi przepuszczać WebSocket pod `/mp` i przekazywać nagłówek `Host` albo `X-Forwarded-Host`.
+
+### Co warto wiedzieć
+
+- **HTTPS jest potrzebny** do kopiowania linku jednym kliknięciem i blokady klawiszy w pełnym ekranie. Bez niego gra też działa.
+- **Jedna kopia serwera:** pokoje żyją w pamięci procesu, więc nie uruchamiaj kilku kopii naraz. Restart lub wdrożenie nowej wersji kończy trwające mecze.
+- **Bez kont i haseł:** kto zna adres, ten może zagrać. Pokój „Tylko z kodem” nie pokazuje się na liście.
+- **Postępy** (poziom, skrzynki, skiny) zapisują się w przeglądarce, osobno dla każdego adresu gry.
+- **Limity:** 40 pokoi, 200 połączeń, 24 z jednego adresu.
+- `npm run check:server -- https://adres-gry` sprawdza działający serwer. `node tools/lag-proxy.mjs` udaje wolne łącze do testów.
 
 ## Sterowanie
 

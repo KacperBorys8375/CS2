@@ -1,0 +1,38 @@
+# Po każdej zmianie: typy, testy, build i prawdziwy start serwera, także z obrazu Dockera.
+name: Sprawdzenie
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - run: npm run check:server
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: docker build -t piaskowiec .
+      - run: docker run -d --name gra -p 8080:8080 piaskowiec
+      - run: npm run check:server -- http://127.0.0.1:8080
+      - name: Stan kontenera i logi
+        if: always()
+        run: docker inspect -f '{{.State.Status}}' gra && docker logs gra

@@ -1,0 +1,8 @@
+# Gra na jednym porcie: strona i mecze sieciowe. HTTPS dokłada Coolify, Caddy albo inny serwer proxy.
+services:
+  piaskowiec:
+    build: .
+    image: piaskowiec
+    ports:
+      - "${PORT:-8080}:8080"
+    restart: unless-stopped

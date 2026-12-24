@@ -57,6 +57,12 @@ const server = createServer((req, res) => {
     return;
   }
   const path = (req.url ?? '/').split('?')[0];
+  // Dla Dockera i Coolify: czy proces żyje i ile się na nim dzieje.
+  if (path === '/health') {
+    const body = JSON.stringify({ ok: true, players: game.host.clientCount, rooms: game.host.rooms.size, uptime: Math.round(process.uptime()) });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
   const a = assets.get(path === '/' ? '/index.html' : path);
   if (!a) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Nie ma takiej strony');

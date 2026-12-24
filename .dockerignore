@@ -1,0 +1,9 @@
+.git
+.github
+.claude
+node_modules
+dist
+dist-server
+tools
+*.md
+*.log

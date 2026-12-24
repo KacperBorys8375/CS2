@@ -10,6 +10,8 @@ import { Host, type Conn } from '../src/net/Host';
 const PING_MS = 10_000;
 /** Najdłuższa poprawna wiadomość od klienta to tekst JSON; komendy mają kilkadziesiąt bajtów. */
 const MAX_PAYLOAD = 4096;
+/** Tyle połączeń naraz z jednego adresu: wystarczy na dom lub biuro, a jedna osoba nie zajmie całego serwera. */
+const MAX_PER_IP = 24;
 
 /** Adresy tego komputera w sieci lokalnej, bez kart wirtualnych. */
 export function lanAddresses(): string[] {
@@ -21,7 +23,21 @@ export function lanAddresses(): string[] {
   return out;
 }
 
-const isLoopback = (ip: string | undefined): boolean => ip !== undefined && /^(::1|(::ffff:)?127\.)/.test(ip);
+/** Adres należy do tej maszyny albo sieci prywatnej, czyli mógł tak wejść nasz serwer proxy. */
+const isPrivate = (ip: string): boolean => /^(::1$|f[cd]|(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.))/i.test(ip);
+
+/** Adres gracza. Nagłówkowi od proxy wierzymy tylko wtedy, gdy połączenie przyszło z sieci prywatnej: ostatni wpis dopisał nasz serwer proxy. */
+function clientIp(req: IncomingMessage): string {
+  const ip = req.socket.remoteAddress ?? '';
+  const via = req.headers['x-forwarded-for'];
+  return (isPrivate(ip) && typeof via === 'string' && via.split(',').pop()!.trim()) || ip;
+}
+
+/** Host, który gracz ma w pasku adresu; za proxy zna go tylko nagłówek. */
+function shownHost(req: IncomingMessage): string {
+  const forwarded = req.headers['x-forwarded-host'];
+  return (typeof forwarded === 'string' && forwarded.split(',')[0].trim()) || (req.headers.host ?? '');
+}
 
 /** Strona z innej domeny nie może po cichu połączyć przeglądarki gracza z tym serwerem. */
 function sameOrigin(req: IncomingMessage): boolean {
@@ -51,26 +67,37 @@ export function attach(server: Server, exclusive = false): Attached {
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
 
-  /** Na localhost link z paska adresu nic nie da znajomym — podpowiadamy adres w sieci albo mówimy, że go nie ma. */
+  /** Na localhost link z paska adresu nic nie da znajomym — podpowiadamy adres w sieci albo mówimy, że go nie ma. Przez tunel lub proxy adres w pasku jest już dobry. */
   const lan = (req: IncomingMessage): string[] | null => {
     const at = server.address();
-    if (!isLoopback(req.socket.remoteAddress) || !at || typeof at === 'string') return null;
+    if (!/^(localhost|127\.[\d.]+|\[::1\])(:\d+)?$/i.test(shownHost(req)) || !at || typeof at === 'string') return null;
     if (at.address !== '::' && at.address !== '0.0.0.0') return [];
     return lanAddresses().map((ip) => `http://${ip}:${at.port}`);
   };
 
+  const perIp = new Map<string, number>();
+  const count = (ip: string, by: number): void => {
+    const n = (perIp.get(ip) ?? 0) + by;
+    if (n > 0) perIp.set(ip, n);
+    else perIp.delete(ip);
+  };
+
+  const refuse = (socket: Duplex, status: string): void => {
+    socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  };
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const path = (req.url ?? '').split('?')[0];
     if (!path.endsWith('/mp')) {
       if (exclusive) socket.destroy();
       return;
     }
-    if (!sameOrigin(req)) {
-      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      return;
-    }
+    if (!sameOrigin(req)) return refuse(socket, '403 Forbidden');
+    const ip = clientIp(req);
+    if ((perIp.get(ip) ?? 0) >= MAX_PER_IP) return refuse(socket, '429 Too Many Requests');
     wss.handleUpgrade(req, socket, head, (ws) => {
       req.socket.setNoDelay(true);
+      count(ip, 1);
+      ws.on('close', () => count(ip, -1));
       open(ws, lan(req));
     });
   };
