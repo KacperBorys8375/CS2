@@ -354,6 +354,41 @@ describe('uczciwość', () => {
     expect(hidden).toBeGreaterThan(5);
   });
 
+  it('CT oddają zalany bombsite i odbijają go razem, a bez podłożenia wracają na stanowiska', () => {
+    const m = played({ playerTeam: 'T' });
+    const command = m.director.command.bind(m.director);
+    m.director.command = (c, dt) => (c.team === 'CT' ? command(c, dt) : { ...createCmd(), yaw: c.yaw });
+    const cts = m.team('CT');
+    for (const c of cts) m.director.bots.get(c.id)!.diff.discipline = 3;
+    run(m, 6);
+    // Cała drużyna T stoi na A, a strzały nikogo nie zabijają: liczy się sama decyzja.
+    const goal = map.plantSpots.A[0];
+    m.team('T').forEach((c, i) => place(c, goal.x + 48 + (i % 3) * 1.4 - 1.4, goal.z + 48 + (i > 2 ? 1.4 : 0), 0, goal.y));
+    const keep = (): void => {
+      for (const c of m.combatants) c.hp = 100;
+    };
+    const orders = (): string[] => cts.map((c) => m.director.bots.get(c.id)!.order.kind);
+    let back = false;
+    for (let i = 0; i < 64 * 15 && !back; i++) {
+      keep();
+      m.tick(DT);
+      back = orders().every((k) => k === 'goto');
+    }
+    expect(back).toBe(true);
+    // Czekają przed bombsite'em, a nie wchodzą po jednym.
+    for (let i = 0; i < 64 * 9; i++) {
+      keep();
+      m.tick(DT);
+    }
+    const near = cts.filter((c) => flat(c.body.pos, goal) < 9).length;
+    expect(near).toBeLessThanOrEqual(1);
+    for (let i = 0; i < 64 * 30 && !orders().includes('hold'); i++) {
+      keep();
+      m.tick(DT);
+    }
+    expect(orders()).toContain('hold');
+  });
+
   it('pojedynek: bot nie kampi — sam szuka gracza albo podkłada bombę', () => {
     for (const side of ['T', 'CT'] as const) {
       const m = played({ mode: 'duel', playerTeam: side, seed: 11 });

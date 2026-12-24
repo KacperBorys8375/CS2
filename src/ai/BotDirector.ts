@@ -268,6 +268,8 @@ export class BotDirector {
     this.savingT = false;
     this.saveKeyT = '';
     this.retake = false;
+    this.ceded = null;
+    this.cedeKey = '';
     this.shiftAt.clear();
     this.sightings = [];
     this.spotOf.clear();
@@ -1013,6 +1015,36 @@ export class BotDirector {
 
   // --- antyterroryści ---------------------------------------------------------------------
 
+  /** Bombsite oddany atakującym: obrońcy cofają się i odbijają go razem, zamiast ginąć po jednym. */
+  private ceded: SiteId | null = null;
+  private cededUntil = 0;
+  /** Decyzja zapada raz na każdą liczebność, a nie co tick. */
+  private cedeKey = '';
+
+  private shouldCede(hot: SiteId, attackers: number, bots: Bot[]): boolean {
+    const { match } = this;
+    const near = bots.filter((b) => this.areaOf(b.c.body.pos) === hot);
+    const key = `${hot}${attackers}:${near.length}`;
+    if (key === this.cedeKey) return false;
+    this.cedeKey = key;
+    // Z graczem na bombsite'cie nikt go nie zostawia, a na małej mapie nie ma dokąd się cofnąć.
+    if (match.map.siteIds.length < 2 || this.humansIn('CT').some((c) => this.areaOf(c.body.pos) === hot)) return false;
+    return attackers - near.length >= 2 && match.rng.chance(0.1 + 0.35 * (near[0] ?? bots[0]).diff.discipline);
+  }
+
+  private cede(site: SiteId, bots: Bot[]): void {
+    const { match } = this;
+    this.ceded = site;
+    this.cededUntil = match.now + match.rng.range(16, 24);
+    this.retake = false;
+    const look = match.map.plantSpots[site][0].clone();
+    look.y += 1.5;
+    for (const b of bots) {
+      if (b.c.body.pos.distanceTo(look) > 24) this.sendRetake(b, site);
+      else b.setOrder({ kind: 'goto', pos: match.map.spawns.CT[b.c.id % match.map.spawns.CT.length].pos.clone(), look, quiet: false });
+    }
+  }
+
   private updateDefence(): void {
     const { match } = this;
     const now = match.now;
@@ -1043,6 +1075,7 @@ export class BotDirector {
         }
       }
       const o = b.order;
+      if (this.ceded && o.kind === 'goto' && !b.lost) continue;
       if (o.kind === 'goto' && !b.lost) {
         // Wypad: po dojściu chwila nasłuchu i z powrotem.
         const until = this.shiftAt.get(b.c.id) ?? 0;
@@ -1067,7 +1100,13 @@ export class BotDirector {
     const ordered = this.orders.site.CT;
     if (ordered && count[ordered === 'A' ? 'B' : 'A'] < 3) return;
     const hot: SiteId | null = count.A >= 2 && count.A > count.B ? 'A' : count.B >= 2 && count.B > count.A ? 'B' : null;
+    if (this.ceded) {
+      if (now < this.cededUntil && match.bomb.state !== 'dropped') return;
+      this.ceded = null;
+      for (const b of bots) if (b.order.kind === 'goto') this.giveSpot(b, this.homeArea.get(b.c.id) ?? 'MID', 'hold');
+    }
     if (hot) this.throwSupport(bots, 'CT', hot);
+    if (hot && count[hot] >= 3 && this.shouldCede(hot, count[hot], bots)) return this.cede(hot, bots);
     if (hot && now - this.rotatedAt > 2) {
       const away = bots.filter((b) => b.order.kind === 'hold' && b.order.spot.area !== hot && !b.busy);
       const anchor = count[hot] >= 4 ? 0 : 1;
@@ -1119,8 +1158,7 @@ export class BotDirector {
     if (match.world.clear(e1.copy(p).setY(p.y + 1.6), v.copy(q).setY(q.y + 0.25), SOLID_SIGHT)) this.bombSeen = this.comms.say(b, 'bombDown', q);
   }
 
-  private sendRetake(b: Bot): void {
-    const site = this.match.bomb.site!;
+  private sendRetake(b: Bot, site = this.match.bomb.site!): void {
     const spots = this.match.map.plantSpots[site];
     const p = this.match.rng.pick(spots).clone();
     const look = this.match.rng.pick(this.match.map.spots.filter((s) => s.area === site && s.use.includes('post'))).pos.clone();
