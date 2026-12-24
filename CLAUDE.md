@@ -2,7 +2,7 @@
 
 stan: 2026-12-24
 
-Taktyczny FPS w przeglądarce, sześć trybów i dwie mapy (TypeScript, Vite, Three.js) z botami i grą przez sieć (Node, `ws`). Uruchamianie, sterowanie i lista narzędzi: `README.md`.
+Taktyczny FPS w przeglądarce, dziewięć trybów i dwie mapy (TypeScript, Vite, Three.js) z botami i grą przez sieć (Node, `ws`). Uruchamianie, sterowanie i lista narzędzi: `README.md`.
 
 ## Architektura
 
@@ -14,6 +14,8 @@ Taktyczny FPS w przeglądarce, sześć trybów i dwie mapy (TypeScript, Vite, Th
 - Klient liczy stały krok 128 Hz z interpolacją pozycji; kąty kamery stosowane są natychmiast. Sieć, testy i symulacje używają 64 Hz.
 - Menu główne to prawdziwy mecz botów w tle.
 - Tryby opisuje tabela `state/Modes.ts`; reszta kodu pyta o jej pola (`bomb`, `respawn`, `freeBuy`), a nie o nazwę trybu.
+- Przetrwanie: skład i siła fal siedzą w `state/Waves.ts`, strony mają różną liczbę miejsc (`seatsOf`). Atuty: `state/Perks.ts`, kolejność `PERKS` jest częścią protokołu (najwyżej 16). Kafelki do wyboru po obu stronach obsługuje ten sam mechanizm co zestawy w Odbijaniu.
+- Skrzynki: czysta logika w `state/Crates.ts`, stan w profilu (`loot`). Wynik losowania zapisuje się przed animacją. Kolekcja trzyma pola `id` z `Skins.ts`, więc nie wolno ich zmieniać. Skrzynki daje wyłącznie skończony mecz.
 - Przejęcie bota: `Combatant.pilot` wskazuje człowieka prowadzącego cudze ciało. Zabójstwa i pieniądze idą na konto człowieka, a ciało wraca do bota w nowej rundzie.
 - Mapy budują pliki w `map/maps` narzędziami z `MapKit`. `Game.map` to stały obiekt, którego zawartość podmienia `stage()`, więc nikt nie może trzymać kopii jego pól.
 - `Skins.ts` to sam wygląd (noże, malowania, rękawice) bez wpływu na symulację. Kolejność `SKINS` i `GLOVES` jest częścią protokołu i zapisu ustawień: nowe pozycje dopisuj na końcu.
@@ -26,6 +28,8 @@ Taktyczny FPS w przeglądarce, sześć trybów i dwie mapy (TypeScript, Vite, Th
 - Rozrzut strzału pochodzi z `cmdSeed`, żeby klient i serwer wylosowały to samo. Nie używaj `Math.random()` w symulacji.
 - `PROTOCOL` sam się zmienia, gdy przybywa zdarzeń, broni lub przedmiotów. Po zmianie zapisu istniejącego pola podbij `FORMAT` w `net/wire.ts`.
 - Pod `npm run dev` kod serwera gry przeładowuje wtyczka w `vite.config.ts`. Bez niej przeglądarka dostawała nowy format, a serwer mówił starym („Offset is outside the bounds”).
+- Własną postać odpychamy od **przewidywanego** miejsca innych (`foresee`), a nie od tego, które widać. Odpychanie od pozycji z ekranu dawało przy łączu 100 ms przeskoki kamery nawet o 0,8 m.
+- Serwer porównuje `Origin` z `Host` albo `X-Forwarded-Host`; proxy bez żadnego z nich da graczom błąd 403. Pokoje żyją w pamięci jednego procesu, więc nie wolno uruchamiać kilku kopii.
 - Pozycje wszystkich graczy trafiają do każdego klienta, więc wallhack jest technicznie możliwy.
 
 ### Grafika
@@ -91,8 +95,11 @@ Taktyczny FPS w przeglądarce, sześć trybów i dwie mapy (TypeScript, Vite, Th
 - `node tools/e2e-modes.mjs` przechodzi wszystkie tryby, przejęcie bota i strzał z każdej broni; `tools/e2e-net.mjs` grę dwóch osób, a `tools/e2e-net-modes.mjs` pozostałe tryby sieciowe. Wszystkie potrzebują działającego `npm run dev`. Przed odczytem stanu drugiej karty wyciągnij ją na wierzch, bo w tle pokazuje stary obraz.
 - Wyniki FPS skaczą między uruchomieniami o kilkanaście procent (temperatura, inne programy). Wersje porównuj naprzemiennie, a nie z liczbą sprzed godziny.
 - Czekanie na kartę (`readPixels`) po każdej klatce zawyża koszt 2–3 razy, bo karta zwalnia zegar. `meas()` w `tools/browser-debug.js` czeka co 10 klatek.
+- Zmiany w sieci sprawdzaj też z opóźnieniem: `node tools/lag-proxy.mjs 8934 5173`, a potem `tools/e2e-net.mjs http://localhost:8934`. Na samym localhost błędy przewidywania się nie pokazują.
+- Obraz Dockera buduje i uruchamia GitHub po każdej zmianie na `main` (`.github/workflows`). Lokalnie serwer sprawdza `npm run check:server` po `npm run build`.
 - `tools/browser-debug.js` daje w konsoli pomocniki do ręcznego krokowania klatek, ustawiania postaci i broni.
 - Główny `tsconfig` nie ma typów Node, więc testy nie mogą importować `node:*`. Kod serwera sprawdza `tsconfig.server.json`; `npm run typecheck` robi oba.
 - Po zmianach mapy, broni albo AI uruchom `npm run sim` na kilku ziarnach. Punkt odniesienia dla trybu klasycznego (udział rund wygranych przez T): Rekrut 41%, Weteran 52%, Elita 57%, Global 55%. Im lepsze boty, tym mniej daje obrona kąta. Przewagę wyrównuje zmiana stron. Cztery ziarna to za mało: wynik waha się wtedy o ±10 punktów.
+- Punkty odniesienia nowych trybów: Odbijanie ok. 50% dla każdej strony, Atuty 56% dla T (zabójstwa do śmierci na atut 0,88–1,22), Przetrwanie bez człowieka zwykle 5–6 fal.
 - Porównując dwie wersje, rób przerwy na ostygnięcie i mierz na zmianę. Rozgrzany laptop dał kolejno 90, 83 i 70 FPS tej samej wersji. Ile kosztuje sama geometria, widać w malutkim oknie (np. 400×300).
 - `node tools/shots.mjs katalog n_site high 1600 900 "http://localhost:5173/?mapa=arena"` robi zrzuty Areny; bez tego dopisku widoki `n_*` pokazują Piaskowiec.
