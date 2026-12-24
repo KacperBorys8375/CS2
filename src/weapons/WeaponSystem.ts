@@ -378,6 +378,14 @@ function dropActive(ctx: SimContext, c: Combatant): void {
     ctx.dropBomb(c);
     return;
   }
+  if (isNade(a.active)) {
+    const kind = a.active;
+    if (a.nadeState !== 0 || a.nades[kind] === 0) return;
+    a.nades[kind]--;
+    ctx.drop(c, kind);
+    if (a.nades[kind] === 0) switchTo(ctx, c, bestWeapon(c));
+    return;
+  }
   const g = activeGun(c);
   if (!g) return;
   for (const s of GUN_SLOTS) if (a[s] === g) a[s] = null;

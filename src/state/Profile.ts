@@ -286,7 +286,7 @@ export class Profile {
     const { skill } = match.config;
     this.factor = skill === undefined ? FACTOR[match.config.difficulty] : FACTOR.easy + (skill / 3) * (FACTOR.expert - FACTOR.easy);
     this.roundKills = this.alone = 0;
-    this.streaks = new Streaks(match.mode);
+    this.streaks = new Streaks(match.rules);
     this.base = null;
     if (match.director.study) {
       this.feud = new Feud(match);
@@ -294,6 +294,8 @@ export class Profile {
     }
     // W grze sieciowej gracz pojawia się dopiero z pierwszą migawką, a w trakcie meczu może mieć już dorobek.
     const player = (): Combatant | null => {
+      // Rozgrzewka się nie liczy, a dorobek zeruje się dopiero po niej.
+      if (match.phase === 'warmup') return null;
       if (match.me && !this.base) this.base = { ...match.me.stats };
       return match.human;
     };

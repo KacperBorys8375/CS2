@@ -118,6 +118,25 @@ export function molotov(lod: boolean): Spec {
   return { ...p, ...none(), muzzle: [0, 0.12], eject: [0, 0, 0], grip: { f: 0, y: -0.02, tilt: 0, w: 0.062, d: 0.062 }, hold: null };
 }
 
+/** Zestaw do rozbrajania: rozłożony pokrowiec ze szczypcami i śrubokrętem. Leży na boku jak broń, więc jego płaszczyzną jest f–y. */
+export function kit(lod: boolean): Spec {
+  const p = parts(lod);
+  const b = p.body;
+  const cloth: Surf = { c: 0x2f4a5c, r: 0.92, m: 0, t: TEX.cloth, w: 0 };
+  const grip: Surf = { c: 0xb5311f, r: 0.6, m: 0, t: TEX.rubber, w: 0 };
+  b.box(0, 0, 0, 0.27, 0.17, 0.016, cloth, { b: 0.005, r: 0.012 });
+  b.box(-0.03, -0.045, 0.012, 0.17, 0.05, 0.02, tint(M.poly, 0x24394a), { b: 0.004, r: 0.008 });
+  // Szczypce: dwie rękojeści, zawias i szczęki.
+  for (const s of [-1, 1]) {
+    b.box(-0.045, 0.03 + s * 0.019, 0.02, 0.115, 0.014, 0.014, grip, { b: 0.004, r: 0.005, pitch: s * 0.13 });
+    b.box(0.066, 0.03 + s * 0.007, 0.02, 0.05, 0.012, 0.011, M.bright, { b: 0.002, pitch: s * -0.12 });
+  }
+  b.box(0.025, 0.03, 0.02, 0.026, 0.026, 0.015, M.steel, { b: 0.004, r: 0.01 });
+  b.box(-0.055, -0.045, 0.026, 0.075, 0.016, 0.016, tint(M.poly, 0xc99a1e), { b: 0.004, r: 0.006 });
+  b.box(0.03, -0.045, 0.026, 0.1, 0.005, 0.005, M.bright, { b: 0.001 });
+  return { ...p, ...none(), muzzle: [0, 0], eject: [0, 0, 0], grip: { f: 0, y: 0, tilt: 0, w: 0.1, d: 0.1 }, hold: null };
+}
+
 export function c4(lod: boolean): Spec {
   const p = parts(lod);
   const b = p.body;

@@ -150,7 +150,7 @@ export class Feud {
     const { bus } = match;
     bus.on('kill', ({ victim, attacker, weapon }) => {
       const me = match.human;
-      if (!me || !attacker || attacker.team === victim.team) return;
+      if (!me || !attacker || attacker.team === victim.team || match.phase === 'warmup') return;
       if (attacker === me && !victim.human) {
         this.of(victim).me++;
         if (victim === match.rival) this.fell(victim);

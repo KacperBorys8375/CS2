@@ -6,6 +6,7 @@ import type { WeaponId } from '../weapons/WeaponDefs';
 import type { MapDef } from '../map/MapData';
 import type { Combatant, GunState } from './Combatant';
 import type { EventBus, HitGroup } from './Events';
+import type { DropItem } from './Match';
 import type { Vector3 } from 'three';
 
 export interface DamageInfo {
@@ -31,5 +32,6 @@ export interface SimContext {
   readonly grenades: GrenadeSystem;
   damage(victim: Combatant, attacker: Combatant | null, info: DamageInfo): void;
   dropGun(c: Combatant, gun: GunState): void;
+  drop(c: Combatant, item: DropItem): void;
   dropBomb(c: Combatant): void;
 }

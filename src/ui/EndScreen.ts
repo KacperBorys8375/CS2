@@ -1,5 +1,4 @@
 /** Koniec meczu: wynik, wyróżnienia i pełna tabela. */
-import type { Combatant } from '../state/Combatant';
 import type { Reward } from '../state/Crates';
 import type { Clip } from '../replay/Highlights';
 import type { Match } from '../state/Match';
@@ -10,7 +9,8 @@ import { medalRow } from './Medal';
 import { levelBadge, xpBar } from './ProfilePage';
 import { rankChange } from './RankCard';
 import { rivalResult } from './RivalCard';
-import { adr, boardBody, hsRate, rankOf, roundsPlayed } from './Scoreboard';
+import { accolades } from './Accolades';
+import { boardBody } from './Scoreboard';
 
 export class EndScreen {
   readonly root = el('div', 'end');
@@ -86,22 +86,6 @@ export class EndScreen {
 
 /** Do pięciu wyróżnień, każde dla innego zawodnika. */
 function awards(match: Match): HTMLElement[] {
-  const rounds = roundsPlayed(match);
-  // Bez rund średnia na rundę nic nie mówi, więc podajemy sumę obrażeń.
-  const dealt = (c: Combatant): string => (match.mode.respawn ? `${Math.round(c.stats.damage)} obrażeń` : `ADR ${adr(c, rounds)}`);
-  const taken = new Set<Combatant>();
-  const out: HTMLElement[] = [];
-  const give = (title: string, icon: string, score: (c: Combatant) => number, text: (c: Combatant) => string, min = 1): void => {
-    const best = rankOf(match.mode.waves ? match.team('CT') : match.combatants).filter((c) => !taken.has(c)).reduce<Combatant | null>((a, c) => (score(c) >= min && (!a || score(c) > score(a)) ? c : a), null);
-    if (!best) return;
-    taken.add(best);
-    out.push(el('div', `award${out.length ? '' : ' first'}`, avatar(best), el('div', '', el('small', '', svg(icon), title), el('b', best.team.toLowerCase(), best.name), el('span', '', text(best)))));
-  };
-  const count = (n: number, one: string, few: string, many: string): string => `${n} ${plural(n, one, few, many)}`;
-  give('Gracz meczu', ICON.star, (c) => c.stats.kills * 100 + c.stats.damage / 100, (c) => `${count(c.stats.kills, 'zabójstwo', 'zabójstwa', 'zabójstw')}, ${dealt(c)}`);
-  give('Najwięcej obrażeń', ICON.blast, (c) => c.stats.damage, dealt);
-  give('Najcelniejszy', ICON.head, (c) => (c.stats.kills >= 5 ? c.stats.headshots / c.stats.kills : 0), (c) => `${hsRate(c)} headshotów`, 0.01);
-  give('Wsparcie', ICON.person, (c) => c.stats.assists, (c) => count(c.stats.assists, 'asysta', 'asysty', 'asyst'));
-  give('Saper', ICON.bomb, (c) => c.stats.plants + c.stats.defuses, (c) => [c.stats.plants && `podłożone: ${c.stats.plants}`, c.stats.defuses && `rozbrojone: ${c.stats.defuses}`].filter(Boolean).join(', '));
-  return out;
+  return [...accolades(match, match.rules.waves ? match.team('CT') : match.combatants)].slice(0, 5).map(([c, a], i) =>
+    el('div', `award${i ? '' : ' first'}`, avatar(c), el('div', '', el('small', '', svg(a.icon), a.title), el('b', c.team.toLowerCase(), c.name), el('span', '', a.text))));
 }

@@ -118,9 +118,10 @@ export class Net {
   readonly host: Host;
   readonly clients: FakeClient[] = [];
 
-  constructor(seed = 3) {
+  constructor(seed = 3, opening = false) {
     const r = new Rng(seed);
     this.host = new Host(() => ({ map, nav }), () => r.next());
+    this.host.opening = opening;
   }
 
   join(name: string, link: Link = { lag: 0.05, jitter: 0 }, token = name): FakeClient {

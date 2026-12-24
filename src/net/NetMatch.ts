@@ -6,11 +6,12 @@ import { Vector3 } from 'three';
 import { Rng, clamp, wrapAngle } from '../engine/math';
 import type { MapDef } from '../map/MapData';
 import type { NavGrid } from '../map/NavGrid';
-import { freshGun, type Combatant, type GunState, type UserCmd } from '../state/Combatant';
+import { freshGun, type Combatant, type UserCmd } from '../state/Combatant';
 import { denyReason, unused, type ItemId } from '../state/Economy';
 import type { GameEvents } from '../state/Events';
 import { Match, type Drop } from '../state/Match';
 import { HE_CLEAR, type Projectile } from '../weapons/Grenades';
+import { isGun } from '../weapons/WeaponDefs';
 import { bestWeapon, switchTo } from '../weapons/WeaponSystem';
 import { Writer, type Reader } from './bytes';
 import { MOTION, POS_SCALE, PUBLIC, SELF, YAW_FIELD, apply, readDelta } from './fields';
@@ -19,8 +20,6 @@ import {
   type DropState, type EventName, type NetCmd, type ProjState, type WireEvent, type Zones,
 } from './wire';
 import type { NetMatchInit, RosterEntry } from './messages';
-
-
 
 interface Frame {
   now: number;
@@ -78,12 +77,12 @@ export class NetMatch extends Match {
   private jitter = 0;
   /** Zabici przeze mnie: giną od razu, choć ich odtwarzany obraz jest jeszcze sprzed strzału. */
   private readonly killedAt = new Map<number, number>();
-  private readonly gunPool = new Map<number, Drop>();
+  private readonly dropPool = new Map<number, Drop>();
   private readonly writer = new Writer();
   private readonly cmdRng = new Rng(1);
 
   constructor(map: MapDef, nav: NavGrid, init: NetMatchInit, private readonly clock: () => number = () => performance.now() / 1000) {
-    super(map, nav, { playerTeam: null, playerName: '', difficulty: init.difficulty, mode: init.mode, seed: 1 });
+    super(map, nav, { playerTeam: null, playerName: '', difficulty: init.difficulty, mode: init.mode, seed: 1, ceremony: true });
     this.pub = new Float64Array(this.combatants.length * PUBLIC.length);
     this.human = init.you === null ? null : (this.combatants[init.you] ?? null);
     if (this.human) this.human.human = true;
@@ -175,7 +174,7 @@ export class NetMatch extends Match {
     this.frames = this.latest ? [this.latest] : [];
     this.interp = this.latest?.now ?? 0;
     this.killedAt.clear();
-    this.gunPool.clear();
+    this.dropPool.clear();
     this.grenades.clear();
     this.viewOffset.set(0, 0, 0);
   }
@@ -358,15 +357,17 @@ export class NetMatch extends Match {
   private mirrorDrops(f: Frame): void {
     this.drops.length = 0;
     for (const d of f.drops) {
-      let o = this.gunPool.get(d.id);
-      if (!o || o.gun.id !== d.gun) {
-        o = { id: d.id, gun: freshGun(d.gun), pos: new Vector3(), vel: new Vector3(), yaw: d.yaw, resting: true, owner: -1, born: 0 };
-        this.gunPool.set(d.id, o);
+      let o = this.dropPool.get(d.id);
+      if (!o || o.item !== d.item) {
+        o = { id: d.id, item: d.item, gun: isGun(d.item) ? freshGun(d.item) : null, pos: new Vector3(), vel: new Vector3(), yaw: d.yaw, resting: true, owner: -1, born: 0 };
+        this.dropPool.set(d.id, o);
       }
-      o.gun.skin = d.skin;
-      o.gun.tune = d.tune;
-      o.gun.ammo = d.ammo;
-      o.gun.reserve = d.reserve;
+      if (o.gun) {
+        o.gun.skin = d.skin;
+        o.gun.tune = d.tune;
+        o.gun.ammo = d.ammo;
+        o.gun.reserve = d.reserve;
+      }
       o.pos.set(d.x, d.y, d.z);
       this.drops.push(o);
     }
@@ -441,7 +442,7 @@ export class NetMatch extends Match {
   }
 
   override damage(): void {}
-  override dropGun(_c: Combatant, _gun: GunState): void {}
+  override drop(): void {}
   override dropBomb(c: Combatant): void {
     if (!c.arms.c4) return;
     c.arms.c4 = false;

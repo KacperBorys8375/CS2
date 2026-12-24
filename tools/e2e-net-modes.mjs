@@ -32,6 +32,10 @@ try {
     const inGame = `game.state==='playing'&&!!game.match?.ready&&!!game.match.human&&!game.staging&&game.map.id==='${map}'&&game.match.mode.id==='${mode}'`;
     const both = (await a.until(inGame, 25000)) && (await b.until(inGame, 25000));
     check(`${tag}: obaj grają w dobrym trybie i na dobrej mapie`, both);
+    if (both && (await a.until(`game.match.phase==='warmup'`, 1500))) {
+      await a.js('game.net.ready()');
+      await a.until(`game.match.phase==='freeze'`, 6000);
+    }
     if (both && mode === 'perks') {
       await a.send('Page.bringToFront');
       // Karty przychodzą chwilę po starcie meczu; wcześniejszy wybór serwer słusznie by odrzucił.
@@ -41,7 +45,7 @@ try {
         && (await b.until(`game.match.combatants[${await a.js('game.match.human.id')}].perks===${await a.js('game.match.human.perks')}`, 3000)));
     }
     if (both) {
-      await a.until(`game.match.phase==='live'`, 20000);
+      await a.until(`game.match.phase==='live'`, 28000);
       const ida = await a.js('game.match.human.id');
       const at = `game.match.combatants[${ida}].body.pos.toArray()`;
       const from = await a.js(at);

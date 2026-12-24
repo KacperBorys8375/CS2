@@ -4,7 +4,7 @@ import type { Combatant } from '../state/Combatant';
 import type { Match } from '../state/Match';
 import { TEAM_NAME, avatar, emblem, playerColor } from './Avatar';
 import { ICON, el, setClass, svg } from './dom';
-import { REASON, REASON_ICON } from './Hud';
+import { REASON, REASON_ICON } from './RoundEnd';
 import { perksOf } from '../state/Perks';
 import { PERK_ICON } from './PerkIcons';
 
@@ -111,13 +111,13 @@ export class Scoreboard {
     const t = performance.now();
     if (t < this.next) return;
     this.next = t + REFRESH_MS;
-    let key = `${match.round}${match.phase}${match.history.length}/${match.human?.perks}`;
+    let key = `${match.round}${match.phase}${match.halfBreak ? 1 : 0}${match.history.length}/${match.human?.perks}`;
     for (const c of match.combatants) key += `|${c.alive ? 1 : 0}${c.money}.${c.stats.kills}.${c.stats.assists}.${c.stats.damage}.${c.arms.c4 ? 1 : 0}${c.kit ? 1 : 0}${c.name}${c.ping ?? ''}`;
     if (key === this.key) return;
     this.key = key;
     this.root.replaceChildren(
       el('div', 'board-panel',
-        el('header', '', el('b', '', match.map.name), el('span', '', match.mode.respawn > 0 || match.mode.waves ? match.mode.name : `${match.mode.name} · do ${match.roundsToWin} wygranych`), !match.mode.respawn && el('span', 'right', `Runda ${match.round}`)),
+        el('header', '', el('b', '', match.halfBreak ? 'Przerwa' : match.phase === 'warmup' ? 'Rozgrzewka' : match.map.name), el('span', '', match.halfBreak ? 'Za chwilę zmiana stron' : match.rules.respawn > 0 || match.mode.waves ? match.mode.name : `${match.mode.name} · do ${match.roundsToWin} wygranych`), !match.mode.respawn && el('span', 'right', `Runda ${match.round}`)),
         boardBody(match)),
     );
   }

@@ -75,6 +75,9 @@ export class Host {
   private readonly built = new Map<MapId, World>();
   private slow = 0;
 
+  /** Mecze zaczynają się rozgrzewką i prezentacją drużyn. */
+  opening = true;
+
   constructor(private readonly makeWorld: (id: MapId) => World, private readonly random: () => number = Math.random) {}
 
   /** Każda mapa jest wspólna dla pokoi i powstaje dopiero przy pierwszym użyciu. */
@@ -185,6 +188,9 @@ export class Host {
         break;
       case 'point':
         c.room?.point(c);
+        break;
+      case 'ready':
+        c.room?.ready(c);
         break;
       case 'start':
         c.room?.start(c);

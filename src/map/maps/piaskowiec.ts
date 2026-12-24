@@ -475,6 +475,7 @@ export function buildPiaskowiec(): MapDef {
     siteIds: ['A', 'B'],
     tactics: TACTICS,
     spawns: { T: spawnRow(49, 86.4, 2, 0), CT: spawnRow(50, 8.6, 0, Math.PI, 0.62) },
+    parade: { T: respawn(47.4, 85, 2, 49, 91), CT: respawn(50, 8.8, 0, 51.6, 14.8) },
     respawns: [
       respawn(40, 86, 2, 49, 80), respawn(58, 85, 2, 49, 80), respawn(12, 84, 2, 20, 80), respawn(13, 63.4, 2, 17, 66),
       respawn(12, 49, 2, 11, 40), respawn(9.5, 28.6, 0, 16, 18), respawn(26.4, 9.6, 0, 16, 18), respawn(34, 24.6, 0, 40, 22),

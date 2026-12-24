@@ -3,19 +3,21 @@ import { Vector3 } from 'three';
 import { calloutAt, type MapDef, type Team } from '../map/MapData';
 import { activeGun, blindness, shownName, type Combatant } from '../state/Combatant';
 import { LADDER, raceWeapon } from '../state/Race';
-import type { GameEvents, RoundEndReason } from '../state/Events';
+import type { GameEvents } from '../state/Events';
 import { BOMB_TIME, type Match } from '../state/Match';
-import { GUNS, weaponName } from '../weapons/WeaponDefs';
-import { TEAM_NAME, avatar, emblem } from './Avatar';
+import { GUNS, itemName, weaponName } from '../weapons/WeaponDefs';
+import { avatar } from './Avatar';
 import { Crosshair } from './Crosshair';
 import { DamageLog } from './DamageLog';
 import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
 import { medalIcon } from './Medal';
 import { MEDALS, type MedalId } from '../state/Medals';
 import { KillFeed } from './KillFeed';
-import { BOSS_HP, FOES, waveOf, waveReward } from '../state/Waves';
+import { BOSS_HP, FOES, waveOf } from '../state/Waves';
 import { OfferPanel, perkIcons } from './OfferPanel';
 import { PERKS, has } from '../state/Perks';
+import { RoundEnd } from './RoundEnd';
+import { RoundStory } from './RoundStory';
 import { Radar } from './Radar';
 import { ScopeOverlay } from './ScopeOverlay';
 import type { HudColor, Settings } from './Settings';
@@ -25,12 +27,6 @@ import { causeIcon, weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 import { WeaponPanel } from './WeaponPanel';
 
-export const REASON: Record<RoundEndReason, string> = {
-  elimination: 'Przeciwnicy wyeliminowani', bomb: 'Bomba wybuchła', defuse: 'Bomba rozbrojona', time: 'Czas minął',
-};
-export const REASON_ICON: Record<RoundEndReason, string> = {
-  elimination: ICON.skull, bomb: ICON.blast, defuse: ICON.kit, time: ICON.clock,
-};
 
 /** Ile sekund po śmierci zostaje karta z podsumowaniem obrażeń. */
 const DEATH_CARD_TIME = 6;
@@ -106,7 +102,8 @@ export class Hud {
   private readonly noticeSub = el('span');
   private readonly notice = el('div', 'notice', this.noticeIco, el('div', '', this.noticeTitle, this.noticeSub));
   private noticeUntil = 0;
-  private readonly banner = el('div', 'banner');
+  private readonly win = new RoundEnd();
+  private readonly story = new RoundStory();
 
   private readonly hintKey = el('kbd', '', 'E');
   private readonly hintText = el('span');
@@ -167,6 +164,8 @@ export class Hud {
     return this.match?.human ?? null;
   }
   private view: HudView | null = null;
+  /** Czy gracz może sam zakończyć rozgrzewkę. */
+  private starter = true;
   /** Bohater powtórki: jego trafienia i zabójstwa mają znaczniki jak własne. */
   private star: Combatant | null = null;
 
@@ -187,7 +186,7 @@ export class Hud {
       this.topBar.root,
       el('div', 'left-top', el('div', 'place', this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
       this.feed.root,
-      this.phase, this.notice, this.banner,
+      this.phase, this.notice, this.win.root,
       this.hint, this.progressBox, this.kills, this.medalBox, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.perks, this.boss, this.link,
       el('div', 'vitals', this.hpBox, this.armorBox),
       this.arms.root,
@@ -220,8 +219,9 @@ export class Hud {
     setClass(this.link, 'on', text !== '');
   }
 
-  bind(match: Match, online = false, star: Combatant | null = null): void {
+  bind(match: Match, online = false, star: Combatant | null = null, starter = true): void {
     this.star = star;
+    this.starter = starter;
     setClass(this.root, 'replaying', star !== null);
     setClass(this.specFast, 'none', online);
     this.setLink('');
@@ -235,7 +235,7 @@ export class Hud {
     const bus = match.bus;
     bus.on('kill', (e) => this.onKill(e));
     bus.on('hurt', (e) => this.onHurt(e));
-    if (match.mode.perks) {
+    if (match.rules.perks) {
       bus.on('hurt', ({ victim, attacker }) => {
         if (victim === this.local && attacker && victim.hp === 1 && has(victim, 'stand')) this.say('Ostatnia szansa', 'Przeżywasz z 1 punktem zdrowia', 2, 'alert', ICON.skull);
       });
@@ -249,7 +249,7 @@ export class Hud {
       if (me?.team === 'T' && me.alive) this.say('Bomba upuszczona', calloutAt(this.map, e.pos.x, e.pos.z), 2.4, '', ICON.bomb);
     });
     bus.on('roundEnd', (e) => this.onRoundEnd(e));
-    if (match.mode.waves) {
+    if (match.rules.waves) {
       bus.on('roundLive', ({ round }) => {
         const { boss, count } = waveOf(round, match.config.difficulty);
         this.say(boss ? `Fala ${round}: nadchodzi Szef` : `Fala ${round}`, `${count} ${plural(count, 'wróg', 'wrogów', 'wrogów')}`, 2.6, boss ? 'alert' : '', ICON.skull);
@@ -291,7 +291,7 @@ export class Hud {
     const clearOffer = this.offer.rehearse(attacker);
     return () => {
       clearOffer();
-      setClass(this.banner, 'on', false);
+      this.win.hide();
       this.feats.replaceChildren();
       this.medalBox.replaceChildren();
       this.feed.clear();
@@ -304,17 +304,25 @@ export class Hud {
 
   private newRound(match: Match): void {
     this.topBar.build(match);
+    // Zabójstwa z rozgrzewki nie należą do meczu.
+    if (match.round <= 1) this.feed.clear();
     this.log.clear();
     this.kills.replaceChildren();
     this.diedAt = -100;
     this.hurtLevel = 0;
     this.noticeUntil = 0;
-    setClass(this.banner, 'on', false);
+    this.win.hide();
+    this.story.reset();
     setClass(this.race, 'on', match.mode.id === 'armsrace');
     setClass(this.boss, 'on', false);
     setClass(this.perks, 'on', match.mode.perks === true);
     if (match.round === 1) this.known = 0;
     setClass(this.root, 'no-money', match.mode.freeBuy || match.mode.noShop === true);
+    if (match.phase === 'warmup') {
+      setText(this.phaseTitle, 'Rozgrzewka');
+      setText(this.phaseText, `Nic się nie liczy, broń jest za darmo${this.starter ? '. Enter zaczyna mecz' : ''}`);
+      return;
+    }
     if (match.mode.respawn > 0) {
       setText(this.phaseTitle, match.mode.name);
       setText(this.phaseText, match.mode.id === 'deathmatch' ? `Pierwsza drużyna z ${match.mode.target} zabójstwami wygrywa. Broń zmienisz w sklepie`
@@ -351,6 +359,7 @@ export class Hud {
   private onKill(e: GameEvents['kill']): void {
     const rival = this.match?.rival ?? null;
     this.feed.add(e, this.local, rival);
+    if (this.match) this.story.kill(this.match, e);
     const me = this.star ?? this.local;
     if (!me) return;
     if (e.victim === me) {
@@ -413,24 +422,7 @@ export class Hud {
   }
 
   private onRoundEnd(e: GameEvents['roundEnd']): void {
-    const m = this.match!;
-    const t = e.winner;
-    const my = m.human?.team;
-    const mvp = e.mvp;
-    const n = mvp?.roundKills ?? 0;
-    const why = e.reason === 'bomb' ? 'za podłożenie bomby' : e.reason === 'defuse' ? 'za rozbrojenie bomby' : n > 0 ? `za ${n} ${plural(n, 'zabójstwo', 'zabójstwa', 'zabójstw')}` : 'za obronę bombsite\'ów';
-    const { waves } = m.mode;
-    const title = waves ? (t === 'CT' ? `Fala ${m.round} odparta` : `Fala ${m.round} was pokonała`) : `${TEAM_NAME[t]} wygrywają`;
-    const sub = waves ? (t === 'CT' ? `Każdy dostaje $${waveReward(m.round)}` : 'Nikt z obrońców nie przeżył') : my ? (my === t ? 'Runda wygrana' : 'Runda przegrana') : `Runda ${m.round}`;
-    this.banner.replaceChildren(
-      el('div', 'b-head', emblem(t), el('div', 'b-title', el('b', '', title), el('span', '', sub)),
-        !waves && el('div', 'b-score', el('b', 'ct', String(m.score.CT)), el('i'), el('b', 't', String(m.score.T)))),
-      el('div', 'b-body',
-        mvp && avatar(mvp), mvp && el('div', 'b-mvp', el('span', '', svg(ICON.star), 'Najlepszy zawodnik rundy'), el('div', '', el('b', t.toLowerCase(), mvp.name), ` ${why}`)),
-        el('div', 'b-why', svg(REASON_ICON[e.reason]), REASON[e.reason])),
-    );
-    for (const x of ['t', 'ct']) setClass(this.banner, x, x === t.toLowerCase());
-    setClass(this.banner, 'on', true);
+    this.win.show(this.match!, e, this.story.tell(this.match!, e));
     this.noticeUntil = 0;
   }
 
@@ -558,9 +550,9 @@ export class Hud {
     const buy = own && m.canBuy(c);
     setClass(this.buyZone, 'on', buy);
     if (buy) {
+      setText(this.phaseBuyTime, Number.isFinite(m.buyTimeLeft) ? `${Math.ceil(m.buyTimeLeft)} s` : '');
       const t = Number.isFinite(m.buyTimeLeft) ? `${Math.ceil(m.buyTimeLeft)} s` : 'Sklep';
       setText(this.buyTime, t);
-      setText(this.phaseBuyTime, t);
     }
     setClass(this.phaseBuy, 'on', buy);
   }
@@ -583,7 +575,7 @@ export class Hud {
         const drop = m.dropInReach(c);
         if (m.canDefuse(c)) hint = `Rozbrój bombę · ${m.defuseTime(c).toFixed(0)} s`;
         else if (m.canPlant(c)) hint = 'Podłóż bombę';
-        else if (drop >= 0) hint = `Podnieś ${GUNS[m.drops[drop].gun.id].name}`;
+        else if (drop >= 0) hint = `Podnieś ${itemName(m.drops[drop].item, c.team)}`;
       }
       setClass(this.progressIco, 'alt', c.defusing > 0);
     }
@@ -599,7 +591,7 @@ export class Hud {
   private updateMessages(m: Match, v: HudView, real: number): void {
     const notice = real < this.noticeUntil;
     setClass(this.notice, 'on', notice);
-    setClass(this.phase, 'on', m.phase === 'freeze' && !notice);
+    setClass(this.phase, 'on', (m.phase === 'freeze' || m.phase === 'warmup') && !notice);
     const since = m.now - this.diedAt;
     setClass(this.deathCard, 'on', since < DEATH_CARD_TIME && v.mode !== 'play');
   }
@@ -619,7 +611,7 @@ export class Hud {
 
   private updateMode(m: Match, v: HudView): void {
     const me = this.local;
-    const waits = me !== null && !me.alive && me.respawnAt > 0 && v.mode !== 'play' && m.phase === 'live';
+    const waits = me !== null && !me.alive && me.respawnAt > 0 && v.mode !== 'play' && (m.phase === 'live' || m.phase === 'warmup');
     setClass(this.reborn, 'on', waits);
     if (waits) setText(this.reborn, `Wracasz za ${Math.max(0, me.respawnAt - m.now).toFixed(1).replace('.', ',')} s`);
     if (m.mode.waves) {

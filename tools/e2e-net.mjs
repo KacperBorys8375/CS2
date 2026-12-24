@@ -68,6 +68,11 @@ try {
     const ida = await a.js('game.match.human.id');
     const idb = await b.js('game.match.human.id');
     check('gracze są w różnych drużynach', (await a.js('game.match.human.team')) !== (await b.js('game.match.human.team')));
+    // Gospodarz kończy rozgrzewkę, potem idzie prezentacja drużyny.
+    await a.until(`game.match.phase==='warmup'`, 3000);
+    await a.key('Enter', 'Enter', true);
+    await a.key('Enter', 'Enter', false);
+    check('gospodarz kończy rozgrzewkę, obaj widzą prezentację', (await a.until(`!!document.querySelector('.ceremony.on')`, 6000)) && (await a.until(`!document.querySelector('.ceremony.on')&&game.match.phase==='freeze'`, 9000)));
     // Sklep otwiera się z pierwszym stanem z serwera, ok. 0,1 s po dołączeniu.
     await a.until('game.match.canBuy(game.match.human)', 3000);
     check('zakup w sieci', await a.js(`game.match.buy(game.match.human,'kevlar')`));

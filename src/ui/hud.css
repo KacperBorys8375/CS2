@@ -157,27 +157,27 @@
 .notice div > span { color: #d5d9dc; }
 .notice.alert { background: rgba(116, 20, 13, 0.88); }
 .notice.alert div > span { color: #ffd9d4; }
-.covered .phase, .covered .notice, .covered .banner { opacity: 0; transition: none; }
+.covered .phase, .covered .notice, .covered .win-panel { opacity: 0; transition: none; }
 
-.banner { color: var(--text); top: 5em; left: 50%; width: 38em; opacity: 0; visibility: hidden; transform: translate(-50%, -0.75em); border-radius: 0.25em; overflow: hidden; text-shadow: none; transition: opacity 0.2s, transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1), visibility 0.2s; }
-.banner.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
-.b-head { display: flex; align-items: center; gap: 0.75em; height: 4.25em; padding: 0 1.25em 0 0.75em; color: #fff; }
-.banner.ct .b-head { background: linear-gradient(90deg, #2f6cab, #24507f); }
-.banner.t .b-head { background: linear-gradient(90deg, #b98a26, #86611a); }
-.b-head .emblem { width: 4em; height: 4em; align-self: flex-end; color: rgba(0, 0, 0, 0.42); }
-.b-title { flex: 1; min-width: 0; }
-.b-title b { display: block; font-size: 1.75em; line-height: 1.1; text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
-.b-title span { opacity: 0.88; }
-.b-score { display: flex; align-items: center; gap: 0.5em; font-size: 2em; line-height: 1; }
-.b-score b { color: #fff; }
-.b-score i { width: 0.0625em; height: 1em; background: rgba(255, 255, 255, 0.5); }
-.b-body { display: flex; align-items: center; gap: 0.75em; min-height: 4em; padding: 0.5em 1.25em 0.5em 0.75em; background: rgba(12, 15, 18, 0.9); }
-.b-body .av { width: 3em; height: 3em; }
-.b-mvp { flex: 1; min-width: 0; white-space: nowrap; }
-.b-mvp span { display: flex; align-items: center; gap: 0.375em; font-size: max(0.875em, 11px); color: var(--dim); }
-.b-mvp span .ico { width: 1em; height: 1em; color: var(--t); }
-.b-mvp div b { font-size: 1.1875em; }
-.b-why { display: flex; align-items: center; gap: 0.5em; margin-left: auto; color: var(--dim); white-space: nowrap; }
+/* Wynik rundy: miejsce i rozmiary jak w CS2 (190 px od góry, tytuł 80 px, pasek 90 px przy 1080p). */
+.win-panel { color: var(--text); top: 11.875em; left: 50%; transform: translateX(-50%); width: 40em; display: none; text-shadow: none; --win: rgba(9, 40, 61, 0.88); --edge: var(--ct); }
+.win-panel.t { --win: rgba(66, 46, 8, 0.88); --edge: var(--t); }
+.win-panel.lost { --win: rgba(44, 6, 5, 0.9); }
+.win-panel.on { display: block; }
+.win-title { position: relative; width: 48em; height: 5em; margin-left: -4em; display: flex; align-items: center; justify-content: center; overflow: hidden; background: linear-gradient(90deg, transparent, var(--win) 12%, var(--win) 88%, transparent); }
+.win-title b { font-size: 3em; line-height: 1; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; color: #fff; }
+.win-title i { position: absolute; inset: 0; background: #fff; opacity: 0; }
+.win-strip { display: flex; align-items: center; gap: 1em; height: 5.625em; padding: 0 1.25em 0 0.5625em; background: rgba(10, 13, 16, 0.86); border-top: 0.125em solid var(--edge); }
+.win-strip .av { width: 4.5em; height: 4.5em; flex: none; }
+.win-mvp { flex: 1; min-width: 0; white-space: nowrap; }
+.win-mvp > span { display: flex; align-items: center; gap: 0.375em; color: #ffd76a; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.875em; }
+.win-mvp > span .ico { width: 1.125em; height: 1.125em; }
+.win-mvp > div { font-size: 1.0625em; }
+.win-mvp > div b { font-size: 1.25em; }
+.win-why { margin-left: auto; text-align: right; }
+.win-why span { display: flex; align-items: center; justify-content: flex-end; gap: 0.5em; white-space: nowrap; }
+.win-why .ico { width: 1.25em; height: 1.25em; }
+.win-why small { display: block; max-width: 20em; color: var(--dim); font-size: max(0.875em, 11px); }
 
 /* --- czynności, zabójstwa rundy --- */
 .hint, .progress, .kills { left: 50%; transform: translateX(-50%); }
@@ -252,7 +252,7 @@
 /* --- sklep i tabela na wierzchu: reszta HUD-u schodzi z drogi --- */
 .hud.buying > :not(.top, .arms, .flash, .smoke-veil, .hurt-veil), .hud.full-map > :is(.feed, .hint, .kills, .progress) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .kill, .token, .banner, .arm, .death-card { animation: none; transition: none; }
+  .kill, .token, .arm, .death-card { animation: none; transition: none; }
   .medal .ring { display: none; }
 }
 .spec-keys .none { display: none; }
@@ -364,4 +364,34 @@
 .rp-skip { display: flex; align-items: center; gap: 0.5em; color: var(--dim); }
 .rp-bar { position: absolute; left: 0; right: 0; top: 0; height: 0.1875em; background: rgba(255, 255, 255, 0.14); }
 .rp-bar i { display: block; height: 100%; background: var(--hc); transform-origin: left; transform: scaleX(0); }
+.ceremony { position: absolute; inset: 0; display: none; pointer-events: none; overflow: hidden; color: #fff; text-shadow: 0 0.0625em 0.25em rgba(0, 0, 0, 0.75); }
+.ceremony.on { display: block; }
+.ceremony::before, .ceremony::after { content: ''; position: absolute; left: 0; right: 0; height: 9em; background: linear-gradient(rgba(5, 7, 9, 0.72), rgba(5, 7, 9, 0)); }
+.ceremony::after { top: auto; bottom: 0; transform: scaleY(-1); height: 6em; }
+.cer-head { position: absolute; top: 2.25em; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 1em; z-index: 1; white-space: nowrap; }
+.cer-head .emblem { width: 5em; height: 5em; border-radius: 50%; overflow: hidden; background: rgba(9, 12, 15, 0.55); box-shadow: inset 0 0 0 0.125em currentColor; }
+.ceremony.t .cer-head .emblem { color: var(--t); }
+.ceremony.ct .cer-head .emblem { color: var(--ct); }
+.cer-head strong { display: block; font-size: 2.75em; line-height: 1; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; }
+.cer-head div > span { display: block; margin-top: 0.3em; font-size: 1.25em; letter-spacing: 0.04em; }
+.ceremony.t .cer-head div > span { color: var(--t); }
+.ceremony.ct .cer-head div > span { color: var(--ct); }
+.ceremony.lost .cer-head strong { color: #e8b0a8; }
+.cer-cards { position: absolute; inset: 0; }
+.cer-card { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 0.25em; padding: 0.5em 0.625em 0.375em; border-radius: 0.25em; background: rgba(9, 12, 15, 0.66); text-shadow: none; will-change: transform; }
+.podium .cer-head { top: auto; bottom: 2.25em; }
+.cer-card .av { width: 2.75em; height: 2.75em; border-radius: 0.1875em; box-shadow: 0 0 0 0.0625em rgba(255, 255, 255, 0.35); }
+.cer-name { font-size: 1.25em; line-height: 1.1; white-space: nowrap; }
+.cer-name i { margin-left: 0.4em; padding: 0 0.35em; border-radius: 0.1875em; background: rgba(255, 255, 255, 0.92); color: #14181c; font-size: 0.6875em; font-style: normal; text-shadow: none; vertical-align: 0.15em; }
+.cer-award { display: flex; flex-direction: column; align-items: center; margin-bottom: 0.25em; white-space: nowrap; }
+.cer-award .ico { width: 1.75em; height: 1.75em; color: #ffd76a; }
+.cer-award b { text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.9375em; color: #ffd76a; }
+.cer-award span { font-size: 0.875em; }
+.cer-card dl { display: flex; gap: 0.75em; margin: 0; padding: 0.25em 0.625em; border-radius: 0.1875em; background: rgba(255, 255, 255, 0.08); }
+.cer-card dl div { text-align: center; }
+.cer-card dt { font-size: 0.75em; color: #b9c0c6; }
+.cer-card dd { margin: 0; font-weight: 700; line-height: 1.15; }
+.cer-skip { position: absolute; right: 2em; bottom: 1.5em; z-index: 1; display: flex; align-items: center; gap: 0.5em; }
+.cer-skip.none { display: none; }
+.cer-black { position: absolute; inset: 0; background: #000; opacity: 0; z-index: 2; }
 .rp-black { position: absolute; inset: 0; background: #000; opacity: 0; }

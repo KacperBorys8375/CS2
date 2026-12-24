@@ -42,6 +42,17 @@ try {
   await clickText('Graj');
   check('mysz przejęta po „Graj”', await until(`document.pointerLockElement!==null`, 6000), await js(`__lock.join(', ')`));
   await sleep(700);
+  if (dev) {
+    // Rozgrzewka z darmową bronią, Enter ją kończy, a prezentację drużyny pomija Spacja.
+    check('mecz zaczyna się rozgrzewką', await js(`game.match.phase==='warmup'&&game.match.canBuy(game.match.human)`));
+    await shot('rozgrzewka');
+    await tap('Enter', 'Enter');
+    check('po rozgrzewce drużyna staje w rzędzie', await until(`document.querySelectorAll('.ceremony.on .cer-card').length===5&&!document.querySelector('.hud.on')`, 5000));
+    await sleep(2500);
+    await shot('prezentacja');
+    await tap('Space', ' ');
+    check('po prezentacji są zakupy pierwszej rundy', await until(`game.match.round===1&&game.match.phase==='freeze'&&!document.querySelector('.ceremony.on')&&!!document.querySelector('.hud.on')`, 1500), await js('game.match.timeLeft.toFixed(1)+" s"'));
+  }
   await tap('KeyB', 'b');
   await sleep(300);
   check('sklep otwarty, mysz nadal przejęta', await js(`!!document.querySelector('.buy.on')&&document.pointerLockElement!==null`));

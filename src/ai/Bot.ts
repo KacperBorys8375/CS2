@@ -644,8 +644,8 @@ export class Bot {
     const own = c.arms.primary ? gunWorth(c.arms.primary.id, this.sniper) : 0;
     const di = match.dropInReach(c);
     if (di >= 0) {
-      const d = match.drops[di];
-      if (GUNS[d.gun.id].slot === 'primary' && c.arms.primary && gunWorth(d.gun.id, this.sniper) > own + 300 && (d.gun.reserve > 0 || d.gun.ammo > 10)) cmd.use = true;
+      const { gun } = match.drops[di];
+      if (gun && GUNS[gun.id].slot === 'primary' && c.arms.primary && gunWorth(gun.id, this.sniper) > own + 300 && (gun.reserve > 0 || gun.ammo > 10)) cmd.use = true;
     }
     const now = match.now;
     if (now < this.fetchAt || age < 4 || this.sniper || match.mode.respawn > 0 || (match.mode.waves && this.c.team === 'T')) return;
@@ -653,7 +653,9 @@ export class Bot {
     if (this.order.kind === 'plant' || this.order.kind === 'defuse') return;
     let best = 9;
     for (const d of match.drops) {
-      if (!d.resting || GUNS[d.gun.id].slot !== 'primary' || gunWorth(d.gun.id, false) < own + 700) continue;
+      if (!d.resting) continue;
+      const spare = d.item === 'kit' && c.team === 'CT' && !c.kit;
+      if (!spare && (!d.gun || GUNS[d.gun.id].slot !== 'primary' || gunWorth(d.gun.id, false) < own + 700)) continue;
       const dist = d.pos.distanceTo(c.body.pos);
       if (dist > best || Math.abs(d.pos.y - c.body.pos.y) > 1.2 || !match.nav.lineWalkable(c.body.pos.x, c.body.pos.z, d.pos.x, d.pos.z, 0)) continue;
       best = dist;

@@ -7,16 +7,16 @@ import { calloutAt, inRect, type MapDef, type SiteId, type Spawn, type Team } fr
 import type { NavGrid } from '../map/NavGrid';
 import { GrenadeSystem } from '../weapons/Grenades';
 import { bestWeapon, landPenalty, maxSpeedOf, switchTo, updateWeapon } from '../weapons/WeaponSystem';
-import { GUNS, GUN_SLOTS, NADE_ORDER, isGun, startPistol, type GunId } from '../weapons/WeaponDefs';
+import { GUNS, GUN_SLOTS, NADES, NADE_LIMIT, NADE_ORDER, isGun, isNade, startPistol, type GunId, type NadeId } from '../weapons/WeaponDefs';
 import { Perception } from '../ai/Perception';
 import { BotDirector } from '../ai/BotDirector';
 import { studies } from '../ai/Study';
 import type { Difficulty } from '../ai/Difficulty';
 import { Blast, BLAST_REACH, BLAST_SPEED, blastDamage } from './Blast';
-import { blindness, createArms, createCmd, createCombatant, eyePos, freshGun, ownedWeapons, type Combatant, type GunState, type UserCmd } from './Combatant';
+import { blindness, createArms, createCmd, createCombatant, eyePos, freshGun, freshStats, ownedWeapons, type Combatant, type GunState, type UserCmd } from './Combatant';
 import type { RadioLine, RadioOrder } from './Radio';
 import {
-  DEFUSE_REWARD, MAX_MONEY, OVERTIME_MONEY, PLANT_REWARD, START_MONEY, addMoney, denyReason, moneyRules, purchase, refund, settleRound, type ItemId,
+  DEFUSE_REWARD, MAX_MONEY, OVERTIME_MONEY, PLANT_REWARD, START_MONEY, addMoney, denyReason, moneyRules, nadeCount, purchase, refund, settleRound, type ItemId,
 } from './Economy';
 import { EventBus, type RoundEndReason } from './Events';
 import { MODES, type ModeDef, type ModeId } from './Modes';
@@ -30,7 +30,8 @@ import { LADDER, dmArms, dmWeapon, raceArms, raceWeapon } from './Race';
 import type { DamageInfo, SimContext } from './Sim';
 import { DEFAULT_LOADOUT, rollLoadout, type Loadout } from '../weapons/Skins';
 
-export type Phase = 'freeze' | 'live' | 'over' | 'matchEnd';
+/** `warmup` — rozgrzewka przed pierwszą rundą: darmowa broń, odradzanie i nic się nie liczy. */
+export type Phase = 'freeze' | 'live' | 'over' | 'matchEnd' | 'warmup';
 
 export interface MatchConfig {
   playerTeam: Team | null;
@@ -45,6 +46,10 @@ export interface MatchConfig {
   seed?: number;
   teamSize?: number;
   freezeTime?: number;
+  /** Długość rozgrzewki w sekundach; bez niej mecz zaczyna się od pierwszej rundy. */
+  warmup?: number;
+  /** Czas na prezentację drużyny przed połową i przerwa w połowie meczu. */
+  ceremony?: boolean;
 }
 
 export interface Bomb {
@@ -59,9 +64,14 @@ export interface Bomb {
   droppedAt: number;
 }
 
+/** Co może leżeć na ziemi: broń, granat albo zestaw do rozbrajania. */
+export type DropItem = GunId | NadeId | 'kit';
+
 export interface Drop {
   id: number;
-  gun: GunState;
+  item: DropItem;
+  /** Stan broni; granaty i zestaw go nie mają. */
+  gun: GunState | null;
   pos: Vector3;
   vel: Vector3;
   yaw: number;
@@ -75,7 +85,12 @@ export const PLANT_TIME = 3.2;
 export const DEFUSE_TIME = 10;
 export const DEFUSE_KIT_TIME = 5;
 export const BUY_TIME = 20;
-const END_DELAY = 6;
+const END_DELAY = 7;
+/** Prezentacja drużyny przed pierwszą rundą połowy i tabela w przerwie meczu (s). */
+export const INTRO_TIME = 6.5;
+const HALF_BREAK = 6;
+/** Tyle zostaje rozgrzewki, gdy gracz ją skróci. */
+const WARMUP_CUT = 3;
 /** W Przetrwaniu odpoczynek daje przerwa na zakupy, a na ziemi leży tylko świeża broń. */
 const WAVE_END_DELAY = 3.5;
 const WAVE_DROPS = 10;
@@ -86,6 +101,9 @@ const BLIND_KILL = 0.7;
 const SAFE_FALL = 580 * U;
 
 const NAMES = ['Zenek', 'Wąski', 'Kowal', 'Siwy', 'Bolo', 'Ryba', 'Młody', 'Gruby', 'Cichy', 'Szpila', 'Lolek', 'Rudy'];
+
+/** Zasady rozgrzewki: jak deathmatch, bez bomby i bez tego, co daje dany tryb. */
+const warmupOf = (m: ModeDef): ModeDef => ({ ...m, bomb: false, respawn: 2.5, freeBuy: true, noShop: false, perks: false });
 
 const tr = createTrace();
 const v1 = new Vector3();
@@ -130,7 +148,9 @@ export class Match implements SimContext {
   drops: Drop[] = [];
   private dropId = 1;
   private readonly movement: PlayerMovement;
-  readonly mode: ModeDef;
+  /** Zasady meczu; w rozgrzewce obowiązuje zamiast nich `warm`. */
+  readonly rules: ModeDef;
+  private readonly warm: ModeDef;
   /** Strzelnica: cele stoją w miejscu. */
   stillTargets = false;
   private readonly freezeTime: number;
@@ -153,7 +173,8 @@ export class Match implements SimContext {
     this.world = map.collision;
     this.rng = new Rng(config.seed ?? (Math.random() * 2 ** 31) | 0);
     this.movement = new PlayerMovement(this.world);
-    this.mode = MODES[config.mode ?? 'classic'];
+    this.rules = MODES[config.mode ?? 'classic'];
+    this.warm = warmupOf(this.rules);
     this.freezeTime = config.freezeTime ?? this.mode.freeze;
     const rival = studies(this) ? config.memory?.rival : null;
     const names = NAMES.filter((n) => n !== rival?.name).sort(() => this.rng.next() - 0.5);
@@ -172,6 +193,10 @@ export class Match implements SimContext {
       }
     }
     this.director = new BotDirector(this);
+  }
+
+  get mode(): ModeDef {
+    return this.phase === 'warmup' ? this.warm : this.rules;
   }
 
   /** Człowiek przejmuje miejsce bota razem z jego dobytkiem i statystykami. */
@@ -231,7 +256,9 @@ export class Match implements SimContext {
   }
 
   start(): void {
-    this.startRound(true);
+    const { warmup = 0 } = this.config;
+    if (warmup > 0 && this.rules.respawn === 0 && !this.rules.waves) this.startWarmup(warmup);
+    else this.startRound(true);
   }
 
   dispose(): void {
@@ -253,13 +280,64 @@ export class Match implements SimContext {
     return Math.max(0, this.phaseEnd - this.now);
   }
 
+  /** Ile zostało z prezentacji drużyny; potem zaczynają się zakupy. */
+  get introLeft(): number {
+    const left = this.phase === 'freeze' && this.config.ceremony ? this.phaseEnd - this.now - this.freezeTime : 0;
+    return left > 1e-6 ? left : 0;
+  }
+  /** Przerwa w połowie meczu: runda już rozstrzygnięta, a drużyny zaraz zmienią strony. */
+  get halfBreak(): boolean {
+    return this.phase === 'over' && this.config.ceremony === true && this.swapsAfter(this.round) && this.timeLeft < HALF_BREAK;
+  }
+
+  // --- rozgrzewka ------------------------------------------------------------
+
+  private startWarmup(time: number): void {
+    this.phase = 'warmup';
+    this.round = 0;
+    this.phaseEnd = this.now + time;
+    this.liveStart = this.now;
+    this.bomb = { ...this.bomb, state: 'carried', carrier: null, pos: new Vector3(0, -100, 0) };
+    for (const c of this.combatants) c.alive = false;
+    for (const c of this.combatants) {
+      const s = this.safeSpawn(c);
+      this.respawn(c, s.pos, s.yaw, true);
+    }
+    this.bus.emit('roundStart', { round: 0 });
+    this.director.onRoundStart();
+  }
+
+  private endWarmup(): void {
+    for (const c of this.combatants) {
+      c.stats = freshStats();
+      c.wish = { primary: null, secondary: null };
+      c.respawnAt = 0;
+      c.money = START_MONEY;
+    }
+    this.round = 1;
+    this.startRound(true);
+  }
+
+  /** Gracz jest gotowy: rozgrzewka kończy się po krótkim odliczaniu. */
+  skipWarmup(): void {
+    if (this.phase === 'warmup') this.phaseEnd = Math.min(this.phaseEnd, this.now + WARMUP_CUT);
+  }
+
+  /** Od razu do zakupów, bez reszty prezentacji. */
+  skipIntro(): void {
+    const { introLeft } = this;
+    this.phaseEnd -= introLeft;
+    this.liveStart -= introLeft;
+  }
+
   // --- rundy ---------------------------------------------------------------
 
   protected startRound(resetGear: boolean): void {
     if (this.human?.pilot) this.human = this.human.pilot;
     for (const c of this.combatants) if (c.pilot) this.unpilot(c);
     this.phase = 'freeze';
-    this.phaseEnd = this.now + this.freezeTime;
+    const parade = this.config.ceremony && !this.rules.waves && this.rules.respawn === 0 && (this.round === 1 || this.swapsAfter(this.round - 1));
+    this.phaseEnd = this.now + this.freezeTime + (parade ? INTRO_TIME : 0);
     this.liveStart = this.phaseEnd;
     this.lastEnd = null;
     this.wasPlanted = false;
@@ -489,16 +567,14 @@ export class Match implements SimContext {
   private modeGear(c: Combatant): void {
     const { id } = this.mode;
     if (this.mode.freeBuy) c.money = MAX_MONEY;
-    if (id === 'retake') kitArms(c, KITS[c.offer[c.pick]], this.now);
+    if (this.phase === 'warmup') this.freeArms(c);
+    else if (id === 'retake') kitArms(c, KITS[c.offer[c.pick]], this.now);
     else if (id === 'armsrace') {
       raceArms(c, this.now);
       c.armor = 100;
       c.helmet = true;
-    } else if (id === 'deathmatch') {
-      if (!c.human) c.wish = { primary: dmWeapon((l) => this.rng.pick(l as GunId[])), secondary: null };
-      if (c.wish.primary && GUNS[c.wish.primary].slot === 'secondary') c.wish = { primary: null, secondary: c.wish.primary };
-      dmArms(c, this.now);
-    } else if (id === 'training') {
+    } else if (id === 'deathmatch') this.freeArms(c);
+    else if (id === 'training') {
       if (c.human) {
         dmArms(c, this.now);
         this.refill(c);
@@ -509,6 +585,13 @@ export class Match implements SimContext {
       if (!c.human) c.armor = c.id % 2 ? 100 : 0;
       c.helmet = c.armor > 0 && c.id % 4 > 1;
     }
+  }
+
+  /** Darmowy zestaw: bot losuje broń, człowiek dostaje ostatnio wybraną. */
+  private freeArms(c: Combatant): void {
+    if (!c.human) c.wish = { primary: dmWeapon((l) => this.rng.pick(l as GunId[])), secondary: null };
+    if (c.wish.primary && GUNS[c.wish.primary].slot === 'secondary') c.wish = { primary: null, secondary: c.wish.primary };
+    dmArms(c, this.now);
   }
 
   /** Najbezpieczniejszy punkt odrodzenia: daleko od wrogów i poza ich wzrokiem. */
@@ -563,6 +646,7 @@ export class Match implements SimContext {
   private scoreKill(victim: Combatant, attacker: Combatant | null, weapon: DamageInfo['weapon']): void {
     const { mode } = this;
     victim.respawnAt = this.now + mode.respawn;
+    if (this.phase === 'warmup') return;
     if (!attacker || attacker === victim || attacker.team === victim.team) return;
     if (mode.id === 'deathmatch') {
       this.score[attacker.team]++;
@@ -601,8 +685,9 @@ export class Match implements SimContext {
   private endRound(winner: Team, reason: RoundEndReason): void {
     if (this.phase !== 'live') return;
     this.phase = 'over';
-    this.phaseEnd = this.now + (this.mode.waves ? WAVE_END_DELAY : END_DELAY);
     this.score[winner]++;
+    const pause = this.config.ceremony && this.swapsAfter(this.round) && Math.max(this.score.T, this.score.CT) < this.roundsToWin;
+    this.phaseEnd = this.now + (this.mode.waves ? WAVE_END_DELAY : END_DELAY + (pause ? HALF_BREAK : 0));
     this.history.push({ winner, reason, swapped: false });
     let mvp: Combatant | null = null;
     if (reason === 'bomb') mvp = this.bomb.planter;
@@ -621,6 +706,13 @@ export class Match implements SimContext {
     this.bus.emit('roundEnd', { winner, reason, mvp });
   }
 
+  /** Czy po tej rundzie drużyny zamieniają się stronami. */
+  private swapsAfter(round: number): boolean {
+    const { half, otHalf, waves } = this.rules;
+    const ot = round - half * 2;
+    return !waves && (round === half || (ot > 0 && otHalf > 0 && ot % otHalf === 0 && ot % (otHalf * 2) !== 0));
+  }
+
   private nextRound(): void {
     if (this.mode.waves) {
       if (this.lastEnd?.winner === 'T' || this.round >= 250) return this.finishMatch(this.lastEnd?.winner ?? 'T');
@@ -633,30 +725,21 @@ export class Match implements SimContext {
     }
     const played = this.round;
     this.round++;
-    const { half, otHalf } = this.mode;
+    const { half, otHalf } = this.rules;
     const regular = half * 2;
-    let swap = played === half;
-    let money = START_MONEY;
-    if (played >= regular) {
-      const ot = played - regular;
-      if (ot % (otHalf * 2) === 0) {
-        // Remis po pełnej liczbie rund — kolejna dogrywka (bez zmiany stron na jej starcie).
-        this.overtime++;
-        money = OVERTIME_MONEY;
-        this.resetGearAll(money);
-        this.startRound(true);
-        return;
-      }
-      if (ot % otHalf === 0) {
-        swap = true;
-        money = OVERTIME_MONEY;
-      }
+    if (played >= regular && (played - regular) % (otHalf * 2) === 0) {
+      // Remis po pełnej liczbie rund — kolejna dogrywka (bez zmiany stron na jej starcie).
+      this.overtime++;
+      this.resetGearAll(OVERTIME_MONEY);
+      this.startRound(true);
+      return;
     }
+    const swap = this.swapsAfter(played);
     if (swap) {
       for (const c of this.combatants) c.team = c.team === 'T' ? 'CT' : 'T';
       this.score = { T: this.score.CT, CT: this.score.T };
       for (const h of this.history) h.swapped = !h.swapped;
-      this.resetGearAll(money);
+      this.resetGearAll(played >= regular ? OVERTIME_MONEY : START_MONEY);
       this.bus.emit('halfTime', {});
     }
     this.startRound(swap);
@@ -677,9 +760,9 @@ export class Match implements SimContext {
     this.now += dt;
     if (this.phase === 'matchEnd') return;
     if (this.now >= this.phaseEnd) {
-      if (this.phase === 'freeze') {
-        this.goLive();
-      } else if (this.phase === 'over') {
+      if (this.phase === 'warmup') this.endWarmup();
+      else if (this.phase === 'freeze') this.goLive();
+      else if (this.phase === 'over') {
         this.nextRound();
         if (this.winner) return;
       } else if (this.mode.respawn > 0) {
@@ -1084,12 +1167,20 @@ export class Match implements SimContext {
   // --- broń na ziemi ---------------------------------------------------------
 
   dropGun(c: Combatant, gun: GunState): void {
+    this.drop(c, gun.id, gun);
+  }
+
+  /** Rzuca rzecz przed zawodnika; po śmierci rzeczy rozsypują się na boki. */
+  drop(c: Combatant, item: DropItem, gun: GunState | null = null): void {
     if (this.mode.waves && this.drops.length >= WAVE_DROPS) this.drops.shift();
+    const yaw = c.alive ? c.yaw : c.yaw + this.rng.range(-1.6, 1.6);
+    const push = c.alive ? 3.2 : this.rng.range(0.8, 2.2);
     const d: Drop = {
       id: this.dropId++,
+      item,
       gun,
       pos: eyePos(c, new Vector3()),
-      vel: new Vector3(-Math.sin(c.yaw) * 3.2 + c.body.vel.x * 0.5, 1.6, -Math.cos(c.yaw) * 3.2 + c.body.vel.z * 0.5),
+      vel: new Vector3(-Math.sin(yaw) * push + c.body.vel.x * 0.5, 1.6, -Math.cos(yaw) * push + c.body.vel.z * 0.5),
       yaw: c.yaw + this.rng.range(-0.8, 0.8),
       resting: false,
       owner: c.id,
@@ -1119,14 +1210,19 @@ export class Match implements SimContext {
         const d = this.drops[i];
         if (d.owner === c.id && this.now - d.born < 1.2) continue;
         if (Math.abs(d.pos.x - c.body.pos.x) > 0.8 || Math.abs(d.pos.z - c.body.pos.z) > 0.8 || Math.abs(d.pos.y - c.body.pos.y) > 1.5) continue;
-        const slot = GUNS[d.gun.id].slot;
-        if (c.arms[slot]) continue;
+        if (d.gun ? c.arms[GUNS[d.gun.id].slot] : !this.fits(c, d.item)) continue;
         this.takeDrop(c, i);
       }
     }
   }
 
-  /** Najbliższa broń, na którą patrzy zawodnik (podpowiedź HUD i klawisz E). */
+  /** Czy zawodnik ma miejsce na granat albo zestaw. */
+  private fits(c: Combatant, item: DropItem): boolean {
+    if (item === 'kit') return c.team === 'CT' && !c.kit;
+    return isNade(item) ? c.arms.nades[item] < NADES[item].max && nadeCount(c) < NADE_LIMIT : true;
+  }
+
+  /** Najbliższa rzecz, na którą patrzy zawodnik i którą może wziąć (podpowiedź HUD i klawisz E). */
   dropInReach(c: Combatant): number {
     let best = -1;
     let bestD = 2.1;
@@ -1135,7 +1231,7 @@ export class Match implements SimContext {
       const dx = d.pos.x - c.body.pos.x;
       const dz = d.pos.z - c.body.pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > bestD || Math.abs(d.pos.y - c.body.pos.y) > 1.6) continue;
+      if (dist > bestD || Math.abs(d.pos.y - c.body.pos.y) > 1.6 || !this.fits(c, d.item)) continue;
       if (dist > 0.9 && (dx * -Math.sin(c.yaw) + dz * -Math.cos(c.yaw)) / dist < 0.75) continue;
       best = i;
       bestD = dist;
@@ -1149,8 +1245,9 @@ export class Match implements SimContext {
     this.useHeld.add(c.id);
     const i = this.dropInReach(c);
     if (i < 0) return;
-    const slot = GUNS[this.drops[i].gun.id].slot;
-    const old = c.arms[slot];
+    const { gun } = this.drops[i];
+    const slot = gun && GUNS[gun.id].slot;
+    const old = slot && c.arms[slot];
     if (old) {
       c.arms[slot] = null;
       this.dropGun(c, old);
@@ -1159,16 +1256,19 @@ export class Match implements SimContext {
   }
 
   private takeDrop(c: Combatant, i: number): void {
-    const d = this.drops[i];
+    const { item, gun } = this.drops[i];
     this.drops.splice(i, 1);
-    const slot = GUNS[d.gun.id].slot;
-    c.arms[slot] = d.gun;
-    this.bus.emit('pickup', { who: c, weapon: d.gun.id });
+    this.bus.emit('pickup', { who: c, item });
+    if (item === 'kit') c.kit = true;
+    else if (isNade(item)) c.arms.nades[item]++;
+    if (!gun) return;
+    const slot = GUNS[gun.id].slot;
+    c.arms[slot] = gun;
     if (slot === 'taser') return;
     const act = c.arms.active;
     const upgrade = slot === 'primary' || !isGun(act);
     if ((!isGun(act) && act !== 'knife' && act !== 'c4') || c.planting > 0) return;
-    if (upgrade || (isGun(act) && act !== c.arms.primary?.id && act !== c.arms.secondary?.id)) switchTo(this, c, d.gun.id);
+    if (upgrade || (isGun(act) && act !== c.arms.primary?.id && act !== c.arms.secondary?.id)) switchTo(this, c, gun.id);
   }
 
   // --- zakupy ----------------------------------------------------------------
@@ -1178,8 +1278,8 @@ export class Match implements SimContext {
     return inRect(this.map.buyZones[c.team], c.body.pos.x, c.body.pos.z);
   }
   get buyTimeLeft(): number {
-    if (this.mode.noShop) return 0;
-    if (this.mode.freeBuy) return this.phase === 'freeze' || this.phase === 'live' ? Infinity : 0;
+    if (this.mode.noShop || this.introLeft > 0) return 0;
+    if (this.mode.freeBuy) return this.phase === 'freeze' || this.phase === 'live' || this.phase === 'warmup' ? Infinity : 0;
     if (this.phase === 'freeze') return this.phaseEnd - this.now + (this.mode.waves ? 0 : BUY_TIME);
     if (this.phase === 'live' && !this.mode.waves) return Math.max(0, this.liveStart + BUY_TIME - this.now);
     return 0;
@@ -1289,8 +1389,15 @@ export class Match implements SimContext {
     const a = victim.arms;
     if (this.mode.respawn > 0) {
       // Bez zbierania z ziemi: każdy wraca z własną bronią, a mapa nie zarasta złomem.
-    } else if (a.primary) this.dropGun(victim, a.primary);
-    else if (a.secondary && a.secondary.id !== startPistol(victim.team)) this.dropGun(victim, a.secondary);
+    } else {
+      const gun = a.primary ?? a.secondary;
+      if (gun) this.dropGun(victim, gun);
+      if (!this.mode.waves) {
+        for (const n of NADE_ORDER) for (let i = a.nades[n]; i > 0; i--) this.drop(victim, n);
+        if (victim.kit) this.drop(victim, 'kit');
+      }
+    }
+    for (const n of NADE_ORDER) a.nades[n] = 0;
     a.primary = null;
     a.secondary = null;
     a.taser = null;

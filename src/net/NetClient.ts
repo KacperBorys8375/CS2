@@ -254,6 +254,9 @@ export class NetClient {
   point(): void {
     this.say({ t: 'point' });
   }
+  ready(): void {
+    this.say({ t: 'ready' });
+  }
   create(setup: RoomSetup): void {
     this.say({ t: 'create', ...setup });
   }

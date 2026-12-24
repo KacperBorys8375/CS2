@@ -210,4 +210,4 @@ export class Study {
 }
 
 /** Czy w tym meczu boty mają się uczyć gracza: tylko rundy z bombą, w których dowodzi taktyka drużyny. */
-export const studies = (match: Match): boolean => match.config.memory !== undefined && match.config.playerTeam !== null && match.mode.bomb;
+export const studies = (match: Match): boolean => match.config.memory !== undefined && match.config.playerTeam !== null && match.rules.bomb;

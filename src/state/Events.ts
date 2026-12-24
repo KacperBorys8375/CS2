@@ -4,6 +4,7 @@ import type { SurfaceMat } from '../physics/CollisionWorld';
 import type { SiteId, Team } from '../map/MapData';
 import type { GunId, NadeId, WeaponId } from '../weapons/WeaponDefs';
 import type { Combatant } from './Combatant';
+import type { DropItem } from './Match';
 import type { RadioLine } from './Radio';
 
 export type HitGroup = 'head' | 'chest' | 'stomach' | 'legs';
@@ -53,7 +54,7 @@ export interface GameEvents {
   bombExploded: { pos: Vector3 };
   bombDropped: { pos: Vector3 };
   bombPicked: { who: Combatant };
-  pickup: { who: Combatant; weapon: WeaponId };
+  pickup: { who: Combatant; item: DropItem };
   buy: { who: Combatant; item: string };
   /** Powrót do gry w trybach z odradzaniem. */
   respawn: { who: Combatant };

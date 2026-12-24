@@ -10,6 +10,8 @@ import { ServerMatch, type ClientView } from './ServerMatch';
 import { TICK, type NetCmd } from './wire';
 
 const MAX_CLIENTS = 16;
+/** Rozgrzewka: czas na dołączenie i sprawdzenie sterowania (s). */
+const WARMUP = 25;
 /** Tyle sekund po meczu pokój wraca do lobby. */
 const END_TIME = 12;
 
@@ -181,6 +183,10 @@ export class Room {
     const c = this.bodyOf(client);
     if (c) this.match!.choose(c, card);
   }
+  ready(client: Client): void {
+    if (this.seats[0]?.client === client) this.match?.skipWarmup();
+  }
+
   point(client: Client): void {
     const c = this.bodyOf(client);
     if (c) this.match!.point(c);
@@ -201,7 +207,7 @@ export class Room {
   start(client: Client): void {
     if (this.match || this.seats[0]?.client !== client) return;
     const { map, nav } = this.host.world(this.setup.map);
-    this.match = new ServerMatch(map, nav, { difficulty: this.setup.difficulty, mode: this.setup.mode });
+    this.match = new ServerMatch(map, nav, { difficulty: this.setup.difficulty, mode: this.setup.mode, ...(this.host.opening && { warmup: WARMUP, ceremony: true }) });
     this.match.onBody = (from, to) => this.moveBody(from, to);
     this.ghosts.clear();
     this.endedAt = -1;

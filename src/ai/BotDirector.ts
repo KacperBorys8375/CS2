@@ -277,7 +277,7 @@ export class BotDirector {
     for (const b of this.bots.values()) {
       b.reset();
       b.bought = false;
-      b.buyAt = match.now + rng.range(0.6, Math.min(6, Math.max(1, match.timeLeft - 1)));
+      b.buyAt = match.now + match.introLeft + rng.range(0.6, Math.min(6, Math.max(1, match.timeLeft - match.introLeft - 1)));
       b.sniper = isSniper(b.c);
     }
     if (match.mode.respawn > 0) {
@@ -593,7 +593,7 @@ export class BotDirector {
   /** `at` — skąd dobiega dźwięk, gdy nie od samego zawodnika (granat pozorujący). */
   private noise(who: Combatant, range: number, spread: number, at = who.body.pos): void {
     const { match } = this;
-    if (match.phase !== 'live') return;
+    if (match.phase !== 'live' && match.phase !== 'warmup') return;
     for (const b of this.bots.values()) {
       if (!b.c.alive || b.c.team === who.team || b.target) continue;
       const d = b.c.body.pos.distanceTo(at);
@@ -637,7 +637,7 @@ export class BotDirector {
       }
     }
     const rest = match.mode.waves && match.phase === 'freeze';
-    if ((match.phase !== 'live' && !rest) || now < this.thinkAt) return;
+    if ((match.phase !== 'live' && match.phase !== 'warmup' && !rest) || now < this.thinkAt) return;
     this.thinkAt = now + 0.25;
     for (const c of match.combatants) if (c.team === 'T' && c.alive && c.spottedUntil > now + 1) this.report(c);
     this.shareIntel();

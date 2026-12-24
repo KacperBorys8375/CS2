@@ -5,7 +5,7 @@ import { SOLID_SIGHT, type CollisionWorld, type SurfaceMat } from '../physics/Co
 import type { Combatant } from '../state/Combatant';
 import { activeGun, eyePos } from '../state/Combatant';
 import { magOf } from '../state/Perks';
-import type { Match } from '../state/Match';
+import type { DropItem, Match } from '../state/Match';
 import { GUNS, isGun, type GunId } from '../weapons/WeaponDefs';
 import type { LitterKind } from '../engine/Litter';
 import { smoothstep } from '../engine/math';
@@ -359,8 +359,8 @@ export class AudioEngine {
   }
 
   /** Upuszczona broń uderza o ziemię. */
-  dropped(pos: Vector3, gun: GunId): void {
-    const small = GUNS[gun].slot !== 'primary';
+  dropped(pos: Vector3, item: DropItem): void {
+    const small = !isGun(item) || GUNS[item].slot !== 'primary';
     this.play('gun_drop', { pos: pos.clone(), gain: small ? 0.4 : 0.62, ref: 3, rate: small ? 1.35 : 1, wet: 0.12 });
   }
 

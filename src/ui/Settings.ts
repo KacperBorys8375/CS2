@@ -21,6 +21,8 @@ export interface Settings {
   /** Boty dobrane do rangi zamiast stałego poziomu z `difficulty`. */
   ranked: boolean;
   /** Boty uczą się nawyków gracza i ma on stałego rywala. */
+  /** Rozgrzewka przed meczem, prezentacja drużyn i przerwa w połowie. */
+  opening: boolean;
   botMemory: boolean;
   /** Powtórka najlepszej akcji przed tabelą po meczu. */
   bestPlay: boolean;
@@ -76,6 +78,7 @@ export const DEFAULTS: Settings = {
   team: 'CT',
   difficulty: 'normal',
   ranked: true,
+  opening: true,
   botMemory: true,
   bestPlay: true,
   mode: 'classic',

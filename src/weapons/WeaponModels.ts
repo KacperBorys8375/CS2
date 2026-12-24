@@ -16,7 +16,7 @@ import { ZONE, type Extent } from './models/Paints';
 import { clearMaterial } from './models/Clear';
 import { bizon, mp5sd, mp7 } from './models/Compact';
 import { decoy } from './models/Decoy';
-import { c4, flash, he, molotov, smoke } from './models/Gear';
+import { c4, flash, he, kit, molotov, smoke } from './models/Gear';
 import { KNIFE_FACTORY } from './models/Knives';
 import { awp, nova, ssg08 } from './models/Longs';
 import { m249, negev } from './models/Machine';
@@ -67,8 +67,11 @@ export interface WeaponModel {
   extent: Extent;
 }
 
-const FACTORY: Record<ModelId, (lod: boolean) => Spec> = {
-  glock, usp, p250, tec9, fiveseven, deagle, mac10, mp9, ump45, p90, nova, galil, famas, ak47, m4a4, m4a1s, ssg08, awp, he, flash, smoke, molotov, c4, ...KNIFE_FACTORY,
+/** Wszystko, co może leżeć na ziemi; zestawu nikt nie trzyma w dłoniach. */
+export type PropId = ModelId | 'kit';
+
+const FACTORY: Record<PropId, (lod: boolean) => Spec> = {
+  glock, usp, p250, tec9, fiveseven, deagle, mac10, mp9, ump45, p90, nova, galil, famas, ak47, m4a4, m4a1s, ssg08, awp, he, flash, smoke, molotov, c4, kit, ...KNIFE_FACTORY,
   p2000, dualies, cz75, r8, zeus, decoy, mp7, mp5sd, bizon,
   xm1014, mag7, sawedoff, m249, negev, sg553, aug, g3sg1, scar20,
 };
@@ -187,8 +190,8 @@ export function createHand(side: 1 | -1, team: Team): Group {
 }
 
 /** Jedna scalona, uproszczona siatka na broń — do modeli zewnętrznych i przedmiotów na ziemi (instancing). */
-const worldCache = new Map<ModelId, BufferGeometry>();
-export function worldWeaponGeometry(id: ModelId): BufferGeometry {
+const worldCache = new Map<PropId, BufferGeometry>();
+export function worldWeaponGeometry(id: PropId): BufferGeometry {
   let g = worldCache.get(id);
   if (!g) {
     const s = FACTORY[id](true);
@@ -202,8 +205,8 @@ export function worldWeaponGeometry(id: ModelId): BufferGeometry {
 }
 
 /** Sam magazynek (skrzynka z taśmą, bęben) wyśrodkowany w zerze — do wyrzucenia na ziemię. */
-const magCache = new Map<ModelId, BufferGeometry | null>();
-function magazine(id: ModelId, s: Spec): BufferGeometry | null {
+const magCache = new Map<PropId, BufferGeometry | null>();
+function magazine(id: PropId, s: Spec): BufferGeometry | null {
   const g = s.mag.build();
   g?.center().computeBoundingBox();
   magCache.set(id, g);

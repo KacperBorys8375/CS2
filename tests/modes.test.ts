@@ -174,7 +174,7 @@ describe('radio', () => {
     m.order(me, 'drop');
     expect(lines.slice(2)).toEqual(['drop', 'roger']);
     expect(rich.money).toBeLessThan(6500);
-    expect(m.drops.some((d) => d.gun.id === (me.team === 'T' ? 'ak47' : 'm4a4'))).toBe(true);
+    expect(m.drops.some((d) => d.item === (me.team === 'T' ? 'ak47' : 'm4a4'))).toBe(true);
   });
 
   it('znacznik trafia w ścianę, na którą patrzy gracz', () => {

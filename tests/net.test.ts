@@ -38,6 +38,40 @@ function quiet(net: Net): void {
 const at = (m: NetMatch, c: Combatant): Combatant => m.combatants[c.id];
 
 describe('multiplayer', () => {
+  it('gospodarz kończy rozgrzewkę, klient zna jej zasady, a rzeczy po poległym widać u obu', () => {
+    const net = new Net(3, true);
+    const a = net.join('Ala', { lag: 0.03, jitter: 0 });
+    a.say({ t: 'create', difficulty: 'easy', open: true, mode: 'classic', map: 'piaskowiec' });
+    net.run(0.5);
+    const b = net.join('Bartek', { lag: 0.03, jitter: 0 });
+    b.say({ t: 'join', code: a.room!.code });
+    net.run(0.5);
+    a.say({ t: 'start' });
+    net.run(1);
+    const m = b.match!;
+    expect([m.phase, m.mode.freeBuy, m.mode.bomb]).toEqual(['warmup', true, false]);
+    b.say({ t: 'ready' });
+    net.run(4);
+    expect(m.phase).toBe('warmup');
+    a.say({ t: 'ready' });
+    net.run(3.6);
+    expect(m.phase).toBe('freeze');
+    expect(m.introLeft).toBeGreaterThan(5);
+    expect(Math.abs(m.introLeft - net.server.introLeft)).toBeLessThan(0.3);
+    const s = net.server;
+    const who = s.combatants[m.human!.id];
+    s.phaseEnd = s.now;
+    net.run(0.1);
+    who.arms.nades.smoke = 1;
+    who.kit = true;
+    s.damage(who, null, { amount: 500, group: 'chest', armorPen: 1, weapon: 'bomb', dir: new Vector3(0, 1, 0) });
+    net.run(0.5);
+    const items = s.drops.map((d) => d.item).sort();
+    expect(items).toContain('smoke');
+    expect(items).toContain('kit');
+    expect(m.drops.map((d) => d.item).sort()).toEqual(items);
+  });
+
   it('przewidywanie zgadza się z serwerem co do milimetra mimo 120 ms opóźnienia', () => {
     const { net, a, me } = duel({ lag: 0.06, jitter: 0 });
     quiet(net);
@@ -165,7 +199,7 @@ describe('multiplayer', () => {
   it('zwrot zakupu rozstrzyga serwer i wraca w migawce', () => {
     const { net, a, me } = duel({ lag: 0.06, jitter: 0 });
     const s = net.server;
-    s.phaseEnd = s.now + 30;
+    s.phaseEnd = s.now + 14;
     me.money = 5000;
     net.run(0.4);
     const mine = a.match!.human!;

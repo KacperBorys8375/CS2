@@ -10,7 +10,7 @@ import { heldGun, type Combatant, type GunState } from '../state/Combatant';
 import { ALL_MODELS, isKnifeModel, modelOf, unpackTune, type ModelId } from '../weapons/Skins';
 import { GUNS, isGun, isNade, type WeaponId } from '../weapons/WeaponDefs';
 import { pairSide } from '../weapons/SidearmMoves';
-import { createWeaponModel, worldWeaponGeometry } from '../weapons/WeaponModels';
+import { createWeaponModel, worldWeaponGeometry, type PropId } from '../weapons/WeaponModels';
 import { paintFit, paintLayer, paintTones, patchWorldPaint, wearLevel, type Extent } from '../weapons/models/Paints';
 import { VARIANTS, buildTeam } from './character/outfit';
 import { createAnim, solvePose, writeBones, type Anim, type Hold } from './character/pose';
@@ -124,7 +124,7 @@ export class CharacterRenderer {
   private readonly bodies = {} as Record<Team, BufferGeometry[][]>;
   private readonly actors: Actor[] = [];
   private readonly byId = new Map<number, Actor>();
-  private readonly guns = new Map<ModelId, InstancedMesh>();
+  private readonly guns = new Map<PropId, InstancedMesh>();
   private readonly holds = new Map<ModelId, Hold>();
   private readonly extents = new Map<ModelId, Extent>();
   private readonly marker: InstancedMesh;
@@ -170,6 +170,9 @@ export class CharacterRenderer {
       this.group.add(mesh);
       this.holds.set(id, holdOf(id, mesh.geometry));
     }
+    const kit = this.gunPool('kit', GUN_CAP);
+    this.guns.set('kit', kit);
+    this.group.add(kit);
     const cone = new ConeGeometry(0.09, 0.14, 4).rotateX(Math.PI);
     this.marker = new InstancedMesh(cone, new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthTest: false, fog: false }), CAP);
     this.marker.frustumCulled = false;
@@ -179,7 +182,7 @@ export class CharacterRenderer {
   }
 
   /** Pula instancji broni. Siatka jest wspólna, ale numery malowań należą do tej puli. */
-  private gunPool(id: ModelId, cap: number): InstancedMesh {
+  private gunPool(id: PropId, cap: number): InstancedMesh {
     const src = worldWeaponGeometry(id);
     const geo = new BufferGeometry();
     for (const [name, a] of Object.entries(src.attributes)) geo.setAttribute(name, a);
@@ -237,8 +240,9 @@ export class CharacterRenderer {
   }
 
   /** Broń leżąca na ziemi, granat w locie albo podłożona bomba. */
-  putWeapon(id: ModelId, mat: Matrix4, look = FACTORY): void {
+  putWeapon(id: PropId, mat: Matrix4, look = FACTORY): void {
     const mesh = this.guns.get(id)!;
+    if (id === 'kit') return void this.put(mesh, mat);
     this.paint(id, mesh, this.put(mesh, mat), look);
     if (this.holds.get(id)!.dual) this.paint(id, mesh, this.put(mesh, m.multiplyMatrices(mat, PAIR_ON_GROUND)), look);
   }

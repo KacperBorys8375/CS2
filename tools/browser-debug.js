@@ -1,10 +1,12 @@
 /* Pomocnik do ręcznych testów w konsoli przeglądarki (npm run dev). Wklej lub wczytaj przez import('/tools/browser-debug.js'). */
-export async function boot(team = 'CT') {
+/** `opening` włącza rozgrzewkę i prezentację drużyn, które zwykle tylko przeszkadzają w zrzutach. */
+export async function boot(team = 'CT', opening = false) {
   const g = window.game;
   const { GUNS } = await import('/src/weapons/WeaponDefs.ts');
   g.noLock = true;
   g.store.set('fullscreen', false);
   g.store.set('team', team);
+  g.store.set('opening', opening);
   await g.play();
   g.hold = true;
   const w = window;

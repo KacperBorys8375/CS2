@@ -448,6 +448,10 @@ export function weaponName(id: WeaponId, team: Team = 'CT'): string {
   if (isNade(id)) return nadeName(id, team);
   return id === 'knife' ? 'Nóż' : 'C4';
 }
+/** Nazwa rzeczy leżącej na ziemi. */
+export function itemName(id: GunId | NadeId | 'kit', team: Team): string {
+  return id === 'kit' ? 'Zestaw do rozbrajania' : weaponName(id, team);
+}
 export function slotOf(id: WeaponId): Slot {
   if (isGun(id)) return GUNS[id].slot === 'taser' ? 'knife' : (GUNS[id].slot as 'primary' | 'secondary');
   if (isNade(id)) return 'nade';

@@ -35,7 +35,7 @@ export interface ModeDef {
 export const MODES: Record<ModeId, ModeDef> = {
   classic: {
     id: 'classic', name: 'Klasyczny 5 na 5', desc: 'Bomba, ekonomia, do 13 wygranych rund', maps: ['piaskowiec'],
-    teamSize: 5, half: 12, otHalf: 3, freeze: 12, roundTime: 115, bomb: true, respawn: 0, freeBuy: false,
+    teamSize: 5, half: 12, otHalf: 3, freeze: 15, roundTime: 115, bomb: true, respawn: 0, freeBuy: false,
   },
   retake: {
     id: 'retake', name: 'Odbijanie', desc: 'Bomba już tyka: odbij bombsite albo go utrzymaj', maps: ['piaskowiec', 'arena'],

@@ -82,6 +82,8 @@ export type ToServer =
   | { t: 'choose'; card: number }
   /** Znacznik dla drużyny w miejscu, na które gracz patrzy. */
   | { t: 'point' }
+  /** Gospodarz kończy rozgrzewkę przed czasem. */
+  | { t: 'ready' }
   | { t: 'start' }
   | { t: 'chat'; text: string; team: boolean }
   | { t: 'ping'; at: number; rtt: number };

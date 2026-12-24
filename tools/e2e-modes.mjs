@@ -33,7 +33,7 @@ try {
   /** Klika przycisk po początku tekstu albo po nazwie w <strong>. */
   const click = (text) => js(`(()=>{const t=${JSON.stringify(text)};const b=[...document.querySelectorAll('button')].find(b=>b.offsetParent&&((b.querySelector('strong')?.textContent??b.textContent).trim()===t));if(!b)throw new Error('Brak przycisku '+t);b.click()})()`, true);
 
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('strefa13.settings'))localStorage.setItem('strefa13.settings',JSON.stringify({quality:'medium',fullscreen:false,team:'CT'}))` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('strefa13.settings'))localStorage.setItem('strefa13.settings',JSON.stringify({quality:'medium',fullscreen:false,team:'CT',opening:false}))` });
   await send('Page.navigate', { url });
   check('menu wczytane', await until(`window.game?.state==='menu'&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Graj')&&!document.querySelector('.loading:not(.out)')`, 40000));
 

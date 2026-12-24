@@ -4,9 +4,9 @@ import type { Combatant, UserCmd } from '../state/Combatant';
 import type { ItemId } from '../state/Economy';
 import { SHOP } from '../state/Economy';
 import type { GameEvents, HitGroup, RoundEndReason } from '../state/Events';
-import type { Bomb, Match, Phase } from '../state/Match';
+import type { Bomb, DropItem, Match, Phase } from '../state/Match';
 import type { SiteId, Team } from '../map/MapData';
-import type { GunId, NadeId, WeaponId } from '../weapons/WeaponDefs';
+import { isGun, type NadeId, type WeaponId } from '../weapons/WeaponDefs';
 import { RADIO_LINES } from '../state/Radio';
 import type { Reader, Writer } from './bytes';
 import { MATS, WEAPONS, weaponIndex } from './fields';
@@ -36,6 +36,13 @@ const real = codec<number>((w, v) => w.f32(v), (r) => r.f32());
 const int = codec<number>((w, v) => w.u32(v), (r) => r.u32());
 const text = codec<string>((w, v) => w.str(v), (r) => r.str());
 const weapon = codec<WeaponId | 'bomb' | 'fall'>((w, v) => w.u8(weaponIndex(v)), (r) => WEAPONS[r.u8()] ?? 'knife');
+const KIT = 255;
+const writeItem = (w: Writer, v: DropItem): void => w.u8(v === 'kit' ? KIT : weaponIndex(v));
+const readItem = (r: Reader): DropItem => {
+  const i = r.u8();
+  return i === KIT ? 'kit' : (WEAPONS[i] ?? 'glock') as DropItem;
+};
+const item = codec<DropItem>(writeItem, readItem);
 const mat = oneOf(MATS);
 const team = oneOf<Team>(['T', 'CT']);
 const teamOrNone = codec<Team | null>((w, v) => w.u8(v === null ? 0 : v === 'T' ? 1 : 2), (r) => ([null, 'T', 'CT'] as const)[r.u8()] ?? null);
@@ -89,7 +96,7 @@ const EVENTS: Shape = {
   bombExploded: { pos: c(vec) },
   bombDropped: { pos: c(vec) },
   bombPicked: { who: c(who) },
-  pickup: { who: c(who), weapon: c(weapon) },
+  pickup: { who: c(who), item: c(item) },
   buy: { who: c(who), item: c(text) },
   respawn: { who: c(who) },
   takeOver: { who: c(who), bot: c(who) },
@@ -133,7 +140,7 @@ export function readEvent(r: Reader, m: Match): WireEvent {
 
 // --- stan rundy ------------------------------------------------------------------
 
-const PHASES: readonly Phase[] = ['freeze', 'live', 'over', 'matchEnd'];
+const PHASES: readonly Phase[] = ['freeze', 'live', 'over', 'matchEnd', 'warmup'];
 const BOMB_STATES: readonly Bomb['state'][] = ['carried', 'dropped', 'planted', 'defused', 'exploded'];
 
 export function writeWorld(w: Writer, m: Match): void {
@@ -198,7 +205,8 @@ export function readWorld(r: Reader, m: Match): void {
 
 // --- przedmioty i granaty ------------------------------------------------------------
 
-export interface DropState { id: number; gun: GunId; skin: number; tune: number; ammo: number; reserve: number; x: number; y: number; z: number; yaw: number }
+/** `ammo` −1 oznacza rzecz bez stanu broni: granat albo zestaw. */
+export interface DropState { id: number; item: DropItem; skin: number; tune: number; ammo: number; reserve: number; x: number; y: number; z: number; yaw: number }
 export interface ProjState { id: number; kind: NadeId; owner: number; x: number; y: number; z: number; resting: boolean; born: number }
 export interface ZoneState { id: number; owner: number; x: number; y: number; z: number; start: number }
 export interface Zones { smokes: ZoneState[]; fires: ZoneState[] }
@@ -207,11 +215,13 @@ export function writeDrops(w: Writer, m: Match): void {
   w.u8(Math.min(255, m.drops.length));
   for (const d of m.drops.slice(-255)) {
     w.u16(d.id & 65535);
-    w.u8(weaponIndex(d.gun.id));
-    w.u8(d.gun.skin);
-    w.u16(d.gun.tune);
-    w.u8(d.gun.ammo);
-    w.u16(d.gun.reserve);
+    writeItem(w, d.item);
+    if (d.gun) {
+      w.u8(d.gun.skin);
+      w.u16(d.gun.tune);
+      w.u8(d.gun.ammo);
+      w.u16(d.gun.reserve);
+    }
     w.f32(d.pos.x);
     w.f32(d.pos.y);
     w.f32(d.pos.z);
@@ -219,9 +229,11 @@ export function writeDrops(w: Writer, m: Match): void {
   }
 }
 export function readDrops(r: Reader): DropState[] {
-  return Array.from({ length: r.u8() }, () => ({
-    id: r.u16(), gun: WEAPONS[r.u8()] as GunId, skin: r.u8(), tune: r.u16(), ammo: r.u8(), reserve: r.u16(), x: r.f32(), y: r.f32(), z: r.f32(), yaw: r.f32(),
-  }));
+  return Array.from({ length: r.u8() }, () => {
+    const id = r.u16(), what = readItem(r);
+    const gun = isGun(what) ? { skin: r.u8(), tune: r.u16(), ammo: r.u8(), reserve: r.u16() } : { skin: 0, tune: 0, ammo: -1, reserve: 0 };
+    return { id, item: what, ...gun, x: r.f32(), y: r.f32(), z: r.f32(), yaw: r.f32() };
+  });
 }
 
 export function writeProjectiles(w: Writer, m: Match): void {

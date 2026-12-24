@@ -204,6 +204,8 @@ export function freshGun(id: GunId, loadout: Loadout = DEFAULT_LOADOUT): GunStat
   return { id, ammo: GUNS[id].mag, reserve: GUNS[id].reserve, skin: loadout.guns[id] ?? 0, tune: loadout.tune[id] ?? 0, burst: false };
 }
 
+export const freshStats = (): Stats => ({ kills: 0, deaths: 0, assists: 0, damage: 0, headshots: 0, mvps: 0, plants: 0, defuses: 0 });
+
 export function createCombatant(id: number, name: string, team: Team, human: boolean, loadout: Loadout = DEFAULT_LOADOUT): Combatant {
   return {
     id,
@@ -223,7 +225,7 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     money: 800,
     alive: true,
     arms: createArms(team, loadout),
-    stats: { kills: 0, deaths: 0, assists: 0, damage: 0, headshots: 0, mvps: 0, plants: 0, defuses: 0 },
+    stats: freshStats(),
     damageFrom: new Map(),
     receipts: [],
     roundKills: 0,

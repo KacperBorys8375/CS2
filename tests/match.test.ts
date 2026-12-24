@@ -128,7 +128,7 @@ describe('rundy', () => {
     kill(m, b);
     expect(m.drops.length).toBe(1);
     for (const c of m.team('CT')) kill(m, c, a);
-    run(m, 6.1);
+    run(m, 7.1);
     expect(m.round).toBe(2);
     expect(m.drops.length).toBe(0);
     expect(m.grenades.smokes.length).toBe(0);

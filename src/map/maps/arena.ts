@@ -307,6 +307,7 @@ export function buildArena(): MapDef {
     siteIds: ['A'],
     tactics: TACTICS,
     spawns: { T: spawnRow(48, 68.7, 0, 0), CT: [[44, 26], [46, 27.4], [48, 26], [50, 27.4], [52, 26]].map(([x, z]) => respawn(x, z, 1, x < 48 ? 41.4 : 54.6, 34)) },
+    parade: { T: respawn(47.2, 66.5, 0, 48.8, 72.5), CT: respawn(48, 27, 1, 54, 28.6) },
     respawns: [
       respawn(41, 69.6, 0, 48, 64), respawn(55, 68, 0, 48, 64), respawn(30.6, 65, 0, 34, 58), respawn(35.6, 67.6, 0, 34, 58),
       respawn(61, 67.6, 0, 61, 56), respawn(66.4, 66.6, 0, 65.4, 56), respawn(55.8, 27, 1, 50, 28), respawn(40.4, 25.4, 1, 47, 28),

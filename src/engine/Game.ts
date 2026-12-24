@@ -10,11 +10,13 @@ import { NavGrid } from '../map/NavGrid';
 import { CollisionWorld, SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
 import { activeGun, blindness, createCmd, eyePos, shownName, type Combatant } from '../state/Combatant';
 import { altMode, rayCombatant } from '../weapons/Ballistics';
-import { Match, type Drop } from '../state/Match';
+import { INTRO_TIME, Match, type Drop } from '../state/Match';
 import { NetClient, lastRoom } from '../net/NetClient';
 import { NetMatch } from '../net/NetMatch';
 import { Highlights, medalOf, type Clip } from '../replay/Highlights';
 import { Replay } from '../replay/Replay';
+import { accolades } from '../ui/Accolades';
+import { Ceremony } from '../ui/Ceremony';
 import { ReplayView } from '../ui/ReplayView';
 import type { NetMatchInit, RosterEntry } from '../net/messages';
 import { Chat } from '../ui/Chat';
@@ -28,7 +30,7 @@ import { mapThumb } from '../ui/Radar';
 import { rehearse } from '../ui/Rehearsal';
 import { Inventory } from '../ui/Inventory';
 import { EndScreen, Menu } from '../ui/Menu';
-import { Scoreboard } from '../ui/Scoreboard';
+import { Scoreboard, adr, hsRate, rankOf, roundsPlayed } from '../ui/Scoreboard';
 import { SettingsStore } from '../ui/Settings';
 import { ICON } from '../ui/dom';
 import { MEDALS } from '../state/Medals';
@@ -38,6 +40,7 @@ import { SPANS } from '../state/Challenges';
 import { FEATS, Profile } from '../state/Profile';
 import { createWeaponIcons, pngUrl } from '../ui/WeaponIcons';
 import { setPortraits } from '../ui/Avatar';
+import { Parade } from './Parade';
 import { Mannequin } from './Mannequin';
 import { Viewmodel } from '../weapons/Viewmodel';
 import { GLOVE_LOOKS } from '../weapons/models/Gloves';
@@ -71,9 +74,12 @@ const RIVAL_DELAY = 1100;
 /** Tyle sekund powtórki trzeba obejrzeć, zanim da się ją pominąć: na koniec meczu gracz często jeszcze skacze. */
 const SKIP_AFTER = 0.7;
 
-type State = 'menu' | 'playing' | 'paused' | 'replay' | 'ended';
+type State = 'menu' | 'playing' | 'paused' | 'podium' | 'replay' | 'ended';
 
 const SHOT_TIME = 9;
+/** Rozgrzewka w grze z botami i podium po meczu (s). */
+const WARMUP = 30;
+const PODIUM_TIME = 8;
 
 /** Mapa dla symulacji. Obraz ma zawsze tylko jedną, ale opis i siatka nawigacji zostają na później. */
 interface Ground {
@@ -116,6 +122,9 @@ export class Game {
   private menu!: Menu;
   private end!: EndScreen;
   private readonly film = new ReplayView();
+  /** Drużyna w rzędzie: prezentacja przed połową i podium po meczu. */
+  private readonly parade = new Parade();
+  private readonly ceremony = new Ceremony();
   /** Nagrywa mecz i pilnuje jego najlepszej akcji. */
   private reel: Highlights | null = null;
   /** Skończony mecz, gdy na ekranie jest jego powtórka. */
@@ -261,7 +270,7 @@ export class Game {
       if (this.state === 'playing') this.input.active = true;
     };
     this.bindNet();
-    this.ui.append(this.hud.root, this.board.root, this.buy.root, this.film.root, this.menu.root, this.end.root, this.buy.cursor);
+    this.ui.append(this.hud.root, this.board.root, this.buy.root, this.film.root, this.ceremony.root, this.menu.root, this.end.root, this.buy.cursor);
     this.hud.root.append(this.chat.root);
     this.buy.onBuy = (ok) => this.audio.ui(ok ? 'buy' : 'ui_deny', 0.8);
     this.buy.onHover = () => this.audio.ui('ui_hover', 0.4);
@@ -279,6 +288,7 @@ export class Game {
     this.input.onLockChange = (l) => {
       if (!l && this.state === 'playing') this.pause();
       else if (!l && this.state === 'replay') this.stopReplay();
+      else if (!l && this.state === 'podium') this.showEnd();
     };
     window.addEventListener('beforeunload', (e) => {
       if (this.state === 'playing' && !this.noLock) e.preventDefault();
@@ -445,7 +455,7 @@ export class Game {
     this.joining = null;
     this.heardAt = performance.now();
     // Gospodarz zaczął następny mecz, a my jeszcze oglądamy powtórkę: mysz jest już nasza.
-    if (this.state === 'replay' && this.input.locked) {
+    if ((this.state === 'replay' || this.state === 'podium') && this.input.locked) {
       this.state = 'playing';
       this.audio.setWorldGain(1);
     }
@@ -516,7 +526,7 @@ export class Game {
     this.menuMatch = background;
     this.adopt(new Match(map, nav, background
       ? { playerTeam: null, playerName: '', difficulty: 'hard', freezeTime: 1 }
-      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout, ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
+      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout, ...(s.opening && { warmup: WARMUP, ceremony: true }), ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
   }
 
   private adopt(match: Match): void {
@@ -524,6 +534,7 @@ export class Game {
     this.real?.dispose();
     this.real = null;
     this.film.hide();
+    this.endParade();
     this.audio.tempo = 1;
     if (this.match) this.match.dispose();
     this.attach(match);
@@ -552,7 +563,7 @@ export class Game {
     this.mode = match.human ? 'play' : 'spectate';
     // Nasłuchy żyją tak długo jak szyna meczu — dispose() starego meczu usuwa je wszystkie.
     this.bind(this.match);
-    this.hud.bind(match, this.online !== null, match instanceof Replay ? match.star : null);
+    this.hud.bind(match, this.online !== null, match instanceof Replay ? match.star : null, !this.online || this.net.me?.host === true);
     this.audio.bind(match);
   }
 
@@ -648,9 +659,61 @@ export class Game {
 
   /** Mecz skończony: najpierw najlepsza akcja, potem tabela. */
   private finish(): void {
+    if (this.state === 'playing' && this.match.rules.id !== 'training') this.startPodium();
+    else this.afterPodium();
+  }
+
+  private afterPodium(): void {
     const clip = this.reel?.best;
-    if (clip && this.store.data.bestPlay && this.state === 'playing') this.startReplay(clip);
+    if (clip && this.store.data.bestPlay && (this.state === 'playing' || this.state === 'podium')) this.startReplay(clip);
     else this.showEnd();
+  }
+
+  /** Drużyna gracza (albo zwycięzcy) w rzędzie, najlepsi w środku. */
+  private startPodium(): void {
+    const m = this.match;
+    const side = m.human?.team ?? m.winner ?? 'CT';
+    const team = rankOf(m.team(side)).sort((a, b) => Number(b === m.me) - Number(a === m.me));
+    this.closeBuy();
+    this.board.update(null, false);
+    this.state = 'podium';
+    this.chars.reset();
+    this.parade.begin(this.map, team, PODIUM_TIME);
+    const rounds = roundsPlayed(m);
+    this.ceremony.podium(m, this.parade.team, accolades(m, m.team(side)), (c) => [
+      ['Zabójstwa', String(c.stats.kills)], m.rules.respawn ? ['Obrażenia', String(Math.round(c.stats.damage))] : ['ADR', String(adr(c, rounds))], ['Headshoty', hsRate(c)],
+    ]);
+    this.filmTime = 0;
+  }
+
+  /** Prezentacja drużyny przed połową meczu oraz koniec prezentacji i podium. */
+  private runParade(dt: number): void {
+    const m = this.match;
+    const { introLeft } = m;
+    if (this.state === 'podium') {
+      this.filmTime += dt;
+      this.ceremony.dim(smoothstep(PODIUM_TIME - 0.45, PODIUM_TIME, this.filmTime));
+      if (this.filmTime > PODIUM_TIME) {
+        this.endParade();
+        this.afterPodium();
+      }
+    } else if (introLeft > 0 && (this.state === 'playing' || this.state === 'paused')) {
+      if (!this.parade.on) {
+        const team = m.team(m.human?.team ?? 'CT');
+        this.chars.reset();
+        this.parade.begin(this.map, [...team].sort((a, b) => Number(b === m.me) - Number(a === m.me)), INTRO_TIME);
+        this.ceremony.intro(m, this.parade.team, this.online === null);
+        this.closeBuy();
+      }
+      this.ceremony.dim(smoothstep(0.4, 0, introLeft));
+    } else this.endParade();
+  }
+
+  private endParade(): void {
+    if (!this.parade.on) return;
+    this.parade.end();
+    this.ceremony.hide();
+    this.chars.reset();
   }
 
   private startReplay(clip: Clip): void {
@@ -704,6 +767,7 @@ export class Game {
   }
 
   private showEnd(): void {
+    this.endParade();
     this.state = 'ended';
     this.input.active = false;
     this.closeBuy();
@@ -739,6 +803,13 @@ export class Game {
       if ((code === 'Space' || code === 'Enter' || code === 'Escape') && this.filmTime > SKIP_AFTER) this.stopReplay();
       return;
     }
+    if (this.parade.on) {
+      const skip = code === 'Space' || code === 'Enter';
+      if (skip && this.state === 'podium' && this.filmTime > SKIP_AFTER) this.filmTime = Math.max(this.filmTime, PODIUM_TIME - 0.45);
+      else if (skip && !this.online) this.match.skipIntro();
+      return;
+    }
+    if (code === 'Enter' && this.match.phase === 'warmup') return this.online ? this.net.ready() : this.match.skipWarmup();
     const me = this.match.human;
     if (this.online && (code === 'KeyY' || code === 'KeyU')) {
       this.closeBuy();
@@ -786,7 +857,7 @@ export class Game {
   }
 
   private onClick(button: number): void {
-    if (this.state === 'replay') return;
+    if (this.state === 'replay' || this.parade.on) return;
     if (this.buy.open) {
       if (button === 0) this.buy.click();
       else if (button === 2) this.buy.refund();
@@ -1001,11 +1072,15 @@ export class Game {
     const alpha = clamp(this.acc / m.step, 0, 1);
 
     this.updateMode();
+    this.runParade(dt);
     const film = this.state === 'replay' && m instanceof Replay ? m : null;
     // W zwolnionej powtórce cząsteczki i ciała też mają zwolnić.
     const simDt = running ? dt * (film ? Math.min(film.pace, 3) : 1) : 0;
     if (this.state === 'menu') this.menuCamera(dt);
-    else this.playerCamera(alpha, dt, simDt);
+    else if (this.parade.on) {
+      this.gr.setFov(this.parade.fov);
+      this.parade.film(this.gr.camera, this.state === 'paused' && !online ? 0 : dt);
+    } else this.playerCamera(alpha, dt, simDt);
     this.gr.camera.updateMatrixWorld(true);
 
     this.drawWorld(alpha, simDt);
@@ -1017,7 +1092,7 @@ export class Game {
       }
 
     const t = this.target;
-    const fp = t !== null && t.alive && this.mode !== 'death' && this.state !== 'menu';
+    const fp = t !== null && t.alive && this.mode !== 'death' && this.state !== 'menu' && !this.parade.on;
     this.gr.drawViewmodel = fp && t.arms.zoom === 0;
     if (fp) {
       this.vm.update(t, lerp(now - m.step, now, alpha), simDt, mouse, this.camPunch, this.ownKills(t));
@@ -1035,7 +1110,8 @@ export class Game {
     this.gr.update(simDt);
     this.gr.adaptEyes(this.volume, dt);
     const cam = this.gr.camera;
-    this.audio.setListener(cam.position, this.camYaw(), this.state === 'menu' || this.mode === 'death' ? null : t);
+    this.audio.setListener(cam.position, this.camYaw(), this.state === 'menu' || this.mode === 'death' || this.parade.on ? null : t);
+    if (this.parade.on) this.parade.heads(cam, this.ceremony.put);
     this.updateUi(dt, fp);
     this.gr.render();
     if (film) this.runReplay(film, dt);
@@ -1047,7 +1123,7 @@ export class Game {
   }
 
   private look(mouse: { x: number; y: number }): void {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' || this.parade.on) return;
     if (this.buy.open) {
       this.buy.moveCursor(mouse.x, mouse.y);
       mouse.x = mouse.y = 0;
@@ -1221,6 +1297,12 @@ export class Game {
     const ch = this.chars;
     ch.begin();
     this.contact.begin();
+    if (this.parade.on) {
+      this.parade.draw(ch, m.now, dt, (c, pos) => this.shade(c, pos));
+      ch.end();
+      this.contact.end();
+      return;
+    }
     const hide = this.state !== 'menu' && this.mode !== 'death' ? this.target : null;
     for (const c of m.combatants) {
       if (c === hide && c.alive) continue;
@@ -1245,7 +1327,7 @@ export class Game {
       const high = d.resting ? 0 : Math.max(0, d.pos.y - this.map.groundAt(d.pos.x, d.pos.z) - 0.06);
       q1.setFromAxisAngle(UP, d.yaw + high * 1.1);
       q1.multiply(q2.setFromAxisAngle(FWD, Math.PI / 2 + high * 2.6));
-      ch.putWeapon(d.gun.id, m4.compose(v1.copy(d.pos).setY(d.pos.y - 0.025), q1, ONE), d.gun);
+      ch.putWeapon(d.item, m4.compose(v1.copy(d.pos).setY(d.pos.y - 0.025), q1, ONE), d.gun ?? undefined);
       this.hearDrop(d, dt);
       if (high < 0.3) this.contact.add(v1.setY(d.pos.y - 0.04), 0.4, 0.4);
     }
@@ -1290,7 +1372,7 @@ export class Game {
     if (!was) return void this.airborne.set(d.id, { y: d.pos.y, fall: 0 });
     if (dt <= 0) return;
     const fall = (was.y - d.pos.y) / dt;
-    if (was.fall > 1.4 && fall < was.fall * 0.4) this.audio.dropped(d.pos, d.gun.id);
+    if (was.fall > 1.4 && fall < was.fall * 0.4) this.audio.dropped(d.pos, d.item);
     // Wygładzenie: sieć i stały krok symulacji podają wysokość skokami.
     was.fall += (fall - was.fall) * 0.5;
     was.y = d.pos.y;
@@ -1330,8 +1412,8 @@ export class Game {
     const m = this.match;
     const film = this.state === 'replay';
     const inGame = this.state === 'playing' || this.state === 'paused' || film;
-    this.hud.root.classList.toggle('on', this.state === 'playing' || film);
-    const board = this.state === 'playing' && this.input.keys.has('Tab');
+    this.hud.root.classList.toggle('on', (this.state === 'playing' && !this.parade.on) || film);
+    const board = this.state === 'playing' && !this.parade.on && (this.input.keys.has('Tab') || m.halfBreak);
     if (inGame) {
       const c = this.target;
       const inacc = c ? currentInaccuracy(c) : 0;

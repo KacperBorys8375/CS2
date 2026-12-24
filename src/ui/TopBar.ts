@@ -92,11 +92,11 @@ export class TopBar {
     setText(this.wave, waves ? `Fala ${m.round}` : '');
     const hunted = waves && m.phase !== 'freeze';
     setClass(this.clockBox, 'foes', hunted);
-    const running = m.phase === 'live' || m.phase === 'freeze';
+    const running = m.phase === 'live' || m.phase === 'freeze' || m.phase === 'warmup';
     const left = m.timeLeft;
     setClass(this.clockBox, 'planted', planted);
     setClass(this.clockBox, 'low', !planted && m.phase === 'live' && left < 11);
-    setClass(this.clockBox, 'freeze', m.phase === 'freeze');
+    setClass(this.clockBox, 'freeze', m.phase === 'freeze' || m.phase === 'warmup');
     // Po rozstrzygnięciu zegar zostaje na czasie, w którym runda się skończyła.
     if (hunted) setText(this.timer, String(m.foesLeft));
     else if (!planted && running) setText(this.timer, m.mode.id === 'training' ? '∞' : clock(left));

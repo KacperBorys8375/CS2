@@ -202,6 +202,8 @@ export interface MapDef {
   spawns: Record<Team, Spawn[]>;
   /** Rozrzucone miejsca odradzania dla trybów, w których wraca się do gry w trakcie rundy. */
   respawns: Spawn[];
+  /** Miejsce, w którym drużyna staje w rzędzie na prezentacji i podium: środek rzędu i strona, w którą patrzy. */
+  parade: Record<Team, Spawn>;
   /** Odbijanie: miejsca startu CT przy każdym bombsite’cie, w grupach po cztery — każda grupa to inna strona natarcia. */
   retakes: Partial<Record<SiteId, Spawn[][]>>;
   buyZones: Record<Team, Rect>;

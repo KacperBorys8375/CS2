@@ -67,7 +67,7 @@ export class Highlights {
 
   constructor(private readonly match: Match) {
     this.tape = new Tape(match);
-    this.span = match.mode.respawn || match.mode.waves ? SPAN_ENDLESS : SPAN;
+    this.span = match.rules.respawn || match.rules.waves ? SPAN_ENDLESS : SPAN;
     const { bus } = match;
     bus.on('kill', (e) => this.kill(e));
     bus.on('bombDefused', ({ who }) => {
@@ -102,7 +102,7 @@ export class Highlights {
 
   private kill({ victim, attacker, weapon, headshot, wallbang, throughSmoke, blind }: GameEvents['kill']): void {
     const { match } = this;
-    if (!attacker || attacker === victim || attacker.team === victim.team) return;
+    if (!attacker || attacker === victim || attacker.team === victim.team || match.phase === 'warmup') return;
     const gun = weapon !== 'bomb' && weapon !== 'fall' && isGun(weapon) ? GUNS[weapon] : null;
     const noscope = gun?.kind === 'sniper' && attacker.arms.zoom === 0;
     const far = attacker.body.pos.distanceTo(victim.body.pos) > 38;
