@@ -1,7 +1,8 @@
 /** Pojedynczy bot: percepcja → decyzja → ta sama komenda wejścia, którą wysyła gracz. */
 import { Vector3 } from 'three';
 import { DEG, clamp, dirFromAngles, wrapAngle, yawTo } from '../engine/math';
-import { SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
+import { SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
+import { HULL_RADIUS } from '../physics/PlayerMovement';
 import { activeGun, blindness, createCmd, eyePos, type Combatant, type UserCmd } from '../state/Combatant';
 import type { Match } from '../state/Match';
 import type { SiteId, Spot } from '../map/MapData';
@@ -58,6 +59,7 @@ const look = new Vector3();
 const eBuf = new Vector3();
 const dBuf = new Vector3();
 const trace = createTrace();
+const hull = new Vector3();
 
 /** Człowiek nie zapomina od razu, gdzie zniknął wróg: tyle sekund trzyma tam celownik. */
 const LINGER = 0.4;
@@ -139,6 +141,8 @@ export class Bot {
   private turnYaw = 0;
 
   private stuckTime = 0;
+  /** Ile czasu od ostatniego pomiaru bot naprawdę próbował iść. */
+  private walked = 0;
   private unstickUntil = 0;
   private unstickDir = 1;
   private jumpNow = false;
@@ -932,7 +936,14 @@ export class Bot {
     }
     this.aim.look(cmd, cmd.yaw + Math.sin(match.now * 3) * 0.02, 0, dt, 0.3);
     if (this.order.kind === 'defuse' && c.defusing > 0) cmd.use = true;
-    else this.strafe(c.id % 2 ? 1 : -1, 0.6);
+    else {
+      // Strona wybrana raz: stała, wymuszana co tick, przy ścianie zmieniała się tam i z powrotem, a bot drżał.
+      if (match.now > this.strafeUntil) {
+        this.strafeDir = match.rng.chance(0.5) ? 1 : -1;
+        this.strafeUntil = match.now + match.rng.range(0.5, 1);
+      }
+      this.strafe(this.strafeDir, 0.6);
+    }
   }
 
   // --- granaty -------------------------------------------------------------------
@@ -1116,7 +1127,7 @@ export class Bot {
         else if (d < 1.2) {
           this.applyWish(o.from.x - c.body.pos.x, o.from.z - c.body.pos.z, d < 0.5 ? 0.4 : 0.8);
           this.travelLook(dt);
-          this.checkStuck();
+          this.checkStuck(dt);
         } else this.travel(o.from, dt, false);
       }
     }
@@ -1207,7 +1218,7 @@ export class Bot {
         this.pathGoal.set(1e9, 0, 0);
         this.moveTowards(goal, 1);
       } else this.walkPath(goal, 5);
-      this.checkStuck();
+      this.checkStuck(dt);
     } else this.brake();
     if (dLead < back + 3 && (who.body.walking || who.body.duck > 0.5)) cmd.walk = true;
     // Każdy patrzy gdzie indziej: pierwszy w głąb, dalsi na boki i czasem za siebie.
@@ -1382,7 +1393,7 @@ export class Bot {
     const ct = this.contact;
     if (quiet || (ct && ct.time > now - 3 && now >= this.swingUntil && match.mode.respawn === 0 && ct.pos.distanceTo(c.body.pos) < 16 && this.nerve < 0.5)) cmd.walk = true;
     this.travelLook(dt);
-    this.checkStuck();
+    this.checkStuck(dt);
   }
 
   /** Patrzy w głąb trasy, a po drodze sprawdza typowe pozycje przeciwnika. */
@@ -1510,16 +1521,21 @@ export class Bot {
     if (sp > 1.1) this.applyWish(-vel.x, -vel.z, 1);
   }
 
-  private checkStuck(): void {
+  private checkStuck(dt: number): void {
     const { c, match } = this;
     const now = match.now;
-    if (now - this.lastPosAt < 0.5) return;
+    this.walked += dt;
+    const span = now - this.lastPosAt;
+    if (span < 0.5) return;
+    // Postój w strzelaninie to nie zacięcie: bez tego bot zaraz po niej gubił trasę i skakał w miejscu.
+    const tried = this.walked > span * 0.7;
+    this.walked = 0;
     const moved = Math.hypot(c.body.pos.x - this.lastPos.x, c.body.pos.z - this.lastPos.z);
-    this.stuckTime = moved < 0.45 && now - this.lastPosAt < 1 ? this.stuckTime + (now - this.lastPosAt) : 0;
+    this.stuckTime = tried && moved < 0.45 && span < 1 ? this.stuckTime + span : 0;
     this.lastPos.copy(c.body.pos);
     this.lastPosAt = now;
     if (this.stuckTime > 0.9) {
-      this.unstickDir = match.rng.chance(0.5) ? 1 : -1;
+      this.unstickDir = this.freeSide();
       this.unstickUntil = now + 0.45;
       this.jumpNow = this.stuckTime > 1.4;
       this.path = null;
@@ -1527,7 +1543,33 @@ export class Bot {
       // Uparcie nie może dojść w to samo miejsce: tyle musi wystarczyć.
       if (this.stuckTime > 2.4) this.lost = true;
       match.director.onStuck(c);
+    } else if (this.stuckTime > 0 && moved < 0.15) {
+      // Zaczepił barkiem o róg: krok w wolną stronę wystarczy, trasa jest dobra.
+      this.unstickDir = this.freeSide();
+      this.unstickUntil = now + 0.25;
     }
+  }
+
+  /** Strona, którą da się obejść przeszkodę przed bokiem: 1 albo −1, a gdy obie są równie dobre, losowa. */
+  private freeSide(): number {
+    const { c, match, path } = this;
+    const luck = match.rng.chance(0.5) ? 1 : -1;
+    const wp = path?.[this.pathI];
+    if (!wp) return luck;
+    const { pos, height } = c.body;
+    const l = Math.hypot(wp.x - pos.x, wp.z - pos.z) || 1;
+    const dx = (wp.x - pos.x) / l, dz = (wp.z - pos.z) / l;
+    hull.set(HULL_RADIUS, height / 2, HULL_RADIUS);
+    const room = (dir: number): number => {
+      v.set(pos.x, pos.y + height / 2 + 0.05, pos.z);
+      w.set(v.x - dz * dir * 0.6, v.y, v.z + dx * dir * 0.6);
+      const side = match.map.collision.traceBox(v, w, hull, SOLID_PLAYER, trace).fraction;
+      v.lerp(w, side);
+      w.set(v.x + dx * 0.8, v.y, v.z + dz * 0.8);
+      return side * 0.2 + match.map.collision.traceBox(v, w, hull, SOLID_PLAYER, trace).fraction;
+    };
+    const a = room(1), b = room(-1);
+    return Math.abs(a - b) < 0.05 ? luck : a > b ? 1 : -1;
   }
 
   // --- celowanie ----------------------------------------------------------------------------

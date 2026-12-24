@@ -37,7 +37,7 @@ export function botMatch(difficulty: Difficulty, seed: number, rounds: number): 
       expect(seen.shots).toBeGreaterThan(seen.kills * 2);
       expect(seen.plants).toBeGreaterThan(0);
       if (difficulty !== 'easy') expect(seen.nades).toBeGreaterThan(0);
-      expect(m.director.stuckEvents).toBeLessThan(rounds * 3);
+      expect(m.director.stuckEvents).toBeLessThanOrEqual(2);
     });
   });
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { Match, type MatchConfig } from '../src/state/Match';
-import { createCmd, freshGun, type Combatant } from '../src/state/Combatant';
+import { createCmd, freshGun, type Combatant, type UserCmd } from '../src/state/Combatant';
 import type { RadioLine } from '../src/state/Radio';
 import { PER_ROUND, SAME_GAP, TEAM_GAP } from '../src/ai/Comms';
 import { Aim } from '../src/ai/Aim';
@@ -425,4 +425,40 @@ describe('trasy', () => {
     const len = (p: Vector3[]): number => p.reduce((s, q, i) => s + (i ? q.distanceTo(p[i - 1]) : 0), 0);
     expect(len(path!)).toBeLessThan(len(old) * 1.12);
   });
+});
+
+describe('zacięcia', () => {
+  it('bot nie gubi się po strzelaninie i nie drży w miejscu, a prawdziwe utknięcie zauważa', () => {
+    const m = new Match(map, nav, { playerTeam: null, playerName: '', difficulty: 'hard', seed: 9, freezeTime: 4 });
+    const stuck: Combatant[] = [];
+    m.director.stuckLog = (c) => stuck.push(c);
+    m.start();
+    // Jak długo bez przerwy każdy bot chce iść, a stoi.
+    const still = new Map<number, number>();
+    let shaking = 0;
+    while (m.round <= 6 && m.now < 1000) {
+      m.tick(DT);
+      for (const [id, b] of m.director.bots) {
+        const { cmd } = b as unknown as { cmd: UserCmd };
+        const { alive, body } = m.combatants[id];
+        const wants = m.phase === 'live' && alive && Math.hypot(cmd.forward, cmd.side) > 0.5;
+        const t = wants && Math.hypot(body.vel.x, body.vel.z) < 0.4 ? (still.get(id) ?? 0) + DT : 0;
+        still.set(id, t);
+        if (Math.abs(t - 0.75) < DT / 2) shaking++;
+      }
+    }
+    expect(m.round).toBe(7);
+    expect(stuck.length).toBeLessThanOrEqual(1);
+    expect(shaking).toBeLessThanOrEqual(1);
+
+    runUntil(m, 30, () => m.phase === 'live');
+    run(m, 1.5);
+    const c = m.team('T').find((x) => x.alive && Math.hypot(x.body.vel.x, x.body.vel.z) > 3)!;
+    const at = c.body.pos.clone();
+    for (let i = 0; i < 160; i++) {
+      m.tick(DT);
+      c.body.pos.copy(at);
+    }
+    expect(stuck).toContain(c);
+  }, 60000);
 });
