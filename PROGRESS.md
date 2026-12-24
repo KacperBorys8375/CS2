@@ -4,6 +4,7 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Nowa mapa Medyna.** Trzy linie w układzie klasycznych map: na A prowadzą rampa pod górę, pałac z balkonem i łącznik z mida, na B ciasne apartamenty i kładka. CT mają okno na mid i skrót przez kuchnię na B. Skrzynie mają jedną miarę (połówka, niska, wysoka), a boty grają na niej równo (52% rund dla T).
 - **Boty nie drżą i nie gubią się po strzelaninie.** Oślepiony bot przy ścianie zmieniał kierunek co klatkę, a postój na strzelanie liczył się jako zacięcie. Mecze są przy tym bardziej wyrównane: T wygrywa 43–56% rund.
 - **Sieć bez szarpnięć po krótkiej przerwie.** Serwer za wcześnie hamował postać gracza, którego komendy się spóźniły; skok kamery sięgał 30 cm.
 - **Przegląd kodu.** Trzy niezależne przeglądy (zasady, sieć, interfejs) i poprawki wszystkiego, co udało się odtworzyć: m.in. zerwane połączenie wyłączało serwer, powrót po zerwaniu łącza sadzał gracza w cudzym ciele, kursor sklepu znikał za drugim razem, a karty atutów mieszały się z zestawami broni.
@@ -31,6 +32,53 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 - **Odrzut i celność jak w CS2.** Wszystkie 35 broni ma prawdziwe parametry: rozrzut na stojąco, w kucki, w biegu, w skoku i po lądowaniu, czas uspokajania lufy, tempo ognia, przebijalność i spowolnienie trafionego. Wzory serii liczą się z ziarna, tak jak w Source, a nie z ręcznie rysowanych tabel. Kamera pokazuje 45% odrzutu.
 - **Przeładowanie wyrzuca resztę magazynka** (zasada z CS2 od marca 2026), a zapas liczy się w magazynkach.
 - **Śrut ma stały układ**, a przebijanie ścian zależy od grubości, materiału i broni.
+
+## Audyt drugi: oczami gracza z rangą Global Elite
+
+Trzy niezależne audyty (strzelanie i ruch, boty i rundy, odczucia i interfejs). Odhaczone jest zrobione, reszta czeka.
+
+Strzelanie i ruch:
+
+- [ ] Kula leci 4 cm pod celownikiem, bo kamera stoi wyżej niż oko w symulacji. Co czwarty strzał w głowę nad osłoną grzęźnie w osłonie.
+- [ ] Klik oddany ułamek sekundy przed gotowością broni przepada, nawet gdy przycisk jest nadal wciśnięty (pistolety, snajperki, granaty, luneta).
+- [ ] Z boku 42% sylwetki nie ma hitboxa: brakuje rąk, a nogi nie idą za krokiem.
+- [ ] Kula po przebiciu skrzyni przechodzi za darmo przez mur, który się z nią styka.
+- [ ] Sieć: druga i trzecia kula serii Glocka i FAMAS-a leci bez cofania przeciwników.
+- [ ] Solo po stronie CT strzał liczy się wobec wroga przesuniętego o tick dalej, niż widać.
+- [ ] Naboje wpadają dopiero na końcu animacji, a w CS2 w chwili wpięcia magazynka.
+- [ ] Pusty magazynek nie przeładowuje się sam po puszczeniu spustu.
+- [ ] Szybkie Q-Q skraca czas zamka snajperek.
+- [ ] Przeciwnika można przepychać jak wózek.
+- [ ] Nie da się stanąć na głowie kolegi (podsadzanie).
+
+Boty i rundy:
+
+- [ ] Po odwołanym „save” rozbrajający stoi na spawnie, aż bomba wybuchnie.
+- [ ] Flash botów częściej oślepia swoich niż wrogów.
+- [ ] Bot biega z drugim granatem w ręku po rzuceniu pierwszego.
+- [ ] Bot przerywa podkładanie własnym rzutem.
+- [ ] Dymy liczone z kucki, a rzucane na stojąco, spadają za krótko.
+- [ ] CT uciekają przed wybuchem za późno i za blisko.
+- [ ] Na zbiórce boty patrzą w ścianę zamiast tam, skąd może wyjść wróg.
+- [ ] Boty zostawiają granaty w kieszeni.
+- [ ] Przejęcie bota z odbezpieczonym granatem od razu go wyrzuca.
+- [ ] Postój z granatem na oczach wroga.
+
+Odczucia i interfejs:
+
+- [ ] Nie da się zmienić klawiszy; boczne przyciski myszy i kółko nic nie robią.
+- [ ] Trafiony wróg zawsze reaguje tak samo, bez względu na miejsce i kierunek trafienia.
+- [ ] Kolegów przez ścianę prawie nie widać: znacznik ma 2–3 piksele.
+- [ ] Oberwanie nie rusza celownikiem.
+- [ ] Ściana tłumi dźwięk zero-jedynkowo, a pogłos przełącza się skokiem.
+- [ ] Rzut granatem z wyskoku jest niepowtarzalny.
+- [ ] Brak okrzyku przy rzucie granatem.
+- [ ] F3 i F4 działają tylko przy otwartym sklepie, brak „oddaj wszystko”.
+- [ ] Po śmierci nie ma widoku zza pleców kolegi.
+- [ ] Przeładowujący przeciwnik ma w broni magazynek, który już leży na ziemi.
+- [ ] Jedno oglądanie broni dla prawie całego arsenału.
+
+Pomysły na później: celownik obserwowanego gracza, statystyki granatów w tabeli, powidok po flashu, ping i czas klatki obok FPS, zapis całego meczu do obejrzenia, wyciszanie i wyrzucanie z pokoju, krótsze cofanie w sieci (dziś 0,4 s, więc przy wysokim pingu można zginąć za ścianą).
 
 ## Audyt: co odbiega od CS2
 

@@ -2,6 +2,7 @@
 import type { RampDir } from '../physics/CollisionWorld';
 import { SOLID_BULLET } from '../physics/CollisionWorld';
 import { Rng } from '../engine/math';
+import { medinaFacade } from './FacadesMedina';
 import { portFacade } from './FacadesPort';
 import type { Rect, Sign, TexName, Theme } from './MapData';
 
@@ -115,6 +116,7 @@ export function decorateFacades(c: FacadeCtx): void {
     // Niski murek albo nabrzeże: bez okien i gzymsów.
     if (run.top - run.floor < 1.5) return;
     if (c.theme === 'port') portFacade(run);
+    else if (c.theme === 'medina') medinaFacade(run);
     else townFacade(run);
     if (!indoor && c.floorTex[floor] === 'sand') drifts(dir, face, sgn, k0, k1, run.floor);
   }
@@ -231,7 +233,7 @@ export function decorateFacades(c: FacadeCtx): void {
 }
 
 /** Mieszanka dwóch kolorów; `k` = udział drugiego. */
-function blend(a: number, b: number, k: number): number {
+export function blend(a: number, b: number, k: number): number {
   const ch = (s: number): number => Math.round(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k);
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }

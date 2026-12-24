@@ -5,7 +5,7 @@ import { synthesizeBank } from '../audio/bank';
 import { cueOf, type Cue } from '../audio/Score';
 import { LightVolume } from '../map/LightVolume';
 import { MapBuilder } from '../map/MapBuilder';
-import { MAPS, buildMap, type Lineup, type MapDef, type MapId, type Team } from '../map/MapData';
+import { MAPS, MAP_IDS, buildMap, type Lineup, type MapDef, type MapId, type Team } from '../map/MapData';
 import { mapFor, seatsOf } from '../state/Modes';
 import { NavGrid } from '../map/NavGrid';
 import { CollisionWorld, SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
@@ -205,7 +205,8 @@ export class Game {
     const bank = synthesizeBank((k) => (heard = k));
     const detail = loadDetail();
     await step(0.05, 'Mapa');
-    this.show(this.ground(new URLSearchParams(location.search).get('mapa') === 'arena' ? 'arena' : 'piaskowiec').map);
+    const asked = new URLSearchParams(location.search).get('mapa');
+    this.show(this.ground(MAP_IDS.find((id) => id === asked) ?? 'piaskowiec').map);
     await step(0.1, 'Budynki');
     this.volume.load(this.map);
     this.gr.world.uVol.value = this.volume.texture;

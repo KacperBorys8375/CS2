@@ -7,6 +7,7 @@ import type { Vector3 } from 'three';
 import type { CollisionWorld, RampDir } from '../physics/CollisionWorld';
 import type { NadeId } from '../weapons/WeaponDefs';
 import { buildArena } from './maps/arena';
+import { buildMedyna } from './maps/medyna';
 import { buildPiaskowiec } from './maps/piaskowiec';
 
 export { MAP_SIZE } from './MapKit';
@@ -177,11 +178,12 @@ export interface Lineup {
 export type CameraShot = [number[], number[], number[], number[]];
 
 /** Otoczenie poza grywalnym terenem i styl elewacji. */
-export type Theme = 'town' | 'port';
+export type Theme = 'town' | 'port' | 'medina';
 
-export type MapId = 'piaskowiec' | 'arena';
+export type MapId = 'piaskowiec' | 'arena' | 'medyna';
 export const MAPS: Record<MapId, { id: MapId; name: string; desc: string }> = {
   piaskowiec: { id: 'piaskowiec', name: 'Piaskowiec', desc: 'Pełna mapa 5 na 5: dwa bombsite’y, mid, long, short i tunele' },
+  medyna: { id: 'medyna', name: 'Medyna', desc: 'Pełna mapa 5 na 5: rampa i pałac na A, apartamenty i kładka na B, snajperskie okno na midzie' },
   arena: { id: 'arena', name: 'Arena', desc: 'Mała mapa z jednym bombsite’em: pojedynki, 2 na 2 i szybkie tryby' },
 };
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
@@ -228,9 +230,10 @@ export interface MapDef {
   isOpen(x: number, z: number): boolean;
 }
 
+const BUILD: Record<MapId, () => MapDef> = { piaskowiec: buildPiaskowiec, medyna: buildMedyna, arena: buildArena };
 /** Buduje mapę o podanym identyfikatorze. */
 export function buildMap(id: MapId = 'piaskowiec'): MapDef {
-  return id === 'arena' ? buildArena() : buildPiaskowiec();
+  return BUILD[id]();
 }
 
 /** Nazwa lokalizacji do HUD-u i komunikatów. */

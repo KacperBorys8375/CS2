@@ -17,6 +17,7 @@ export interface PackedViews {
 
 export const VIEWS: Record<MapId, () => Promise<{ VIEWS: PackedViews }>> = {
   piaskowiec: () => import('./views/piaskowiec'),
+  medyna: () => import('./views/medyna'),
   arena: () => import('./views/arena'),
 };
 

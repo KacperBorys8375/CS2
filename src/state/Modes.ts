@@ -36,19 +36,19 @@ export interface ModeDef {
 
 export const MODES: Record<ModeId, ModeDef> = {
   classic: {
-    id: 'classic', name: 'Klasyczny 5 na 5', desc: 'Bomba, ekonomia, do 13 wygranych rund', maps: ['piaskowiec'],
+    id: 'classic', name: 'Klasyczny 5 na 5', desc: 'Bomba, ekonomia, do 13 wygranych rund', maps: ['piaskowiec', 'medyna'],
     teamSize: 5, half: 12, otHalf: 3, freeze: 15, roundTime: 115, bomb: true, respawn: 0, freeBuy: false, friendly: true,
   },
   retake: {
-    id: 'retake', name: 'Odbijanie', desc: 'Bomba już tyka: odbij bombsite albo go utrzymaj', maps: ['piaskowiec', 'arena'],
+    id: 'retake', name: 'Odbijanie', desc: 'Bomba już tyka: odbij bombsite albo go utrzymaj', maps: ['piaskowiec', 'medyna', 'arena'],
     teamSize: 4, half: 6, otHalf: 2, freeze: 7, roundTime: 40, bomb: true, respawn: 0, freeBuy: false, noShop: true,
   },
   survival: {
-    id: 'survival', name: 'Przetrwanie', desc: 'Fale coraz trudniejszych botów, solo albo ze znajomymi', maps: ['arena', 'piaskowiec'],
+    id: 'survival', name: 'Przetrwanie', desc: 'Fale coraz trudniejszych botów, solo albo ze znajomymi', maps: ['arena', 'piaskowiec', 'medyna'],
     teamSize: 4, half: 250, otHalf: 0, freeze: 15, roundTime: Infinity, bomb: false, respawn: 0, freeBuy: false, waves: true,
   },
   perks: {
-    id: 'perks', name: 'Atuty', desc: 'Klasyczne rundy, a co drugą wybierasz ulepszenie na resztę meczu', maps: ['piaskowiec'],
+    id: 'perks', name: 'Atuty', desc: 'Klasyczne rundy, a co drugą wybierasz ulepszenie na resztę meczu', maps: ['piaskowiec', 'medyna'],
     teamSize: 5, half: 6, otHalf: 2, freeze: 14, roundTime: 115, bomb: true, respawn: 0, freeBuy: false, perks: true,
   },
   wingman: {
@@ -60,15 +60,15 @@ export const MODES: Record<ModeId, ModeDef> = {
     teamSize: 1, half: 8, otHalf: 2, freeze: 6, roundTime: 75, bomb: true, respawn: 0, freeBuy: false,
   },
   deathmatch: {
-    id: 'deathmatch', name: 'Deathmatch', desc: 'Drużynowa strzelanina z odradzaniem i darmową bronią', maps: ['piaskowiec', 'arena'],
+    id: 'deathmatch', name: 'Deathmatch', desc: 'Drużynowa strzelanina z odradzaniem i darmową bronią', maps: ['piaskowiec', 'medyna', 'arena'],
     teamSize: 5, half: 1, otHalf: 0, freeze: 3, roundTime: 600, bomb: false, respawn: 2.5, freeBuy: true, target: 75,
   },
   armsrace: {
-    id: 'armsrace', name: 'Wyścig zbrojeń', desc: 'Każdy frag to nowa broń, ostatni zadaje nóż', maps: ['arena', 'piaskowiec'],
+    id: 'armsrace', name: 'Wyścig zbrojeń', desc: 'Każdy frag to nowa broń, ostatni zadaje nóż', maps: ['arena', 'piaskowiec', 'medyna'],
     teamSize: 4, half: 1, otHalf: 0, freeze: 3, roundTime: 900, bomb: false, respawn: 2, freeBuy: false, noShop: true,
   },
   training: {
-    id: 'training', name: 'Strzelnica', desc: 'Nieskończona amunicja, tor kul i lot granatów, boty bez broni', maps: ['arena', 'piaskowiec'],
+    id: 'training', name: 'Strzelnica', desc: 'Nieskończona amunicja, tor kul i lot granatów, boty bez broni', maps: ['arena', 'piaskowiec', 'medyna'],
     teamSize: 5, half: 1, otHalf: 0, freeze: 0, roundTime: 3600, bomb: false, respawn: 1.5, freeBuy: true,
   },
 };

@@ -1,7 +1,7 @@
 /** Ustawienia gracza zapisywane w localStorage. */
 import type { Difficulty } from '../ai/Difficulty';
 import type { Quality } from '../engine/Renderer';
-import type { MapId, Team } from '../map/MapData';
+import { MAP_IDS, type MapId, type Team } from '../map/MapData';
 import { DEFAULT_ARSENAL, cleanArsenal, type Arsenal } from '../state/Arsenal';
 import { MODE_IDS, type ModeId } from '../state/Modes';
 import { cleanAgents, cleanLoadout, starterLoadout, type Loadout } from '../weapons/Skins';
@@ -149,7 +149,7 @@ const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
   difficulty: ['easy', 'normal', 'hard', 'expert'],
   mode: MODE_IDS,
   hudColor: ['team', 'white', 'green', 'amber', 'blue', 'pink'],
-  map: ['piaskowiec', 'arena'],
+  map: MAP_IDS,
   quality: ['low', 'medium', 'high'],
   upscale: ['off', 'ultra', 'quality', 'balanced', 'fast'],
   vmPos: ['desktop', 'couch', 'classic'],

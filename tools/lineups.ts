@@ -1,6 +1,6 @@
 /**
  * Narzędzie dev: dobiera kąt i siłę rzutów do nauki (`lineups`) i sprawdza, czy boty umieją wykonać `nades`.
- * tsx tools/lineups.ts [piaskowiec|arena] — wypisane liczby wklej do pliku mapy jako `aim`.
+ * tsx tools/lineups.ts [piaskowiec|medyna|arena] — wypisane liczby wklej do pliku mapy jako `aim`.
  */
 import { Vector3 } from 'three';
 import { buildMap, type MapId } from '../src/map/MapData';

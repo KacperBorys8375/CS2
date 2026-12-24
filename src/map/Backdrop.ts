@@ -1,4 +1,4 @@
-/** Otoczenie poza grywalnym terenem: miasto na pustyni albo port, oraz detale na dachach. */
+/** Otoczenie poza grywalnym terenem: miasto na pustyni, medyna u stóp gór albo port, oraz detale na dachach. */
 import { BoxGeometry, Color, CylinderGeometry, Matrix4, PlaneGeometry, Quaternion, SphereGeometry, Vector3, type BufferGeometry } from 'three';
 import type { Rng } from '../engine/math';
 import { MAP_SIZE } from './MapKit';
@@ -11,7 +11,7 @@ type AddBox = (b: VisBox) => void;
 
 export function drawBackdrop(map: MapDef, world: WorldMesh, rng: Rng, box: AddBox): void {
   if (map.theme === 'port') port(world, rng, box);
-  else town(world, rng, box);
+  else town(world, rng, box, map.theme === 'medina');
   roofs(map, world, rng, box);
 }
 
@@ -31,11 +31,11 @@ function block(rng: Rng, box: AddBox, x: number, z: number, w: number, h: number
   }
 }
 
-function town(world: WorldMesh, rng: Rng, box: AddBox): void {
+function town(world: WorldMesh, rng: Rng, box: AddBox, medina: boolean): void {
   const ground = new PlaneGeometry(700, 700, 1, 1);
   ground.rotateX(-Math.PI / 2);
   world.add(ground, new Matrix4().makeTranslation(0, -0.6, 0), new Color(0xe9d8b2), 'sand', [0, 0, 140, 140]);
-  const tints = [0xe3cb9c, 0xd9b78a, 0xead9b8, 0xcfae84, 0xdcc6a0];
+  const tints = medina ? [0xf2e8d2, 0xe9dcc0, 0xdcb896, 0xd2dcd6, 0xeee0c4] : [0xe3cb9c, 0xd9b78a, 0xead9b8, 0xcfae84, 0xdcc6a0];
   for (let i = 0; i < 64; i++) {
     const a = (i / 64) * Math.PI * 2 + rng.range(-0.04, 0.04);
     const r = O * 1.28 + rng.range(6, 70);
@@ -44,7 +44,7 @@ function town(world: WorldMesh, rng: Rng, box: AddBox): void {
     const w = rng.range(7, 16);
     const d = rng.range(7, 16);
     if (Math.abs(x) - w / 2 < O + 1 && Math.abs(z) - d / 2 < O + 1) continue;
-    block(rng, box, x, z, w, rng.range(6, 17), d, rng.pick(tints), rng.pick(['sandstone', 'plaster', 'brick'] as TexName[]));
+    block(rng, box, x, z, w, rng.range(6, medina ? 12 : 17), d, rng.pick(tints), rng.pick((medina ? ['plaster', 'plaster', 'sandstone'] : ['sandstone', 'plaster', 'brick']) as TexName[]));
   }
   // Każda strona świata ma inną wieżę, więc z każdego miejsca widać, gdzie jest północ.
   const stone = (g: BufferGeometry, m: Matrix4, c: number, uv: [number, number, number, number]): void => world.add(g, m, new Color(c), 'sandstone', uv);
@@ -83,6 +83,30 @@ function town(world: WorldMesh, rng: Rng, box: AddBox): void {
     }
     world.add(new CylinderGeometry(0.05, w * 0.78, w * 0.95, 4, 1).rotateY(Math.PI / 4), new Matrix4().makeTranslation(x, h + 0.6 + w * 0.47, z), new Color(0xa8503a), 'cloth', [0, 0, 6, 4]);
   };
+  if (medina) {
+    // Północ: meczet z wielką kopułą. Południe: kwadratowy minaret z zielonym pasem. Dookoła góry.
+    const dome = (x: number, z: number, r: number, h: number, c: number): void => {
+      box(cube(x, h / 2 - 0.6, z, r * 2.5, h, r * 2.5, 'plaster', 0xf2e8d2));
+      box(cube(x, h - 0.5, z, r * 2.6, 0.5, r * 2.6, 'trim', 0xfff4de));
+      drum(x, h, z, r * 0.94, r * 0.94, r * 0.4, 0xf2e8d2);
+      world.add(new SphereGeometry(r, 24, 14, 0, 7, 0, Math.PI / 2), new Matrix4().makeTranslation(x, h + r * 0.4, z), new Color(c).multiplyScalar(1.4), 'paint');
+      world.add(new CylinderGeometry(0.06, 0.06, 2.6, 6), new Matrix4().makeTranslation(x, h + r * 1.4 + 1, z), new Color(0xb98a3a), 'paint');
+    };
+    dome(-14, -66, 7, 11, 0x4f8f8a);
+    minaret(2, -68, 22, 1.9, 0xf2e8d2, 0x4f8f8a);
+    minaret(-31, -68, 22, 1.9, 0xf2e8d2, 0x4f8f8a);
+    dome(66, 22, 4, 9, 0xd8c9a4);
+    const [tx, tz] = [6, 62];
+    box(cube(tx, 11, tz, 5, 24, 5, 'sandstone', 0xe6cd9e));
+    for (const [y, h, c] of [[9, 0.5, 0xfff4de], [17, 2.4, 0x4a7f62], [22.4, 1, 0xfff4de]]) box(cube(tx, y, tz, 5.3, h, 5.3, c === 0x4a7f62 ? 'tile' : 'trim', c));
+    box(cube(tx, 24.6, tz, 2.4, 3.6, 2.4, 'sandstone', 0xe6cd9e));
+    world.add(new SphereGeometry(1.4, 16, 10, 0, 7, 0, Math.PI / 2), new Matrix4().makeTranslation(tx, 26.4, tz), new Color(0x4a7f62).multiplyScalar(1.4), 'paint');
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + rng.range(-0.1, 0.1);
+      world.add(new SphereGeometry(1, 14, 7, 0, 7, 0, Math.PI / 2), new Matrix4().compose(new Vector3(Math.cos(a) * 280, -4, Math.sin(a) * 280), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -a), new Vector3(46, rng.range(22, 48), rng.range(56, 84))), new Color(0xb89a7c), 'sand', [0, 0, 10, 4]);
+    }
+    return;
+  }
   clock(62, -21, 21, 4.6);
   minaret(-60, 22, 20, 2, 0xe0c494, 0x4f8f8a);
   minaret(-26, -62, 23, 2.1, 0xead6ac, 0x4f8f8a);

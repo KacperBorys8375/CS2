@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { MAP_IDS, buildMap, inRect } from '../src/map/MapData';
+import { COVER } from '../src/map/maps/medyna';
 import { NavGrid } from '../src/map/NavGrid';
 import { SOLID_ALL, SOLID_PLAYER, createTrace } from '../src/physics/CollisionWorld';
 import { HULL_RADIUS, STAND_HEIGHT, U } from '../src/physics/PlayerMovement';
@@ -205,5 +206,32 @@ describe('arena', () => {
     // Skrzydła są równie długie.
     const wing = (x: number): number => dist(nav.findPath(map.spawns.T[2].pos, new Vector3(x, 0, -7))!);
     expect(Math.abs(wing(-13) - wing(13))).toBeLessThan(4);
+  });
+});
+
+describe('medyna', () => {
+  it('skrzynie mają jedną miarę: połówka, niska i wysoka', () => {
+    const map = buildMap('medyna');
+    const eye = 1.63, crouched = 1.37, jump = 1.62;
+    expect(COVER.low).toBeGreaterThan(crouched); // kucający jest cały schowany
+    expect(COVER.low).toBeLessThan(eye); // stojący strzela nad nią
+    expect(COVER.low).toBeLessThan(jump); // da się na nią wskoczyć
+    expect(COVER.high).toBeGreaterThan(1.83); // stojący jest cały schowany
+    expect(COVER.high - COVER.low).toBeLessThan(jump); // z niskiej na wysoką
+    const wrong: string[] = [];
+    for (const b of map.boxes) {
+      if (b.tex !== 'wood' || b.half.x < 0.6 || b.half.z < 0.6) continue;
+      const h = b.half.y * 2;
+      if (![COVER.half, COVER.low].some((k) => Math.abs(k - h) < 0.01)) wrong.push(`${(b.center.x + 48).toFixed(1)},${(b.center.z + 48).toFixed(1)}: ${h.toFixed(2)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('na każdy bombsite prowadzą co najmniej dwie różne drogi T', () => {
+    const map = buildMap('medyna');
+    for (const site of map.siteIds) {
+      const routes = new Set(map.tactics.strategies.filter((s) => s.site === site).flatMap((s) => s.routes));
+      expect(routes.size, site).toBeGreaterThanOrEqual(2);
+    }
   });
 });

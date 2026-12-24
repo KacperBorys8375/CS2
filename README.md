@@ -1,6 +1,6 @@
 # PIASKOWIEC
 
-Taktyczny FPS w przeglądarce w stylu Counter-Strike 2: siedem trybów, dwie mapy, 35 broni palnych, 18 noży, pięć rodzajów granatów, skiny, boty na czterech poziomach i gra przez sieć. TypeScript, Vite, Three.js. Modele, tekstury i dźwięki powstają w kodzie — w repo nie ma żadnych plików graficznych ani audio.
+Taktyczny FPS w przeglądarce w stylu Counter-Strike 2: dziewięć trybów, trzy mapy, 35 broni palnych, 18 noży, pięć rodzajów granatów, skiny, boty na czterech poziomach i gra przez sieć. TypeScript, Vite, Three.js. Modele, tekstury i dźwięki powstają w kodzie — w repo nie ma żadnych plików graficznych ani audio.
 
 ## Uruchomienie
 
@@ -146,11 +146,11 @@ npm run e2e
 | Polecenie | Do czego służy |
 | --- | --- |
 | `npm run sim -- hard 1,2,3 24 wingman arena` | Całe mecze botów bez grafiki i statystyki balansu: poziom, ziarna, a opcjonalnie rundy (albo sekundy), tryb i mapa |
-| `npx tsx tools/lineups.ts arena` | Dobiera kąty rzutów do nauki i sprawdza granaty botów po zmianach mapy |
+| `npx tsx tools/lineups.ts medyna` | Dobiera kąty rzutów do nauki i sprawdza granaty botów po zmianach mapy |
 | `node tools/bake-visible.mjs` | Lista widoczności map: gra nie rysuje tego, czego z danego miejsca nie widać. Uruchom po każdej zmianie brył; `CHECK=1` tylko sprawdza |
 | `node tools/e2e-modes.mjs` | Każdy tryb uruchomiony w przeglądarce, przejęcie bota, strzał z każdej broni, profil |
 | `node tools/e2e-net.mjs` | Dwóch graczy w dwóch kartach: pokój, link, ruch, strzały, czat, powrót po odświeżeniu |
-| `node tools/e2e-net-modes.mjs` | Dwóch graczy w każdym trybie sieciowym i na obu mapach |
+| `node tools/e2e-net-modes.mjs` | Dwóch graczy w każdym trybie sieciowym i na wszystkich mapach |
 | `npx tsx tools/net-load.ts 10` | Obciążenie serwera przez podaną liczbę pokoi |
 | `node tools/shots.mjs katalog` | Seria zrzutów z ustalonych miejsc do porównywania wyglądu |
 | `node tools/bake-hands.mjs` | Ponowne ułożenie dłoni po zmianie kształtu broni |

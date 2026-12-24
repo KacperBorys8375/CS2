@@ -14,7 +14,7 @@ const server = await createServer({ root: fileURLToPath(new URL('..', import.met
 await server.listen();
 const url = server.resolvedUrls.local[0].replace(/\/$/, '');
 const LOOKS = 3000;
-for (const map of want === 'all' ? ['piaskowiec', 'arena'] : [want]) {
+for (const map of want === 'all' ? ['piaskowiec', 'medyna', 'arena'] : [want]) {
   const b = await launch({ width: 480, height: 270, uncapped: true, timeout: 1200000 });
   try {
     await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('strefa13.settings',JSON.stringify({quality:'low',fullscreen:false}))` });

@@ -156,6 +156,43 @@ const VIEWS = {
   n_quay3: `cam(63,1.6,28,63,1.6,50)`,
   n_water: `cam(65,1.7,54,90,1,64)`,
   n_ship: `cam(64.6,1.7,52,84,3,30)`,
+  // Medyna: dopisz do adresu ?mapa=medyna.
+  d_aerial: `cam(92,46,92,44,0,46,58)`,
+  d_aerial2: `cam(4,46,2,50,0,50,58)`,
+  d_tspawn: `cam(91,3.6,57.5,79,3.2,46)`,
+  d_tgate: `cam(83,3.6,50,70,2.6,49.6)`,
+  d_topmid: `cam(74.6,3.6,49.6,50,1.4,47)`,
+  d_mid: `cam(62,3.2,48,34,1.6,46)`,
+  d_midback: `cam(36,1.6,47,60,2.6,47)`,
+  d_window: `cam(26,2.6,46,50,1.6,47)`,
+  d_conn: `cam(38.5,1.6,49,38.5,2.2,62)`,
+  d_connup: `cam(38.5,2.6,62.6,40,1.8,76)`,
+  d_cat: `cam(62.6,3.6,41,45,3.2,41)`,
+  d_short: `cam(45,3.6,38,42,1.8,24)`,
+  d_a: `cam(55,2.6,69.4,37,1.4,78)`,
+  d_a2: `cam(28.8,2.6,79,54,2.6,78)`,
+  d_a3: `cam(51.6,5,84.4,34,1.2,74)`,
+  d_a4: `cam(44,2.6,66,40,1.2,86)`,
+  d_ramp: `cam(78,3.6,69.4,62,1.4,69.4)`,
+  d_palin: `cam(84,3.6,78,78,3.2,87)`,
+  d_palace: `cam(68.6,5,84.4,50,4.6,84.4)`,
+  d_b: `cam(46.4,2.6,12.4,26,1.6,15)`,
+  d_b2: `cam(23,2.6,25.4,42,1.8,12)`,
+  d_b3: `cam(45,2.6,28.6,30,1.4,12)`,
+  d_apps: `cam(75,3.6,24.6,60,3.2,21)`,
+  d_apps2: `cam(59,3.6,20.6,50,3.2,12)`,
+  d_streetb: `cam(84,3.6,38.6,82,3,20)`,
+  d_streeta: `cam(84,3.6,61,83,3,76)`,
+  d_ctspawn: `cam(9.2,2.6,46.4,20,2.2,60)`,
+  d_ctout: `cam(20,2.6,62.4,11,2.4,48)`,
+  d_market: `cam(18,2.6,33,12,2,18)`,
+  d_marketdoor: `cam(13,2.6,25,30,1.8,24)`,
+  d_tickets: `cam(12,2.6,79.4,30,1.8,79.4)`,
+  d_backst: `cam(14,2.6,66.6,13,2,84)`,
+  d_kitchen: `cam(29.4,2.6,46,26,2,34)`,
+  d_kitchen2: `cam(30.4,2.6,38.6,25,2,28)`,
+  d_rampup: `cam(65,1.8,69.4,50,2.4,72)`,
+  d_rampct: `cam(33,2.6,71,60,1.4,69.4)`,
   plan: `plan()`,
   shop: `M().phase='freeze';M().phaseEnd=M().now+10;H().money=9000;tp(H(),49,10,Math.PI);step(.2);game.onKey('KeyB');step(.3)`,
 };
@@ -186,7 +223,7 @@ for (const [id, reload] of Object.entries({ m249: 5.7, negev: 5.7, sg553: 2.77, 
 
 const b = await launch({ width: +W, height: +H, uncapped: true });
 try {
-  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('strefa13.settings',JSON.stringify({quality:'${quality}',fullscreen:false,team:'CT',dynRes:false,...${JSON.stringify(url.includes('mapa=arena') ? { mode: 'deathmatch', map: 'arena' } : {})}}))` });
+  await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('strefa13.settings',JSON.stringify({quality:'${quality}',fullscreen:false,team:'CT',dynRes:false,...${JSON.stringify(/mapa=(arena|medyna)/.test(url) ? { mode: 'deathmatch', map: url.match(/mapa=(\w+)/)[1] } : {})}}))` });
   await b.send('Page.navigate', { url });
   if (!(await b.until(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Graj')&&!document.querySelector('.loading:not(.out)')`, 40000))) throw new Error(`Gra się nie wczytała: ${b.errors[0] ?? ''}`);
   await b.js(`import('/tools/browser-debug.js').then(m=>m.boot('CT')).then(()=>{freeze(true);live();document.querySelector('.loading')?.remove();return 1})`);
