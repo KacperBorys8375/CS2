@@ -65,7 +65,7 @@
 
 /* W czasie zakupów z HUD-u zostaje górny pasek i lista posiadanej broni. */
 .pc-buy { display: none; }
-.hud.buying .pc-buy { position: absolute; top: calc(100% + 0.25em); left: 50%; display: grid; justify-items: center; gap: 0.125em; transform: translateX(-50%); color: #fff; font-size: max(0.875em, 11px); font-weight: 600; line-height: 1.1; }
+.hud.buying:not(.no-money) .pc-buy { position: absolute; top: calc(100% + 0.25em); left: 50%; display: grid; justify-items: center; gap: 0.125em; transform: translateX(-50%); color: #fff; font-size: max(0.875em, 11px); font-weight: 600; line-height: 1.1; }
 .pc-buy .wico { width: 2.75em; height: auto; max-height: 1.125em; }
 /* Na niskim ekranie zostają same pieniądze, bo lista zaczyna się tuż pod nimi. */
 @media (max-height: 760px) { .pc-buy .wico, .card.gear.owned .why { display: none; } }

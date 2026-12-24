@@ -65,6 +65,7 @@ export class BuyMenu {
   private readonly cols = el('div', 'buy-cols');
   private readonly money = el('b');
   private readonly bigMoney = el('b', 'buy-big');
+  private readonly timeLabel = el('span');
   private readonly time = el('b');
   private readonly detail = el('footer', 'detail');
   private cards: Card[] = [];
@@ -98,7 +99,7 @@ export class BuyMenu {
     this.againBtn.addEventListener('click', () => this.rebuy());
     this.root.append(
       el('div', 'buy-panel',
-        el('header', '', this.money, el('span', 'buy-time', 'Pozostały czas zakupów', this.time), this.nadeCount),
+        el('header', '', this.money, el('span', 'buy-time', this.timeLabel, this.time), this.nadeCount),
         this.cols, this.detail),
       el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), act('[B] Zamknij', () => this.onClose()))),
     );
@@ -333,10 +334,12 @@ export class BuyMenu {
     const t = performance.now();
     if (!force && t < this.next) return;
     this.next = t + REFRESH_MS;
-    setText(this.money, `$${c.money}`);
-    setText(this.bigMoney, `$${c.money}`);
+    const free = this.match!.mode.freeBuy;
+    setText(this.money, free ? 'Wszystko za darmo' : `$${c.money}`);
+    setText(this.bigMoney, free ? '' : `$${c.money}`);
     const left = Math.ceil(this.match!.buyTimeLeft);
-    setText(this.time, Number.isFinite(left) ? `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}` : 'bez limitu');
+    setText(this.timeLabel, Number.isFinite(left) ? 'Pozostały czas zakupów' : 'Kupujesz, kiedy chcesz');
+    setText(this.time, Number.isFinite(left) ? `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}` : '');
     setClass(this.time, 'low', left <= 5);
     const total = this.nades();
     setText(this.nadeCount, `Granaty ${total} / ${MAX_NADES}`);
@@ -346,7 +349,7 @@ export class BuyMenu {
       const why = this.deny(id);
       const owned = why === 'Już posiadasz' || why === 'Maksymalna liczba';
       const poor = why === 'Za mało pieniędzy';
-      setText(card.price, `$${priceFor(c, id)}`);
+      setText(card.price, free ? '' : `$${priceFor(c, id)}`);
       const back = this.canReturn(id);
       setClass(card.root, 'back', back);
       setText(card.why, back ? 'PPM: zwrot' : owned ? (isNade(id) ? '' : 'Posiadasz') : poor || !why ? '' : why);
