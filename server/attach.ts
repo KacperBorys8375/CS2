@@ -83,6 +83,8 @@ export function attach(server: Server, exclusive = false): Attached {
   };
 
   const refuse = (socket: Duplex, status: string): void => {
+    // Gniazdo zerwane przed odpowiedzią zgłasza błąd, a błąd bez słuchacza kończy cały proces.
+    socket.on('error', () => socket.destroy());
     socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
   };
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
@@ -112,6 +114,8 @@ export function attach(server: Server, exclusive = false): Attached {
         return ws.bufferedAmount;
       },
     };
+    // Musi być przed `connect`: odrzucony klient też może przysłać złą ramkę.
+    ws.on('error', () => ws.terminate());
     const client = host.connect(conn);
     if (!client) return;
     alive.add(ws);
@@ -122,7 +126,6 @@ export function attach(server: Server, exclusive = false): Attached {
       else host.text(client, b.toString('utf8'));
     });
     ws.on('close', () => host.disconnect(client));
-    ws.on('error', () => ws.terminate());
   };
 
   server.on('upgrade', onUpgrade);

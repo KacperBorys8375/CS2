@@ -4,6 +4,7 @@
  */
 import { spawn } from 'node:child_process';
 import { request } from 'node:http';
+import { connect as dial } from 'node:net';
 import { request as requestTls } from 'node:https';
 import { WebSocket } from 'ws';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -85,6 +86,19 @@ try {
   check('brak nagłówka Origin odrzucony', (await connect({ host: viaTunnel.host ?? base.host })) === 403);
 
   if (!remote) {
+    // Kto zerwie połączenie w chwili odmowy, nie może wywrócić serwera.
+    for (let i = 0; i < 40; i++) {
+      await new Promise((done) => {
+        const s = dial({ port: Number(base.port), host: '127.0.0.1', allowHalfOpen: true }, () => {
+          s.write(`GET /mp HTTP/1.1\r\nHost: ${base.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGVzdHRlc3R0ZXN0dGVzdA==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+        });
+        // Odmowa już przyszła, a gniazdo po stronie serwera jeszcze żyje.
+        s.on('data', () => s.resetAndDestroy());
+        s.on('error', () => {});
+        s.on('close', done);
+      });
+    }
+    check('zerwane próby nie wywracają serwera', (await get('/health')).status === 200);
     const crowd = [];
     for (let i = 0; i < 26; i++) crowd.push(await connect({ ...viaTunnel, 'x-forwarded-for': '203.0.113.99' }));
     check('limit połączeń z jednego adresu', crowd.filter((c) => typeof c === 'object').length === 24 && crowd[25] === 429);
