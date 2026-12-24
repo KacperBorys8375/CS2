@@ -1,6 +1,7 @@
 /** Awatary: portret postaci sfotografowany przy wczytywaniu i inicjały. Zanim powstanie zdjęcie, rysowane jest popiersie w barwach drużyny. */
 import type { Team } from '../map/MapData';
 import type { Combatant } from '../state/Combatant';
+import { agentOf } from '../weapons/Skins';
 import { el } from './dom';
 
 export const TEAM_NAME: Record<Team, string> = { T: 'Terroryści', CT: 'Antyterroryści' };
@@ -33,6 +34,8 @@ let photos: Record<Team, string[]> = { T: [], CT: [] };
 export function setPortraits(p: Record<Team, string[]>): void {
   photos = p;
 }
+/** Zdjęcie agenta do menu; puste przed końcem wczytywania. */
+export const agentPhoto = (team: Team, n: number): string => photos[team][n] ?? '';
 
 function hash(s: string): number {
   let h = 7;
@@ -52,7 +55,7 @@ export function avatar(c: Combatant, cls = ''): HTMLElement {
   if (list.length) {
     // Ten sam strój, w którym zawodnik biega po mapie.
     const im = el('img');
-    im.src = list[c.id % list.length];
+    im.src = list[agentOf(c)];
     im.alt = '';
     im.draggable = false;
     e.append(im);

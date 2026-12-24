@@ -4,8 +4,9 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Menu główne jak w CS2.** Na środku stoi Twój agent na tle mapy, pod nim karta gracza, po lewej skróty, po prawej ranga i wyzwania. Każda strona ma po trzech agentów do wyboru.
+- **Sklep 5 na 5 i zestaw broni.** Sklep pokazuje po pięć pozycji w kolumnie, tak jak na zdjęciach. Co w nim stoi, wybierasz w menu na stronie „Zestaw”: klikając albo przeciągając. Dostępne są wszystkie 35 broni, a CT może zacząć z P2000.
 - **HUD w układzie CS2.** Zdrowie i amunicja przy środku, wachlarz kart zabójstw, raport obrażeń pod przeciwnikami, podgląd wybuchu na pasku zdrowia, cztery łuki trafień i pierścień hałasu na radarze.
-
 - **Przebieg meczu jak w CS2.** Rozgrzewka z darmową bronią, prezentacja drużyny przed każdą połową, 15 s na zakupy, przerwa w połowie, nowy ekran wyniku rundy z MVP i ciekawostką, podium po meczu.
 - **Rzeczy po poległych.** Na ziemi zostają wszystkie granaty i zestaw do rozbrajania, a `G` rzuca też granat.
 - **Granaty, ogień, bomba i pieniądze** według zasad CS2, z falą uderzeniową bomby.
@@ -24,7 +25,7 @@ Rozgrywka:
 
 Obraz i dźwięk:
 
-- [ ] Menu główne, sklep, tabela i koniec rundy: porównać ze zdjęciami.
+- [x] Menu główne, sklep, HUD i koniec rundy: porównane ze zdjęciami.
 - [ ] Dźwięki strzałów, kroków i komunikatów: zmierzyć i poprawić.
 
 Płynność i sieć:

@@ -373,6 +373,13 @@ export class Inventory {
     this.measure();
   }
 
+  /** Otwiera malowania podanej broni. */
+  showGun(id: GunId): void {
+    const cat = CATS.find((c) => c.kinds?.includes(GUNS[id].kind))!.id;
+    this.picked[cat] = this.gun = id;
+    this.showCat(cat);
+  }
+
   showCrates(): void {
     if (!this.isOpen) return;
     this.seen.disconnect();

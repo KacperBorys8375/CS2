@@ -1,49 +1,27 @@
-/** Sklep pod B: klawisze 1–5 (kolumna, potem przedmiot), mysz przez wirtualny kursor, więc Pointer Lock nie jest zrywany. */
+/** Sklep pod B: klawisze 1–5 (kolumna, potem przedmiot), mysz przez wirtualny kursor, więc Pointer Lock nie jest zrywany. Broń w kolumnach pochodzi z zestawu wybranego w menu. */
 import type { Combatant } from '../state/Combatant';
-import { SHOP, denyReason, priceFor, unused, type ItemId, type ShopCategory, type ShopItem } from '../state/Economy';
+import { ARSENAL_ROWS, type Arsenal, type ArsenalCol } from '../state/Arsenal';
+import { MAX_MONEY, SHOP, denyReason, lossBonus, moneyRules, priceFor, unused, type ItemId, type ShopItem } from '../state/Economy';
 import type { Match } from '../state/Match';
-import { GUNS, NADES, NADE_ORDER, isGun, isNade, type GunDef, type WeaponId } from '../weapons/WeaponDefs';
+import { GUNS, NADES, NADE_ORDER, isGun, isNade, type GunId, type WeaponId } from '../weapons/WeaponDefs';
 import { ICON, el, setClass, setStyle, setText, svg } from './dom';
+import { KIND, fact, gunFacts } from './GunFacts';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
-/** Kolumny jak w CS2; broń średnia ma dwa rzędy kafli obok siebie. */
-const CATS: { name: string; of: ShopCategory[] }[] = [
-  { name: 'Wyposażenie', of: ['gear'] },
-  { name: 'Pistolety', of: ['pistols'] },
-  { name: 'Broń średnia', of: ['smg', 'heavy'] },
-  { name: 'Karabiny', of: ['rifles'] },
-  { name: 'Granaty', of: ['nades'] },
+/** Kolumny jak w CS2: po najwyżej pięć pozycji, wybieranych cyframi 1–5. */
+const CATS: { name: string; cls: string; of: ArsenalCol | readonly ItemId[] }[] = [
+  { name: 'Wyposażenie', cls: 'gear', of: ['kevlar', 'helmet', 'zeus', 'kit'] },
+  { name: 'Pistolety', cls: 'pistols', of: 'pistols' },
+  { name: 'Broń średnia', cls: 'midtier', of: 'mid' },
+  { name: 'Karabiny', cls: 'rifles', of: 'rifles' },
+  { name: 'Granaty', cls: 'nades', of: ['flash', 'smoke', 'he', 'molotov', 'decoy'] },
 ];
-/** Kolejność na liście. Osobno od `SHOP`, bo tamta jest częścią protokołu sieci. */
-const ORDER: ItemId[] = ['galil', 'famas', 'ak47', 'm4a4', 'm4a1s', 'ssg08', 'sg553', 'aug', 'awp', 'g3sg1', 'scar20', 'flash', 'smoke', 'he', 'molotov', 'decoy'];
-/** Klawisze kolejnych przedmiotów w kolumnie; w broni średniej jest ich więcej niż cyfr. */
-const KEYS: readonly [code: string, label: string][] = [
-  ...Array.from({ length: 9 }, (_, i): [string, string] => [`Digit${i + 1}`, String(i + 1)]), ['Digit0', '0'], ['Minus', '-'], ['Equal', '='],
-];
-
-const KIND: Record<GunDef['kind'], string> = {
-  pistol: 'Pistolet', smg: 'Pistolet maszynowy', shotgun: 'Strzelba', mg: 'Karabin maszynowy', rifle: 'Karabin', sniper: 'Karabin snajperski', taser: 'Paralizator',
-};
 
 /** Limit granatów z CS2. Symulacja ogranicza tylko liczbę każdego rodzaju, więc łączny pilnuje sklep. */
 const MAX_NADES = 4;
 const NADE_LIMIT = `Limit ${MAX_NADES} granatów`;
 const REFRESH_MS = 100;
-
-/** Celność 0–1 z rozrzutu na stojąco; snajperki liczone z lunetą. */
-const accuracy = (g: GunDef): number => {
-  const a = g.kind === 'sniper' ? g.alt : g.acc;
-  return Math.max(0.08, 1 - (a.stand + a.spread) / 18);
-};
-
-const STATS: { name: string; value: (g: GunDef) => number; text: (g: GunDef) => string }[] = [
-  { name: 'Obrażenia', value: (g) => (g.damage * (g.pellets?.length ?? 1)) / 120, text: (g) => (g.pellets ? `${g.pellets.length} × ${g.damage}` : String(g.damage)) },
-  { name: 'Szybkostrzelność', value: (g) => g.rpm / 900, text: (g) => String(g.rpm) },
-  { name: 'Celność', value: accuracy, text: (g) => String(Math.round(accuracy(g) * 100)) },
-  { name: 'Mobilność', value: (g) => (g.speed - 180) / 65, text: (g) => String(g.speed) },
-  { name: 'Przebijanie pancerza', value: (g) => g.armorPen, text: (g) => `${Math.round(g.armorPen * 100)}%` },
-];
 
 interface Card {
   item: ShopItem;
@@ -58,7 +36,13 @@ interface Card {
 /** Odpowiednik broni po drugiej stronie. */
 const TWIN: Partial<Record<ItemId, ItemId>> = {
   ak47: 'm4a4', m4a4: 'ak47', m4a1s: 'ak47', galil: 'famas', famas: 'galil', sg553: 'aug', aug: 'sg553', g3sg1: 'scar20', scar20: 'g3sg1',
-  mac10: 'mp9', mp9: 'mac10', sawedoff: 'mag7', mag7: 'sawedoff', tec9: 'fiveseven', fiveseven: 'tec9',
+  mac10: 'mp9', mp9: 'mac10', sawedoff: 'mag7', mag7: 'sawedoff', tec9: 'fiveseven', fiveseven: 'tec9', glock: 'usp', usp: 'glock', p2000: 'glock',
+};
+const ours = (id: ItemId, team: string): ShopItem | undefined => SHOP.find((s) => s.id === id && (s.team === 'both' || s.team === team));
+/** Pierwszeństwo przy zakupie zestawu jednym klawiszem. */
+const BEST: { rifle: GunId[]; light: GunId[] } = {
+  rifle: ['ak47', 'm4a4', 'm4a1s', 'sg553', 'aug', 'galil', 'famas'],
+  light: ['mac10', 'mp9', 'mp7', 'mp5sd', 'ump45', 'p90', 'bizon', 'xm1014', 'mag7', 'nova', 'sawedoff'],
 };
 
 export class BuyMenu {
@@ -73,11 +57,13 @@ export class BuyMenu {
   private readonly detail = el('footer', 'detail');
   private cards: Card[] = [];
   private catEls: HTMLElement[] = [];
-  private nadeCount = el('span', 'limit');
+  private nadeCount = el('small');
+  private readonly later = el('span', 'later');
   private cat = -1;
   private match: Match | null = null;
   private me: Combatant | null = null;
   private team = '';
+  private built: Arsenal | null = null;
   private cx = 0;
   private cy = 0;
   private hover: HTMLButtonElement | null = null;
@@ -91,7 +77,7 @@ export class BuyMenu {
   onHover: () => void = () => {};
   onClose: () => void = () => {};
 
-  constructor(private readonly icons: WeaponIcons) {
+  constructor(private readonly icons: WeaponIcons, private readonly arsenal: () => Arsenal) {
     const act = (label: string, run: () => void): HTMLButtonElement => {
       const b = el('button', 'buy-act', label);
       b.type = 'button';
@@ -102,7 +88,7 @@ export class BuyMenu {
     this.againBtn.addEventListener('click', () => this.rebuy());
     this.root.append(
       el('div', 'buy-panel',
-        el('header', '', this.money, el('span', 'buy-time', this.timeLabel, this.time), this.nadeCount),
+        el('header', '', this.money, el('span', 'buy-time', this.timeLabel, this.time), this.later),
         this.cols, this.detail),
       el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), act('[B] Zamknij', () => this.onClose()))),
     );
@@ -117,7 +103,7 @@ export class BuyMenu {
   show(match: Match, me: Combatant): void {
     this.match = match;
     this.me = me;
-    if (this.team !== me.team) this.build();
+    if (this.team !== me.team || this.built !== this.arsenal()) this.build();
     const b = this.bought;
     if (b.match !== match || b.round !== match.round) {
       if (b.list.length) this.last = b.list;
@@ -145,17 +131,16 @@ export class BuyMenu {
 
   private build(): void {
     const me = this.me!;
+    const own = this.arsenal();
     this.team = me.team;
+    this.built = own;
     this.cards = [];
     this.catEls = [];
     this.cols.replaceChildren();
-    CATS.forEach((cat, ci) => {
-      let n = 0;
-      const lists = cat.of.map((of) => {
-        const items = SHOP.filter((s) => s.category === of && (s.team === 'both' || s.team === me.team)).sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
-        return el('div', 'buy-list', ...items.map((item) => this.card(item, ci, KEYS[n++][1])));
-      });
-      const col = el('section', `buy-col${lists.length > 1 ? ' wide' : ''}`, el('h3', '', el('i', '', String(ci + 1)), cat.name), el('div', 'buy-lists', ...lists));
+    CATS.forEach(({ name, cls, of }, ci) => {
+      const ids: readonly ItemId[] = typeof of === 'string' ? own[me.team][of] : of;
+      const items = ids.flatMap((id) => ours(id, me.team) ?? []).slice(0, ARSENAL_ROWS);
+      const col = el('section', `buy-col ${cls}`, el('h3', '', el('i', '', String(ci + 1)), name, cls === 'nades' && this.nadeCount), ...items.map((item, k) => this.card(item, ci, String(k + 1))));
       this.cols.append(col);
       this.catEls.push(col);
     });
@@ -165,7 +150,7 @@ export class BuyMenu {
     const price = el('span', 'price');
     const why = el('span', 'why');
     const dots = el('span', 'dots');
-    const b = el('button', `card ${item.category}`, el('i', 'key', key), el('strong', '', item.name), this.art(item.id), why, dots, price);
+    const b = el('button', `card ${CATS[cat].cls}`, el('i', 'key', key), el('strong', '', item.name), this.art(item.id), why, dots, price);
     b.type = 'button';
     b.dataset.item = item.id;
     b.addEventListener('click', () => this.buy(item.id));
@@ -225,8 +210,7 @@ export class BuyMenu {
     const c = this.me!;
     let any = false;
     for (const id of this.last) {
-      const ours = SHOP.some((s) => s.id === id && (s.team === 'both' || s.team === c.team));
-      const want = ours ? id : TWIN[id];
+      const want = ours(id, c.team) ? id : TWIN[id];
       if (want && this.take(want)) any = true;
     }
     this.onBuy(any);
@@ -238,12 +222,14 @@ export class BuyMenu {
     const c = this.me!;
     const tryBuy = (id: ItemId): boolean => this.take(id);
     const before = c.money;
-    const rifle: ItemId = c.team === 'T' ? 'ak47' : 'm4a4';
-    const smg: ItemId = c.team === 'T' ? 'mac10' : 'mp9';
+    const { rifles, mid } = this.arsenal()[c.team];
+    const pick = (order: GunId[], from: GunId[], spare: number): GunId | undefined => order.find((id) => from.includes(id) && c.money >= GUNS[id].price + spare);
     const good = c.arms.primary && GUNS[c.arms.primary.id].kind !== 'smg';
     const armor = priceFor(c, 'helmet');
-    if (!good && c.money >= GUNS[rifle as 'ak47'].price + 650) tryBuy(rifle);
-    else if (!c.arms.primary && c.money >= GUNS[smg as 'mp9'].price + 1000) tryBuy(smg);
+    const rifle = good ? undefined : pick(BEST.rifle, rifles, 650);
+    const light = c.arms.primary ? undefined : pick(BEST.light, mid, 1000);
+    if (rifle) tryBuy(rifle);
+    else if (light) tryBuy(light);
     if (c.money >= armor) tryBuy('helmet');
     else tryBuy('kevlar');
     if (c.team === 'CT' && c.money >= 400) tryBuy('kit');
@@ -261,8 +247,9 @@ export class BuyMenu {
       this.autoBuy();
       return true;
     }
-    const n = KEYS.findIndex(([c]) => c === code.replace('Numpad', 'Digit').replace('DigitSubtract', 'Minus'));
-    if (n < 0) return false;
+    const n = Number(/^(?:Digit|Numpad)([1-5])$/.exec(code)?.[1] ?? 0) - 1;
+    // Pozostałe cyfry nic tu nie robią, ale nie mogą też zmienić broni pod otwartym sklepem.
+    if (n < 0) return /^Digit\d$/.test(code);
     if (this.cat < 0) {
       if (n < CATS.length) {
         this.setCat(n);
@@ -311,24 +298,22 @@ export class BuyMenu {
   private focus(id: ItemId): void {
     if (this.shown === id) return;
     this.shown = id;
-    const item = SHOP.find((s) => s.id === id && (s.team === 'both' || s.team === this.team))!;
-    const fact = (k: string, v: string): HTMLElement => el('div', 'fact', el('span', '', k), el('b', '', v));
+    const item = ours(id, this.team)!;
     const body: HTMLElement[] = [];
-    if (isGun(id)) {
-      const g = GUNS[id];
-      for (const s of STATS) {
-        const bar = el('i');
-        bar.style.transform = `scaleX(${Math.max(0.08, Math.min(1, s.value(g))).toFixed(2)})`;
-        const f = fact(s.name, s.text(g));
-        f.append(el('div', 'bar', bar));
-        body.push(f);
-      }
-      body.push(fact('Magazynek', String(g.mag)), fact(g.shellReload ? 'Zapas nabojów' : 'Zapasowe magazynki', String(g.reserve)), fact('Za zabójstwo', `$${g.killReward}`));
-    } else if (isNade(id)) body.push(fact('Można nieść', String(NADES[id].max)), fact('Wszystkich granatów', `maks. ${MAX_NADES}`));
+    if (isGun(id)) body.push(...gunFacts(id));
+    else if (isNade(id)) body.push(fact('Można nieść', String(NADES[id].max)), fact('Wszystkich granatów', `maks. ${MAX_NADES}`));
     else if (id === 'kit') body.push(fact('Bez zestawu', '10 s'), fact('Z zestawem', '5 s'));
     else body.push(fact('Pancerz', '100'), fact('Ochrona głowy', id === 'helmet' ? 'tak' : 'nie'));
     this.detail.replaceChildren(
       el('div', 'd-head', el('b', '', item.name), el('span', '', `${isGun(id) ? KIND[GUNS[id].kind] : isNade(id) ? 'Granat' : 'Wyposażenie'}. ${item.desc}`)), ...body);
+  }
+
+  /** Ile pieniędzy zostanie co najmniej na następną rundę, czyli po przegranej i bez zabójstw. */
+  private nextRound(c: Combatant): string {
+    const m = this.match!;
+    if (m.mode.freeBuy || !m.mode.bomb || m.phase === 'warmup' || m.swapsAfter(m.round)) return '';
+    const rules = moneyRules(m.mode.id);
+    return `Następna runda: min. $${Math.min(rules.max, MAX_MONEY, c.money + lossBonus(m.lossStreak[c.team], rules))}`;
   }
 
   refresh(force = false): void {
@@ -345,8 +330,9 @@ export class BuyMenu {
     setText(this.time, Number.isFinite(left) ? `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}` : '');
     setClass(this.time, 'low', left <= 5);
     const total = this.nades();
-    setText(this.nadeCount, `Granaty ${total} / ${MAX_NADES}`);
+    setText(this.nadeCount, `${total}/${MAX_NADES}`);
     setClass(this.nadeCount, 'full', total >= MAX_NADES);
+    setText(this.later, this.nextRound(c));
     for (const card of this.cards) {
       const id = card.item.id;
       const why = this.deny(id);

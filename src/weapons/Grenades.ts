@@ -171,7 +171,7 @@ export class GrenadeSystem {
   /** Udaje strzały broni właściciela; zwraca true, gdy granat się wypalił. */
   private pretend(ctx: SimContext, p: Projectile): boolean {
     const d = (p.decoy ??= {
-      gun: p.owner.arms.primary?.id ?? p.owner.arms.secondary?.id ?? startPistol(p.owner.team), nextAt: ctx.now, left: 0, end: ctx.now + DECOY_TIME,
+      gun: p.owner.arms.primary?.id ?? p.owner.arms.secondary?.id ?? startPistol(p.owner.team, p.owner.loadout), nextAt: ctx.now, left: 0, end: ctx.now + DECOY_TIME,
     });
     if (ctx.now >= d.end) {
       ctx.bus.emit('decoyEnd', { pos: p.pos.clone() });

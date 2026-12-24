@@ -56,6 +56,8 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 
 **Medale:** drugie i każde następne zabójstwo w serii daje medal, aż do asa za całą drużynę rywali. W trybach z odradzaniem liczą się zabójstwa co najwyżej 5 sekund po sobie oraz 5, 10 i 20 bez śmierci.
 
+**Zestaw broni i agent:** w menu na stronie **ZESTAW** wybierasz po pięć pistoletów, broni średnich i karabinów dla każdej strony. Tylko one są potem w sklepie. Tam też wybierasz agenta, czyli strój postaci.
+
 **Wyzwania:** trzy na dzień i trzy na tydzień, widoczne w menu. Za każde jest doświadczenie, za komplet skrzynka. Dzień bez gry niczego nie zabiera.
 
 **Ranga:** wybierz boty **Dobrane**, a ich poziom będzie rósł i malał razem z Twoimi punktami: 10 000 to Weteran, 20 000 Elita, 30 000 Global. Po trzech meczach wstępnych poznasz rangę od Brązu do Legendy. Punkty zależą od wyniku, a w mniejszym stopniu od rund i zadanych obrażeń. Wyjście w trakcie meczu liczy się jak przegrana. Przetrwanie, Strzelnica i gra przez sieć rangi nie zmieniają.

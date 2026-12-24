@@ -185,7 +185,7 @@ export function refund(c: Combatant, id: ItemId): boolean {
     const slot = GUNS[id].slot;
     a[slot] = null;
     // Bez pistoletu nikt nie zostaje: wraca startowy.
-    if (slot === 'secondary') a[slot] = freshGun(startPistol(c.team), c.loadout);
+    if (slot === 'secondary') a[slot] = freshGun(startPistol(c.team, c.loadout), c.loadout);
   } else if (isNade(id)) a.nades[id]--;
   else if (id === 'kit') c.kit = false;
   else {
@@ -209,7 +209,7 @@ export function purchase(c: Combatant, id: ItemId): { ok: boolean; replaced: Gun
     replaced = a[slot];
     const g = (a[slot] = freshGun(id, c.loadout));
     g.ammo = magOf(c, GUNS[id]);
-    if (replaced && slot === 'secondary' && replaced.id === startPistol(c.team)) replaced = null;
+    if (replaced && slot === 'secondary' && replaced.id === startPistol(c.team, c.loadout)) replaced = null;
   } else if (isNade(id)) a.nades[id]++;
   else if (id === 'kit') c.kit = true;
   else {

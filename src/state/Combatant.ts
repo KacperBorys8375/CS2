@@ -155,7 +155,7 @@ export interface Combatant {
 export const shownName = (c: Combatant): string => c.pilot?.name ?? c.name;
 
 export function createArms(team: Team, loadout: Loadout = DEFAULT_LOADOUT): Arms {
-  const pistol = startPistol(team);
+  const pistol = startPistol(team, loadout);
   return {
     primary: null,
     secondary: freshGun(pistol, loadout),

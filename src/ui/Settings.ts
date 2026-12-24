@@ -2,8 +2,9 @@
 import type { Difficulty } from '../ai/Difficulty';
 import type { Quality } from '../engine/Renderer';
 import type { MapId, Team } from '../map/MapData';
+import { DEFAULT_ARSENAL, cleanArsenal, type Arsenal } from '../state/Arsenal';
 import { MODE_IDS, type ModeId } from '../state/Modes';
-import { cleanLoadout, starterLoadout, type Loadout } from '../weapons/Skins';
+import { cleanAgents, cleanLoadout, starterLoadout, type Loadout } from '../weapons/Skins';
 import type { ViewmodelPos } from '../weapons/Viewmodel';
 
 /** `split` = styl CS2: część wewnętrzna stoi w miejscu, zewnętrzna odjeżdża z rozrzutem. */
@@ -20,9 +21,9 @@ export interface Settings {
   difficulty: Difficulty;
   /** Boty dobrane do rangi zamiast stałego poziomu z `difficulty`. */
   ranked: boolean;
-  /** Boty uczą się nawyków gracza i ma on stałego rywala. */
   /** Rozgrzewka przed meczem, prezentacja drużyn i przerwa w połowie. */
   opening: boolean;
+  /** Boty uczą się nawyków gracza i ma on stałego rywala. */
   botMemory: boolean;
   /** Powtórka najlepszej akcji przed tabelą po meczu. */
   bestPlay: boolean;
@@ -59,6 +60,10 @@ export interface Settings {
   xhTee: boolean;
   xhSplit: number;
   xhRecoil: boolean;
+  /** Broń w sklepie: po pięć sztuk w kolumnie dla każdej strony. */
+  arsenal: Arsenal;
+  /** Wybrany agent każdej strony (numer w `AGENTS`). */
+  agents: Record<Team, number>;
   /** Malowania broni, nóż i rękawice z ekwipunku. */
   loadout: Loadout;
   /** Numer używanego zestawu i odłożone zestawy; używany leży w `loadout`. */
@@ -109,6 +114,8 @@ export const DEFAULTS: Settings = {
   xhTee: false,
   xhSplit: 5,
   xhRecoil: false,
+  arsenal: DEFAULT_ARSENAL,
+  agents: { T: 0, CT: 0 },
   loadout: starterLoadout(),
   set: 0,
   sets: [],
@@ -166,6 +173,8 @@ export class SettingsStore {
         if (raw.xhLength === 3) this.data.xhLength = DEFAULTS.xhLength;
         this.data.hitmarker = DEFAULTS.hitmarker;
       }
+      this.data.arsenal = cleanArsenal(raw.arsenal);
+      this.data.agents = cleanAgents(raw.agents);
       if (raw.loadout) this.data.loadout = cleanLoadout(raw.loadout);
       const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
       this.data.sets = list(raw.sets).slice(0, SET_COUNT).map((v) => (v ? cleanLoadout(v) : null));

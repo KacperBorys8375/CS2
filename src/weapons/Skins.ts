@@ -1,5 +1,6 @@
 /** Noże, malowania i rękawice: sam wygląd, bez wpływu na rozgrywkę. Tekstury malowań liczy shader z `models/Materials.ts`. */
 import { Rng } from '../engine/math';
+import type { Team } from '../map/MapData';
 import { ALL_WEAPONS, GUNS, type GunId, type WeaponId } from './WeaponDefs';
 
 export type KnifeId =
@@ -187,7 +188,18 @@ export interface Loadout {
   gloves: number;
   guns: Partial<Record<GunId, number>>;
   tune: Partial<Record<TuneKey, number>>;
+  /** CT zaczyna rundę z P2000 zamiast USP-S. */
+  p2000?: true;
+  /** Wybrany agent (numer w `AGENTS`); boty go nie mają i dostają strój z numeru zawodnika. */
+  agents?: Record<Team, number>;
 }
+
+/** Agenci, czyli stroje postaci. Kolejność jest ta sama co w `character/outfit.ts`. */
+export const AGENTS: Record<Team, readonly { name: string; desc: string }[]> = {
+  T: [{ name: 'Szafran', desc: 'Arafatka i koszula w kratę' }, { name: 'Cień', desc: 'Kominiarka i jasna kamizelka' }, { name: 'Karawana', desc: 'Brodacz z plecakiem' }],
+  CT: [{ name: 'Taran', desc: 'Szturmowiec w hełmie i masce' }, { name: 'Iskra', desc: 'Agentka ze słuchawkami' }, { name: 'Sowa', desc: 'Zwiadowca z noktowizorem' }],
+};
+export const agentOf = (c: { id: number; team: Team; loadout: Loadout }): number => c.loadout.agents?.[c.team] ?? c.id % AGENTS[c.team].length;
 
 /** Którym modelem i malowaniem narysować broń `id` u danego właściciela. */
 export const modelOf = (id: WeaponId, l: Loadout): ModelId => (id === 'knife' ? knifeModel(l.knife) : id);
@@ -212,6 +224,11 @@ export function starterLoadout(): Loadout {
   return { knife: 'karambit', knifeSkin: k('sundown'), gloves: 0, guns: { ak47: k('folk'), m4a4: k('midnight'), m4a1s: k('frost'), awp: k('dragon'), deagle: k('bullion'), glock: k('oxide'), usp: k('orbweaver') }, tune: {} };
 }
 
+export function cleanAgents(raw: unknown): Record<Team, number> {
+  const a = record(raw);
+  return { T: index(a.T, AGENTS.T.length), CT: index(a.CT, AGENTS.CT.length) };
+}
+
 /** Sprawdza wyposażenie z zapisu albo z sieci: nieznane wartości zastępuje fabrycznymi. */
 export function cleanLoadout(raw: unknown): Loadout {
   const r = record(raw), g = record(r.guns), u = record(r.tune);
@@ -229,6 +246,8 @@ export function cleanLoadout(raw: unknown): Loadout {
     gloves: index(r.gloves, GLOVES.length),
     guns,
     tune,
+    ...(r.p2000 === true && { p2000: true as const }),
+    ...(typeof r.agents === 'object' && r.agents !== null && { agents: cleanAgents(r.agents) }),
   };
 }
 

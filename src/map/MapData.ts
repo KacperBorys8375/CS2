@@ -204,6 +204,8 @@ export interface MapDef {
   respawns: Spawn[];
   /** Miejsce, w którym drużyna staje w rzędzie na prezentacji i podium: środek rzędu i strona, w którą patrzy. */
   parade: Record<Team, Spawn>;
+  /** Miejsce agenta na ekranie startowym; kamera stoi przed nim i widzi to, co za plecami. */
+  vista: Spawn;
   /** Odbijanie: miejsca startu CT przy każdym bombsite’cie, w grupach po cztery — każda grupa to inna strona natarcia. */
   retakes: Partial<Record<SiteId, Spawn[][]>>;
   buyZones: Record<Team, Rect>;

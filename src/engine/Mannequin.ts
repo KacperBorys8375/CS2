@@ -9,7 +9,7 @@ import {
 import type { Team } from '../map/MapData';
 import type { CollisionWorld } from '../physics/CollisionWorld';
 import { freshGun, type Combatant, type GunState } from '../state/Combatant';
-import { modelOf, type ModelId } from '../weapons/Skins';
+import { agentOf, modelOf, type ModelId } from '../weapons/Skins';
 import { isGun, type WeaponId } from '../weapons/WeaponDefs';
 import { VARIANTS } from './character/outfit';
 import { createAnim, solvePose, writeBones, type Anim, type Hold } from './character/pose';
@@ -115,7 +115,7 @@ export class Mannequin implements Front {
   update(c: Combatant, item: WeaponId, dt: number): void {
     this.now += dt;
     this.fade = damp(this.fade, 1, 16, dt);
-    this.wear(c.team, c.id % VARIANTS);
+    this.wear(c.team, agentOf(c));
     this.pose(c, item, dt, -0.3, -0.5);
   }
 

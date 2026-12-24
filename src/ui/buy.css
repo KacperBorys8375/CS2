@@ -1,32 +1,31 @@
 /* Sklep: tabela z sylwetkami w barwie drużyny, po prawej stoi Twoja postać (rysuje ją gra, patrz Mannequin). */
 .buy { position: absolute; inset: 0; display: none; text-transform: none; }
 .buy.on { display: block; }
-.buy-panel { pointer-events: auto; position: absolute; left: 4%; top: calc(6.375em * var(--hud) + max(0em, (100vh - 60em) * 0.3)); width: min(61%, 78em); padding: 0 0.75em 0.75em; background: rgba(12, 13, 14, 0.62); border-radius: 0.1875em; }
+.buy-panel { pointer-events: auto; position: absolute; left: 3.5%; top: max(calc(6.5em * var(--hud)), calc(50vh - 21.5em)); width: min(60%, 66em); padding: 0 0.75em 0.75em; background: rgba(12, 13, 14, 0.62); border-radius: 0.1875em; }
 .buy-panel > header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 2.5em; margin: 0 -0.75em 0.375em; padding: 0 1em; background: rgba(8, 9, 10, 0.72); }
 .buy-panel > header > b { font-size: 1.375em; line-height: 1; color: var(--hc); }
 .buy-time { font-size: 1.0625em; color: #c9ced2; }
 .buy-time b { display: inline-block; min-width: 3em; margin-left: 0.5em; font-size: 1.125em; color: #fff; letter-spacing: 0.05em; }
 .buy-time b.low { color: var(--red); }
-.limit { justify-self: end; font-size: max(0.875em, 11px); color: var(--dim); }
-.limit.full { color: var(--t); }
+.later { justify-self: end; font-size: max(0.875em, 11px); color: var(--dim); }
 
-.buy-cols { display: grid; grid-template-columns: 0.86fr 0.98fr 2.12fr 1.2fr 0.86fr; gap: 1.125em; }
+.buy-cols { display: grid; grid-template-columns: 0.9fr 0.9fr 1.12fr 1.24fr 0.9fr; gap: 1.125em; }
 .buy-col { min-width: 0; transition: opacity 0.12s; }
 .buy-col.muted { opacity: 0.3; }
 .buy h3 { position: relative; height: 1.75em; margin: 0 0 0.125em; font-size: 1.125em; font-weight: 500; line-height: 1.75; text-align: center; white-space: nowrap; color: #eceeef; }
 .buy h3 i { position: absolute; left: 0.125em; font-style: normal; font-size: 0.875em; line-height: 2; color: var(--dim); }
 .buy-col.active h3, .buy-col.active h3 i, .buy-col.active .card .key { color: #fff; }
-.buy-lists { display: flex; gap: 0.5em; }
-.buy-list { flex: 1 1 0; min-width: 0; }
+.buy h3 small { margin-left: 0.5em; font-size: max(0.75em, 11px); color: var(--dim); }
+.buy h3 small.full { color: var(--hc); }
 
-.card { position: relative; display: block; width: 100%; height: clamp(3.625em, calc((100vh - 22.25em) / 8 - 0.375em), 6em); margin-bottom: 0.375em; padding: 0; overflow: hidden; border: 0; border-radius: 0.3125em; cursor: pointer; text-align: right; color: var(--hc); background: radial-gradient(ellipse 75% 75% at 50% 55%, rgba(128, 131, 134, 0.42), rgba(62, 65, 68, 0.42)); box-shadow: inset 0 0 0 0.0625em rgba(255, 255, 255, 0.07); }
+.card { position: relative; display: block; width: 100%; height: clamp(4.5em, 8.4vh, 6.25em); margin-bottom: 0.375em; padding: 0; overflow: hidden; border: 0; border-radius: 0.3125em; cursor: pointer; text-align: right; color: var(--hc); background: radial-gradient(ellipse 75% 75% at 50% 55%, rgba(128, 131, 134, 0.42), rgba(62, 65, 68, 0.42)); box-shadow: inset 0 0 0 0.0625em rgba(255, 255, 255, 0.07); }
 .card:hover, .card.hover { background: radial-gradient(ellipse 75% 75% at 50% 55%, rgba(178, 181, 184, 0.5), rgba(98, 102, 106, 0.5)); box-shadow: inset 0 0 0 0.125em var(--hc); }
 .card .key { position: absolute; left: 0.5em; top: 0.25em; font-style: normal; font-size: max(0.875em, 11px); color: #9aa0a5; }
 #ui .card strong { position: absolute; right: 0.5em; top: 0.25em; max-width: 80%; font-size: max(0.875em, 11px); font-weight: 500; line-height: 1.12; }
 .card .price { position: absolute; right: 0.5em; bottom: 0.1875em; font-size: max(0.875em, 11px); }
 .card .art { position: absolute; inset: 1.125em 2.625em 0.25em 0.625em; display: flex; align-items: center; justify-content: center; gap: 0.25em; }
 .card .art .wico { height: auto; width: 100%; max-height: 100%; }
-.card.pistols .art .wico { width: 62%; }
+.card.pistols .art .wico { width: 66%; }
 .card.gear .art .wico { width: 80%; }
 .card.gear .art { inset: 0.875em 2.25em 0.25em 0.25em; gap: 0; }
 .card.nades .art .wico { width: auto; height: 100%; transform: rotate(12deg); }

@@ -7,12 +7,12 @@ import type { LightVolume } from '../map/LightVolume';
 import type { Team } from '../map/MapData';
 import type { CollisionWorld } from '../physics/CollisionWorld';
 import { heldGun, type Combatant, type GunState } from '../state/Combatant';
-import { ALL_MODELS, isKnifeModel, modelOf, unpackTune, type ModelId } from '../weapons/Skins';
+import { ALL_MODELS, agentOf, isKnifeModel, modelOf, unpackTune, type ModelId } from '../weapons/Skins';
 import { GUNS, isGun, isNade, type WeaponId } from '../weapons/WeaponDefs';
 import { pairSide } from '../weapons/SidearmMoves';
 import { createWeaponModel, worldWeaponGeometry, type PropId } from '../weapons/WeaponModels';
 import { paintFit, paintLayer, paintTones, patchWorldPaint, wearLevel, type Extent } from '../weapons/models/Paints';
-import { VARIANTS, buildTeam } from './character/outfit';
+import { buildTeam } from './character/outfit';
 import { createAnim, solvePose, writeBones, type Anim, type Hold } from './character/pose';
 import { Ragdoll } from './character/ragdoll';
 import { B, ORIGIN, RigSkeleton } from './character/rig';
@@ -346,7 +346,7 @@ export class CharacterRenderer {
     const at = a.down ? a.doll.center : pos;
     const d = at.distanceTo(this.eye) / this.zoom;
     a.far = d > (a.far ? LOD_FAR - 1.5 : LOD_FAR);
-    a.mesh.geometry = this.bodies[c.team][a.far ? 1 : 0][c.id % VARIANTS];
+    a.mesh.geometry = this.bodies[c.team][a.far ? 1 : 0][agentOf(c)];
     const bones = a.skeleton.boneMatrices as Float32Array;
     const stale = now - a.seen > 0.25;
     if (stale) anim.fresh = true;
@@ -403,7 +403,7 @@ export class CharacterRenderer {
         a.eject2.copy(hold.eject).applyMatrix4(m);
       }
     }
-    if (c.arms.c4 && c.arms.active !== 'c4') this.back('c4', c.id % VARIANTS === PACK_VARIANT ? PACK_C4 : BACK_C4, anim, pos, c.yaw);
+    if (c.arms.c4 && c.arms.active !== 'c4') this.back('c4', agentOf(c) === PACK_VARIANT ? PACK_C4 : BACK_C4, anim, pos, c.yaw);
   }
 
   private back(id: ModelId, slot: { at: Vector3; rot: Quaternion }, anim: Anim, pos: Vector3, yaw: number, look = FACTORY): void {

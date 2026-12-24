@@ -37,7 +37,7 @@ export function dmArms(c: Combatant, now: number): void {
   const primary = c.wish.primary ?? (secondary ? null : c.team === 'T' ? 'ak47' : 'm4a1s');
   if (secondary) c.arms.secondary = freshGun(secondary, c.loadout);
   if (primary) c.arms.primary = freshGun(primary, c.loadout);
-  const best: WeaponId = c.arms.primary?.id ?? c.arms.secondary?.id ?? startPistol(c.team);
+  const best: WeaponId = c.arms.primary?.id ?? c.arms.secondary?.id ?? startPistol(c.team, c.loadout);
   c.arms.active = best;
   c.arms.last = 'knife';
   c.arms.drawStart = now;

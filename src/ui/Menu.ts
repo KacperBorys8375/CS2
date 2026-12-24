@@ -1,19 +1,18 @@
-/** Menu główne i pauza w układzie CS2: pasek zakładek u góry, panel trybu, ustawienia z podzakładkami, sterowanie. */
+/** Menu główne i pauza w układzie CS2: ekran startowy z agentem, pasek zakładek u góry, wybór trybu, ustawienia z podzakładkami, sterowanie. */
 import { DIFFICULTIES, type Difficulty } from '../ai/Difficulty';
 import type { Quality } from '../engine/Renderer';
-import { MAPS, type MapId } from '../map/MapData';
+import { MAPS, type MapId, type Team } from '../map/MapData';
 import type { Match } from '../state/Match';
 import { MODES, MODE_IDS, mapFor, seatsOf, type ModeId } from '../state/Modes';
 import type { Profile } from '../state/Profile';
-import type { WeaponId } from '../weapons/WeaponDefs';
+import type { GunId, WeaponId } from '../weapons/WeaponDefs';
 import { TEAM_NAME, emblem } from './Avatar';
 import { levelBadge, profilePage } from './ProfilePage';
 import { crosshairUnit, drawCrosshair } from './Crosshair';
 import { PRESETS, decodeCrosshair, encodeCrosshair, type CrosshairSettings } from './CrosshairCode';
 import { ICON, copyText, el, svg } from './dom';
-import { goalsPanel } from './Goals';
-import { rankCard } from './RankCard';
-import { rivalCard } from './RivalCard';
+import { ArsenalPage } from './ArsenalPage';
+import { homePage, sideOf } from './Home';
 import { ratedMode } from '../state/Rating';
 import { boardBody } from './Scoreboard';
 import type { NetClient } from '../net/NetClient';
@@ -38,9 +37,11 @@ export interface MenuActions {
   online(): boolean;
   /** Plan mapy z góry na kartę trybu. */
   plan(id: MapId): HTMLCanvasElement;
+  /** Agent na scenie menu z tą bronią albo `null`, gdy w tle ma lecieć mecz botów. */
+  scene(view: { team: Team; gun: GunId; x: number; close: boolean } | null): void;
 }
 
-type Tab = 'main' | 'multi' | 'gear' | 'profile' | 'settings' | 'controls';
+type Tab = 'home' | 'main' | 'arsenal' | 'multi' | 'gear' | 'profile' | 'settings' | 'controls';
 type Section = 'game' | 'crosshair' | 'video' | 'audio' | 'mouse';
 type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 
@@ -105,7 +106,8 @@ const fixed = (d: number) => (v: number): string => v.toFixed(d);
 export class Menu {
   readonly root = el('div', 'menu');
   private mode: 'main' | 'pause' = 'main';
-  private tab: Tab = 'main';
+  private tab: Tab = 'home';
+  private readonly arsenal: ArsenalPage;
   private section: Section = 'game';
   private resumeBtn: HTMLButtonElement | null = null;
   private playBtn: HTMLButtonElement | null = null;
@@ -123,6 +125,14 @@ export class Menu {
     private readonly profile: Profile,
   ) {
     this.lobby = new Lobby(net, store, (t, c, fn) => this.btn(t, c, fn), () => this.act.resume());
+    this.arsenal = new ArsenalPage(store, icons, {
+      wire: (b, fn) => this.wire(b, fn),
+      hold: (team, gun) => this.act.scene({ team, gun, x: 0.47, close: true }),
+      paint: (gun) => {
+        this.open('gear');
+        this.gear?.showGun(gun);
+      },
+    });
   }
 
   get visible(): boolean {
@@ -131,7 +141,7 @@ export class Menu {
 
   showMain(): void {
     this.mode = 'main';
-    this.open('main');
+    this.open('home');
   }
   showLobby(): void {
     this.mode = 'main';
@@ -167,6 +177,7 @@ export class Menu {
   }
   hide(): void {
     this.gear?.close();
+    this.act.scene(null);
     this.root.classList.remove('on');
   }
 
@@ -184,6 +195,8 @@ export class Menu {
     this.net.watching = tab === 'multi';
     if (tab === 'multi') this.net.connect(this.store.data.name);
     this.root.className = `menu on ${this.mode} tab-${tab}`;
+    if (tab !== 'home' && tab !== 'arsenal') this.act.scene(null);
+    if (tab === 'arsenal') this.arsenal.open();
     this.render();
     if (tab === 'gear') this.gear?.open();
     else this.gear?.close();
@@ -207,22 +220,42 @@ export class Menu {
   private render(): void {
     this.resumeBtn = this.playBtn = null;
     const nav = el('nav');
-    const items: [Tab, string][] = [['main', this.mode === 'main' ? 'GRAJ' : 'MECZ'], ...(this.mode === 'main' ? [['multi', 'MULTIPLAYER'], ['gear', 'EKWIPUNEK'], ['profile', 'PROFIL']] as [Tab, string][] : []), ['settings', 'USTAWIENIA'], ['controls', 'STEROWANIE']];
-    for (const [id, label] of items) nav.append(this.btn(label, `tab${this.tab === id ? ' on' : ''}`, () => this.open(id)));
-    nav.querySelectorAll('button')[items.findIndex(([id]) => id === 'gear')]?.append(this.unopened);
+    const main = this.mode === 'main';
+    const items: [Tab, string][] = main
+      ? [['gear', 'EKWIPUNEK'], ['arsenal', 'ZESTAW'], ['main', 'GRAJ'], ['multi', 'MULTIPLAYER'], ['profile', 'PROFIL']]
+      : [['main', 'MECZ'], ['settings', 'USTAWIENIA'], ['controls', 'STEROWANIE']];
+    for (const [id, label] of items) nav.append(this.btn(label, `tab${main && id === 'main' ? ' play' : ''}${this.tab === id ? ' on' : ''}`, () => this.open(id)));
+    if (main) nav.querySelector('button')!.append(this.unopened);
+    const icon = (id: Tab, art: string, label: string): HTMLButtonElement => {
+      const b = this.wire(el('button', `m-icon${this.tab === id ? ' on' : ''}`, svg(art)), () => this.open(id));
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      return b;
+    };
     this.countCrates();
     if (this.tab === 'multi') this.lobby.update();
-    const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons, this.btn('Wymaż pamięć', 'small', () => {
+    const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.tab === 'home' ? this.homePage() : this.tab === 'arsenal' ? this.arsenal.root : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons, this.btn('Wymaż pamięć', 'small', () => {
       this.profile.forget();
       this.render();
     })) : this.mode === 'main' ? this.mainPage() : this.pausePage();
     this.root.replaceChildren(
-      el('header', 'm-top', el('div', 'brand', el('i'), 'PIASKOWIEC'), nav, this.wire(el('button', 'm-user', levelBadge(this.profile.rank.level), el('span', '', this.store.data.name)), () => this.mode === 'main' && this.open('profile'))),
+      el('header', 'm-top', el('div', 'm-left', main && el('div', 'm-icons', icon('home', ICON.home, 'Ekran startowy'), icon('settings', ICON.gear, 'Ustawienia'), icon('controls', ICON.keys, 'Sterowanie')), el('div', 'brand', el('i'), 'PIASKOWIEC')), nav, this.wire(el('button', 'm-user', levelBadge(this.profile.rank.level), el('span', '', this.store.data.name)), () => this.mode === 'main' && this.open('profile'))),
       page,
     );
   }
 
   // --- gra --------------------------------------------------------------------
+
+  private homePage(): HTMLElement {
+    const { team, arsenal, mode, map } = this.store.data;
+    const side = sideOf(team);
+    const guns = arsenal[side].rifles;
+    this.act.scene({ team: side, gun: (['ak47', 'm4a4', 'm4a1s', 'awp'] as const).find((id) => guns.includes(id)) ?? guns[0], x: 0.5, close: false });
+    this.playBtn = this.btn('Graj', 'go', () => this.act.play());
+    return homePage(this.store, this.profile, {
+      wire: (b, fn) => this.wire(b, fn), open: (tab) => this.open(tab), crates: () => this.showCrates(), go: this.playBtn, plan: this.act.plan(mapFor(mode, map)), redraw: () => this.render(),
+    });
+  }
 
   private mainPage(): HTMLElement {
     const s = this.store.data;
@@ -262,7 +295,7 @@ export class Menu {
             team('spec', 'Obserwator', 'Oglądaj mecz samych botów', svg(ICON.eye, 'emblem eye'), []))),
           el('section', '', el('h3', '', 'Poziom botów'), el('div', 'levels', fair, ...diffs)),
           el('section', 'quick', this.nickField(), this.slider('Czułość myszy', 'sensitivity', 0.2, 8, 0.05, fixed(2)))),
-        el('div', 'm-prog', rankCard(this.profile), s.botMemory && rivalCard(this.profile), goalsPanel(this.profile))),
+        ),
       el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[seatsOf(s.mode, s.team) ? s.team : 'CT']), el('span', '', s.ranked && s.team !== 'spec' ? 'Boty dobrane do rangi' : `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
   }
 

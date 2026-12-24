@@ -457,6 +457,7 @@ export function slotOf(id: WeaponId): Slot {
   if (isNade(id)) return 'nade';
   return id;
 }
-export function startPistol(team: Team): GunId {
-  return team === 'T' ? 'glock' : 'usp';
+/** Pistolet na początek rundy; CT może w zestawie zamienić USP-S na P2000. */
+export function startPistol(team: Team, l?: { p2000?: boolean }): GunId {
+  return team === 'T' ? 'glock' : l?.p2000 ? 'p2000' : 'usp';
 }

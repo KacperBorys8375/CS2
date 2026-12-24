@@ -3,7 +3,7 @@ import type { Vector3 } from 'three';
 import { yawTo, type Rng } from '../engine/math';
 import type { MapDef, SiteId, Spawn, Spot, Team } from '../map/MapData';
 import { SOLID_SIGHT } from '../physics/CollisionWorld';
-import { GUNS, type GunId, type NadeId } from '../weapons/WeaponDefs';
+import { GUNS, startPistol, type GunId, type NadeId } from '../weapons/WeaponDefs';
 import { createArms, freshGun, type Combatant } from './Combatant';
 
 export type Tier = 'pistol' | 'light' | 'full';
@@ -55,7 +55,7 @@ export function dealKits(tier: Tier, rng: Rng): number[] {
 /** Wręcza zawartość karty. Każdy CT ma zestaw do rozbrajania, bo na bombę zostaje mało czasu. */
 export function kitArms(c: Combatant, kit: Kit, now: number): void {
   c.arms = createArms(c.team, c.loadout);
-  for (const id of kit.guns[c.team]) c.arms[GUNS[id].slot] = freshGun(id, c.loadout);
+  for (const id of kit.guns[c.team]) c.arms[GUNS[id].slot] = freshGun(id === 'usp' ? startPistol('CT', c.loadout) : id, c.loadout);
   for (const n of kit.nades) c.arms.nades[n]++;
   const { primary, secondary } = c.arms;
   c.arms.active = (primary ?? secondary)!.id;

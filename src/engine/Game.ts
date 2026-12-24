@@ -40,6 +40,7 @@ import { SPANS } from '../state/Challenges';
 import { FEATS, Profile } from '../state/Profile';
 import { createWeaponIcons, pngUrl } from '../ui/WeaponIcons';
 import { setPortraits } from '../ui/Avatar';
+import { Vista } from './Vista';
 import { Parade } from './Parade';
 import { Mannequin } from './Mannequin';
 import { Viewmodel } from '../weapons/Viewmodel';
@@ -48,6 +49,7 @@ import { loadDetail } from '../weapons/models/Materials';
 import { paintLayer, paints } from '../weapons/models/Paints';
 import { TABLE, VIEW_JOLT, VIEW_JOLT_DECAY, VIEW_SHARE } from '../weapons/Recoil';
 import { GUNS, type Slot } from '../weapons/WeaponDefs';
+import type { Loadout } from '../weapons/Skins';
 import { currentInaccuracy } from '../weapons/WeaponSystem';
 import { measureRefresh } from './AdaptiveScale';
 import { CharacterRenderer } from './CharacterRenderer';
@@ -124,6 +126,8 @@ export class Game {
   private readonly film = new ReplayView();
   /** Drużyna w rzędzie: prezentacja przed połową i podium po meczu. */
   private readonly parade = new Parade();
+  /** Agent na scenie menu; póki stoi, mecz botów w tle czeka. */
+  private readonly vista = new Vista();
   private readonly ceremony = new Ceremony();
   /** Nagrywa mecz i pilnuje jego najlepszej akcji. */
   private reel: Highlights | null = null;
@@ -227,7 +231,7 @@ export class Game {
       else if (h) this.match.order(h, o);
     };
     this.hud.root.append(this.trainer.panel, this.radio.root);
-    this.buy = new BuyMenu(icons);
+    this.buy = new BuyMenu(icons, () => this.store.data.arsenal);
     this.board = new Scoreboard();
     this.end = new EndScreen(this.profile);
     this.menu = new Menu(this.store, icons, {
@@ -242,6 +246,7 @@ export class Game {
       match: () => this.match,
       online: () => this.online !== null,
       plan: (id) => this.plan(id),
+      scene: (view) => this.vista.show(view, this.map, this.gear()),
     }, this.net, this.profile);
     this.profile.onFeat = (id) => {
       this.hud.feat(FEATS[id].name, FEATS[id].desc);
@@ -293,7 +298,6 @@ export class Game {
     window.addEventListener('beforeunload', (e) => {
       if (this.state === 'playing' && !this.noLock) e.preventDefault();
     });
-    this.net.equip(this.store.data.loadout);
     this.store.onChange(() => this.applySettings());
     this.applySettings();
 
@@ -501,8 +505,19 @@ export class Game {
     requestAnimationFrame(loop);
   }
 
+  /** Wyposażenie do meczu: malowania z ekwipunku, agent i pistolet startowy z zestawu. Ten sam obiekt, dopóki nic się nie zmieni, bo sieć wysyła tylko zmiany. */
+  private worn: Loadout | null = null;
+  private wornFrom: [Loadout, boolean, Record<Team, number>] | null = null;
+  private gear(): Loadout {
+    const { loadout, arsenal, agents } = this.store.data;
+    const now: [Loadout, boolean, Record<Team, number>] = [loadout, arsenal.CT.pistols[0] === 'p2000', agents];
+    if (this.worn && this.wornFrom?.every((v, i) => v === now[i])) return this.worn;
+    this.wornFrom = now;
+    return (this.worn = { ...loadout, agents, ...(now[1] && { p2000: true as const }) });
+  }
+
   private applySettings(): void {
-    this.net.equip(this.store.data.loadout);
+    this.net.equip(this.gear());
     const s = this.store.data;
     if (this.gr.getQuality() !== s.quality) {
       this.gr.setQuality(s.quality);
@@ -526,7 +541,7 @@ export class Game {
     this.menuMatch = background;
     this.adopt(new Match(map, nav, background
       ? { playerTeam: null, playerName: '', difficulty: 'hard', freezeTime: 1 }
-      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout, ...(s.opening && { warmup: WARMUP, ceremony: true }), ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
+      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: this.gear(), ...(s.opening && { warmup: WARMUP, ceremony: true }), ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
   }
 
   private adopt(match: Match): void {
@@ -1063,7 +1078,8 @@ export class Game {
     this.look(mouse);
 
     const online = this.online;
-    const running = this.state !== 'paused' || online !== null;
+    const vista = this.state === 'menu' && this.vista.on;
+    const running = (this.state !== 'paused' || online !== null) && !vista;
     if (running) {
       const fast = !online && this.state === 'playing' && this.mode === 'spectate' && this.input.keys.has('Space') ? 3 : 1;
       this.simulate(dt * fast * m.pace);
@@ -1075,8 +1091,11 @@ export class Game {
     this.runParade(dt);
     const film = this.state === 'replay' && m instanceof Replay ? m : null;
     // W zwolnionej powtórce cząsteczki i ciała też mają zwolnić.
-    const simDt = running ? dt * (film ? Math.min(film.pace, 3) : 1) : 0;
-    if (this.state === 'menu') this.menuCamera(dt);
+    const simDt = running || vista ? dt * (film ? Math.min(film.pace, 3) : 1) : 0;
+    if (vista) {
+      this.gr.setFov(this.vista.fov);
+      this.vista.film(this.gr.camera, dt);
+    } else if (this.state === 'menu') this.menuCamera(dt);
     else if (this.parade.on) {
       this.gr.setFov(this.parade.fov);
       this.parade.film(this.gr.camera, this.state === 'paused' && !online ? 0 : dt);
@@ -1108,6 +1127,7 @@ export class Game {
     this.fx.smoulder(simDt, m.now, this.barrel);
     this.fx.update(simDt, m);
     this.gr.update(simDt);
+    if (vista) this.vista.light(this.gr.flashes);
     this.gr.adaptEyes(this.volume, dt);
     const cam = this.gr.camera;
     this.audio.setListener(cam.position, this.camYaw(), this.state === 'menu' || this.mode === 'death' || this.parade.on ? null : t);
@@ -1297,6 +1317,12 @@ export class Game {
     const ch = this.chars;
     ch.begin();
     this.contact.begin();
+    if (this.state === 'menu' && this.vista.on) {
+      this.vista.draw(ch, dt, (c, pos) => this.shade(c, pos));
+      ch.end();
+      this.contact.end();
+      return;
+    }
     if (this.parade.on) {
       this.parade.draw(ch, m.now, dt, (c, pos) => this.shade(c, pos));
       ch.end();

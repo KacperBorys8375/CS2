@@ -519,7 +519,7 @@ export class Match implements SimContext {
     c.arms = createArms(c.team, c.loadout);
     if (survived) {
       c.arms.primary = old.primary;
-      c.arms.secondary = old.secondary ?? freshGun(startPistol(c.team), c.loadout);
+      c.arms.secondary = old.secondary ?? freshGun(startPistol(c.team, c.loadout), c.loadout);
       c.arms.nades = old.nades;
       c.arms.taser = old.taser;
       for (const s of GUN_SLOTS) {
@@ -707,7 +707,7 @@ export class Match implements SimContext {
   }
 
   /** Czy po tej rundzie drużyny zamieniają się stronami. */
-  private swapsAfter(round: number): boolean {
+  swapsAfter(round: number): boolean {
     const { half, otHalf, waves } = this.rules;
     const ot = round - half * 2;
     return !waves && (round === half || (ot > 0 && otHalf > 0 && ot % otHalf === 0 && ot % (otHalf * 2) !== 0));
