@@ -1,6 +1,6 @@
 /** Renderer: świat i viewmodel w buforze HDR, cień budynków liczony raz, cienie postaci w osobnej małej mapie, jakość i skala. */
 import {
-  DepthTexture, DirectionalLight, DoubleSide, HemisphereLight, InstancedBufferGeometry, InstancedMesh, LessEqualCompare, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, Object3D,
+  DepthTexture, DirectionalLight, DoubleSide, HemisphereLight, InstancedBufferGeometry, InstancedMesh, LessEqualCompare, LinearFilter, Matrix4, Mesh, Object3D,
   OrthographicCamera, PCFShadowMap, PMREMGenerator, PerspectiveCamera, PointLight, Scene, UnsignedIntType, Vector3, WebGLRenderTarget, WebGLRenderer, type BufferGeometry,
 } from 'three';
 import type { LightVolume } from '../map/LightVolume';
@@ -8,6 +8,7 @@ import { FLASHES, createWorldUniforms } from '../map/WorldMaterial';
 import { AdaptiveScale } from './AdaptiveScale';
 import { Ambience } from './Ambience';
 import { EXPOSURE, SUN_COLOR, SUN_DIR, createFog, createSky, installToneMapping } from './Atmosphere';
+import { DepthOnly } from './DepthOnly';
 import { FrameQueue } from './FrameQueue';
 import { PostFx } from './PostFx';
 import { ViewmodelAo } from './ViewmodelAo';
@@ -80,7 +81,7 @@ export class GameRenderer {
   private dynOn = true;
   private readonly dynCam = new OrthographicCamera(-DYN_HALF, DYN_HALF, DYN_HALF, -DYN_HALF, 1, 130);
   private dynMap!: WebGLRenderTarget;
-  private readonly caster = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
+  private readonly caster = new DepthOnly(DoubleSide);
   private time = 0;
   drawViewmodel = true;
   stage: Stage | null = null;
@@ -358,9 +359,7 @@ export class GameRenderer {
     c.layers.set(CASTER_LAYER);
     r.setRenderTarget(this.dynMap);
     r.clearDepth();
-    this.scene.overrideMaterial = this.caster;
-    r.render(this.scene, c);
-    this.scene.overrideMaterial = null;
+    this.caster.render(r, this.scene, c);
   }
 
   /**

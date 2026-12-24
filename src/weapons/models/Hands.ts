@@ -3,7 +3,7 @@
  * Układ prawej dłoni: palce wzdłuż −Z, wnętrze dłoni ku −X, kciuk po stronie +Y, początek przy kostkach.
  * Lewa dłoń to lustro prawej (skala x = −1), więc geometria powstaje tylko raz na drużynę.
  */
-import { Bone, BufferAttribute, BufferGeometry, Color, Group, Matrix4, Quaternion, Skeleton, SkinnedMesh, Uint8BufferAttribute, Vector3, type Mesh } from 'three';
+import { Bone, BufferAttribute, BufferGeometry, Color, Group, Matrix4, MeshDepthMaterial, Quaternion, Skeleton, SkinnedMesh, Uint8BufferAttribute, Vector3, type Mesh } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../engine/math';
 import { meshSdf, sdEllipsoid, sdLimb, smax, smin } from '../../engine/SdfMesh';
@@ -739,6 +739,9 @@ export function useGloves(gloves: number, small = false): void {
 
 // --- szkielet ------------------------------------------------------------------------------
 
+/** Własny materiał cienia: wspólny z bronią zmieniałby wariant shadera dwa razy na klatkę. */
+const HAND_DEPTH = new MeshDepthMaterial();
+
 export class HandRig {
   readonly group = new Group();
   readonly mesh: SkinnedMesh;
@@ -766,6 +769,7 @@ export class HandRig {
     }
     this.bones.push(make(root, WRIST.x, WRIST.y, WRIST.z));
     this.mesh = new SkinnedMesh(gloveGeometry(team, gloves), handMaterial());
+    this.mesh.customDepthMaterial = HAND_DEPTH;
     this.mesh.add(root);
     this.setPose(REST);
     this.mesh.updateMatrixWorld(true);

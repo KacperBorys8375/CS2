@@ -3,10 +3,11 @@
  * a z niej wychodzi maska, którą czytają materiały broni i dłoni. Świat jej nie używa, bo ma światło pośrednie wypieczone.
  */
 import {
-  Camera, DepthTexture, LinearFilter, Mesh, MeshBasicMaterial, NearestFilter, NoBlending, PlaneGeometry, RedFormat, Scene, ShaderMaterial, UnsignedIntType, Vector2,
+  Camera, DepthTexture, FrontSide, LinearFilter, Mesh, NearestFilter, NoBlending, PlaneGeometry, RedFormat, Scene, ShaderMaterial, UnsignedIntType, Vector2,
   WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer,
 } from 'three';
 import { contact } from '../weapons/models/Materials';
+import { DepthOnly } from './DepthOnly';
 
 /** Ile razy bufor jest mniejszy od obrazu: styk to miękka plama, więc trzecia część wystarcza. */
 const SCALE = 3;
@@ -51,7 +52,7 @@ export class ViewmodelAo {
   private readonly depth: WebGLRenderTarget;
   private readonly raw: WebGLRenderTarget;
   private readonly mask: WebGLRenderTarget;
-  private readonly solid = new MeshBasicMaterial({ colorWrite: false });
+  private readonly solid = new DepthOnly(FrontSide);
   private readonly scene = new Scene();
   private readonly cam = new Camera();
   private readonly quad = new Mesh(new PlaneGeometry(2, 2));
@@ -79,9 +80,7 @@ export class ViewmodelAo {
     const { layers } = camera;
     const seen = layers.mask;
     layers.set(layer);
-    scene.overrideMaterial = this.solid;
-    r.render(scene, camera);
-    scene.overrideMaterial = null;
+    this.solid.render(r, scene, camera);
     layers.mask = seen;
   }
 
