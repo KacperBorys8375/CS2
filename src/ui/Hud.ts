@@ -610,6 +610,7 @@ export class Hud {
     }
     if (hint) setText(this.hintText, hint);
     setClass(this.hint, 'on', hint !== '');
+    setClass(this.hint, 'high', c?.arms.active === 'c4');
     setClass(this.progressBox, 'on', part > 0);
     if (part > 0) {
       setStyle(this.progress, 'transform', `scaleX(${Math.min(1, part).toFixed(3)})`);

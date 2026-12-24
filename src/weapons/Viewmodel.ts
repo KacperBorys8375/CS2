@@ -13,7 +13,9 @@ import type { HandSet, Placed } from './models/Grips';
 import type { ReloadStyle } from './models/Spec';
 import { Revolver, Twin, mirrorHand, pairSide, poseGun, reloadPair, reloadSlap, reloadSpare, seatRounds, showPair, taserLights, toggleMove, type Stage } from './SidearmMoves';
 import { HandRig, OPEN, RELAXED, clonePose, mixPose, useGloves, type HandPose } from './models/Hands';
+import { CodeScreen } from './models/CodeScreen';
 import { Counter } from './models/Counter';
+import { CODE, KEY_AT, KEY_GAP, keyCell } from './PlantCode';
 import { gunPaint } from './models/Materials';
 import { paintLayer } from './models/Paints';
 
@@ -172,6 +174,7 @@ export class Viewmodel {
   readonly root = new Group();
   readonly knives = new KnifeMoves();
   private readonly counter = new Counter();
+  private readonly code = new CodeScreen();
   private readonly cache = new Map<ModelId, Loaded>();
   private current: Loaded | null = null;
   private team: Team | null = null;
@@ -260,6 +263,7 @@ export class Viewmodel {
     if (this.hand !== this.nextHand && (t > 0.5 || t < 0)) {
       this.hand = this.nextHand;
       this.counter.mirror(this.hand);
+      this.code.mirror(this.hand);
     }
     const { root, spot, hand } = this;
     root.scale.x = hand;
@@ -388,6 +392,7 @@ export class Viewmodel {
     useGloves(this.gloves);
     if (held && hasCounter(held.tune)) this.counter.mount(held.id, model, kills);
     else this.counter.group.visible = false;
+    if (id === 'c4') this.code.mount(model.body, c.planting);
     if (a.drawStart !== this.lastDraw) {
       this.lastDraw = a.drawStart;
       this.inspectAt = -10;
@@ -964,14 +969,15 @@ export class Viewmodel {
     pos.y += k * 0.035;
     pos.z += k * 0.06;
     rot.x += k * 0.12;
-    const beat = progress * 2.9;
+    // Środek naciśnięcia wypada w połowie taktu, razem z cyfrą na ekranie i stuknięciem klawisza.
+    const beat = Math.max(0, (progress - KEY_AT) / KEY_GAP + 0.5);
     const n = Math.floor(beat);
     const press = bump(beat - n, 0.25, 0.5, 0.55, 0.8);
-    const key = (i: number): number => ((i * 7 + 3) % 3) - 1;
-    const row = (i: number): number => ((i * 5 + 1) % 3) - 1;
     const e = smoothstep(0, 0.35, beat - n);
-    const x = lerp(key(n - 1), key(n), e) * 0.013;
-    const z = lerp(row(n - 1), row(n), e) * 0.012;
+    const [x0, z0] = keyCell(CODE[clamp(n - 1, 0, CODE.length - 1)]);
+    const [x1, z1] = keyCell(CODE[clamp(n, 0, CODE.length - 1)]);
+    const x = (lerp(x0, x1, e) - 1) * 0.0165;
+    const z = (lerp(z0, z1, e) - 1.5) * 0.0135;
     TYPING.pos.set(0.024 + x, 0.098 - press * 0.014, 0.034 + z);
     this.rh.toward(TYPING, k);
   }

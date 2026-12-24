@@ -8,6 +8,7 @@ import { U } from '../physics/PlayerMovement';
 import { magOf } from '../state/Perks';
 import { BOMB_TIME, type DropItem, type Match } from '../state/Match';
 import { GUNS, isGun, isNade, type GunDef, type GunId, type NadeId, type WeaponId } from '../weapons/WeaponDefs';
+import { CODE, KEY_AT, KEY_GAP } from '../weapons/PlantCode';
 import type { LitterKind } from '../engine/Litter';
 import { smoothstep } from '../engine/math';
 import { HIT_TAKES, SHOT_TAKES, SR, impulse, take, type SoundId } from './Synth';
@@ -583,11 +584,11 @@ export class AudioEngine {
     bus.on('roundStart', () => this.stopLoops());
 
     bus.on('plantStart', (e) => {
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < CODE.length; i++) {
         const h = window.setTimeout(() => {
           this.timers.splice(this.timers.indexOf(h), 1);
           if (e.who.planting > 0) this.play('key', { pos: at(e.who), gain: 0.6, range: 'plant', rate: 0.9 + (i % 3) * 0.12 });
-        }, 350 + i * 370);
+        }, (KEY_AT + i * KEY_GAP) * 1000);
         this.timers.push(h);
       }
     });

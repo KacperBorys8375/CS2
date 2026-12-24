@@ -1,10 +1,11 @@
 /** Licznik zabójstw: mały wyświetlacz przykręcony do lewego boku broni gracza. Tylko obraz, liczbę podaje profil. */
-import { CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
+import { Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three';
 import type { GunId } from '../WeaponDefs';
 import type { WeaponModel } from '../WeaponModels';
 import { Kit } from './Kit';
 import { gunMaterial } from './Materials';
 import { M } from './Parts';
+import { SegmentScreen } from './Segments';
 
 /**
  * Gdzie na broni siedzi licznik: płaski kawałek lewego boku [f, y, x], który widać z oczu strzelca, i część, z którą się rusza.
@@ -21,15 +22,11 @@ export const COUNTER_AT: Record<GunId, readonly [f: number, y: number, x: number
 };
 
 const DIGITS = 5;
-/** Które z siedmiu kresek świecą w cyfrach 0–9: góra, prawa górna, prawa dolna, dół, lewa dolna, lewa górna, środek. */
-const LIT = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
-const DASH = 0x40;
+const UNKNOWN = '-'.repeat(DIGITS);
 
 export class Counter {
   readonly group = new Group();
-  private readonly g: CanvasRenderingContext2D;
-  private readonly map: CanvasTexture;
-  private shown: number | null | undefined;
+  private readonly digits = new SegmentScreen(DIGITS, { back: '#06100c', on: '#7dffb2', off: '#0c2018' });
   private readonly screen: Mesh;
 
   constructor() {
@@ -37,14 +34,7 @@ export class Counter {
     const k = new Kit();
     k.box(0, 0, 0.0045, 0.031, 0.0135, 0.011, M.black, { b: 0.0011, r: 0.0022 });
     for (const f of [-0.0136, 0.0136]) k.box(f, 0, -0.0012, 0.0016, 0.0086, 0.0012, M.steel, { b: 0.0003 });
-    const el = document.createElement('canvas');
-    el.width = 160;
-    el.height = 56;
-    this.g = el.getContext('2d')!;
-    this.map = new CanvasTexture(el);
-    this.map.colorSpace = SRGBColorSpace;
-    this.map.anisotropy = 8;
-    const screen = (this.screen = new Mesh(new PlaneGeometry(0.0245, 0.0086), new MeshBasicMaterial({ map: this.map, color: new Color(1.7, 1.7, 1.7) })));
+    const screen = (this.screen = new Mesh(new PlaneGeometry(0.0245, 0.0086), new MeshBasicMaterial({ map: this.digits.texture, color: new Color(1.7, 1.7, 1.7) })));
     screen.rotation.y = -Math.PI / 2;
     screen.position.x = -0.00115;
     const shell = new Mesh(k.build()!, gunMaterial());
@@ -53,7 +43,7 @@ export class Counter {
     // Lekko odwrócony do tyłu i w górę, czyli do strzelca.
     this.group.rotation.set(0, 0.2, -0.16);
     this.group.visible = false;
-    this.draw(null);
+    this.digits.show(UNKNOWN);
   }
 
   /** W lewej ręce cała broń jest lustrem, więc ekran odwraca się z powrotem, żeby cyfry dało się czytać. */
@@ -69,31 +59,6 @@ export class Counter {
     this.group.position.set(x - 0.0035, y, -f);
     this.group.scale.setScalar(part || id === 'r8' || id === 'tec9' || id === 'zeus' ? 0.74 : 1);
     this.group.visible = true;
-    if (kills !== this.shown) this.draw(kills);
-  }
-
-  private draw(kills: number | null): void {
-    this.shown = kills;
-    const { g } = this;
-    const text = kills === null ? null : String(Math.min(10 ** DIGITS - 1, Math.floor(kills))).padStart(DIGITS, ' ');
-    g.fillStyle = '#06100c';
-    g.fillRect(0, 0, 160, 56);
-    for (let i = 0; i < DIGITS; i++) {
-      const c = text ? text[i] : '-';
-      const on = c === '-' ? DASH : c === ' ' ? 0 : LIT[+c];
-      for (let s = 0; s < 7; s++) {
-        g.fillStyle = on & (1 << s) ? '#7dffb2' : '#0c2018';
-        this.bar(9 + i * 29.5, s);
-      }
-    }
-    this.map.needsUpdate = true;
-  }
-
-  /** Jedna kreska cyfry w polu 23×42 px. */
-  private bar(x: number, s: number): void {
-    const W = 23, H = 42, T = 5.5, y = 7, { g } = this;
-    const mid = y + (H - T) / 2;
-    if (s === 0 || s === 3 || s === 6) g.fillRect(x + T * 0.8, s === 0 ? y : s === 3 ? y + H - T : mid, W - T * 1.6, T);
-    else g.fillRect(s < 3 ? x + W - T : x, s === 1 || s === 5 ? y + T * 0.8 : mid + T * 0.8, T, (H - T) / 2 - T * 0.6);
+    this.digits.show(kills === null ? UNKNOWN : String(Math.min(10 ** DIGITS - 1, Math.floor(kills))).padStart(DIGITS, ' '));
   }
 }

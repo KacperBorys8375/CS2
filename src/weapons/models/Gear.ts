@@ -153,17 +153,9 @@ export function c4(lod: boolean): Spec {
   b.box(0.032, 0.0425, -0.016, 0.027, 0.0022, 0.076, M.black, { b: 0.0008 });
   b.box(0.032, 0.0434, -0.016, 0.0195, 0.0014, 0.068, { c: 0x3a0f0a, r: 0.15, m: 0, t: TEX.rubber, w: 0 }, { b: 0 });
   b.hi(() => {
-    // Cyfry siedmiosegmentowe „00:45".
+    // Uzbrojona bomba pokazuje kreski; kod w rękach gracza rysuje `CodeScreen`.
     const on: Surf = { c: 0xff4a24, r: 0.4, m: 0, t: TEX.rubber, w: 0 };
-    const seg = (x: number, bits: number): void => {
-      const S: [number, number, number, number][] = [[0.0056, 0, 0.0014, 0.0062], [0.0028, 0.0036, 0.0046, 0.0013], [-0.0028, 0.0036, 0.0046, 0.0013], [-0.0056, 0, 0.0014, 0.0062], [-0.0028, -0.0036, 0.0046, 0.0013], [0.0028, -0.0036, 0.0046, 0.0013], [0, 0, 0.0014, 0.0062]];
-      S.forEach(([f, dx, l, w], i) => (bits >> i) & 1 && b.box(0.032 + f, 0.0442, x + dx, l, 0.0006, w, on, { b: 0 }));
-    };
-    seg(-0.042, 0b0111111);
-    seg(-0.0275, 0b0111111);
-    seg(-0.0065, 0b1100110);
-    seg(0.008, 0b1101101);
-    for (const f of [-0.0025, 0.0025]) b.box(0.032 + f, 0.0442, -0.0168, 0.0016, 0.0006, 0.0016, on, { b: 0 });
+    for (let i = -3; i <= 3; i++) b.box(0.032, 0.0442, -0.016 + i * 0.0088, 0.0014, 0.0006, 0.0055, on, { b: 0 });
     for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) b.box(0.0085 - r * 0.0135, 0.0435, -0.043 + c * 0.0165, 0.0098, 0.005, 0.0125, tint(M.poly, 0x5d6062), { b: 0.0014 });
     b.box(-0.012, 0.0435, 0.0165, 0.03, 0.004, 0.0095, tint(M.poly, 0x7c2417), { b: 0.0012 });
     // Przewody do zapalników w kostkach.
