@@ -43,6 +43,7 @@ try {
   for (const [name, id, players] of MODES) {
     if (only && !only.includes(id)) continue;
     const t0 = Date.now();
+    await click('GRAJ');
     await click(name);
     await click('Graj');
     const on = await until(`game.state==='playing'&&game.match.mode.id==='${id}'`, 20000);
