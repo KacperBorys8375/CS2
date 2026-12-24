@@ -4,6 +4,7 @@ import { DEG, dirFromAngles, wrapAngle } from '../engine/math';
 import { U } from '../physics/PlayerMovement';
 import { SOLID_BULLET, createTrace } from '../physics/CollisionWorld';
 import { activeGun, eyePos, ownedWeapons, type Combatant, type UserCmd } from '../state/Combatant';
+import { has, magOf } from '../state/Perks';
 import type { SimContext } from '../state/Sim';
 import { fireGun, inaccuracyOf, rayCombatant, type BodyHit } from './Ballistics';
 import {
@@ -111,7 +112,7 @@ export function startReload(ctx: SimContext, c: Combatant): void {
   const a = c.arms;
   if (!g || a.reloadEnd > 0 || ctx.now < a.readyAt) return;
   const def = GUNS[g.id];
-  if (g.ammo >= def.mag || g.reserve <= 0) return;
+  if (g.ammo >= magOf(c, def) || g.reserve <= 0) return;
   a.zoom = 0;
   a.zoomResume = 0;
   a.burstLeft = 0;
@@ -119,10 +120,18 @@ export function startReload(ctx: SimContext, c: Combatant): void {
   beginReload(ctx, c, def);
 }
 
+/** Odchylenie lufy po tylu strzałach serii. */
+function kick(c: Combatant, def: GunDef, out: { yaw: number; pitch: number }): void {
+  recoilAt(def, c.arms.recoilIndex, out);
+  if (!has(c, 'recoil')) return;
+  out.yaw *= 0.75;
+  out.pitch *= 0.75;
+}
+
 /** Zegar przeładowania: całego magazynka albo jednego naboju. */
 function beginReload(ctx: SimContext, c: Combatant, def: GunDef): void {
   c.arms.reloadStart = ctx.now;
-  c.arms.reloadEnd = ctx.now + def.reload;
+  c.arms.reloadEnd = ctx.now + def.reload * (has(c, 'reload') ? 0.65 : 1);
   ctx.bus.emit('reload', { who: c, weapon: def.id });
 }
 
@@ -150,15 +159,16 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
     // Wygaszanie odrzutu i kary za ogień.
     if (ctx.now - a.lastShot > cycle * 1.12) a.recoilIndex = Math.max(0, a.recoilIndex - (3 + a.recoilIndex * 5.5) * dt);
     a.inaccFire *= Math.exp((-2.3 * dt) / recoveryOf(c, def));
-    recoilAt(def, a.recoilIndex, a.punch);
+    kick(c, def, a.punch);
 
     if (a.reloadEnd > 0 && ctx.now >= a.reloadEnd) {
-      const need = Math.min(def.mag - g.ammo, g.reserve, def.shellReload ? 1 : Infinity);
+      const mag = magOf(c, def);
+      const need = Math.min(mag - g.ammo, g.reserve, def.shellReload ? 1 : Infinity);
       g.ammo += need;
       g.reserve -= need;
       a.reloadEnd = 0;
       a.reloadStart = 0;
-      if (def.shellReload && g.ammo < def.mag && g.reserve > 0 && !cmd.attack) beginReload(ctx, c, def);
+      if (def.shellReload && g.ammo < mag && g.reserve > 0 && !cmd.attack) beginReload(ctx, c, def);
     }
     if (a.zoomResume > 0 && ctx.now >= a.nextAttack - 0.12 && a.reloadEnd === 0) {
       a.zoom = a.zoomResume;
@@ -246,13 +256,13 @@ function shoot(ctx: SimContext, c: Combatant, fan?: GunDef['fan']): void {
   const g = activeGun(c)!;
   const def = GUNS[g.id];
   g.ammo--;
-  recoilAt(def, a.recoilIndex, punch);
+  kick(c, def, punch);
   eyePos(c, eye);
   const inacc = inaccuracyOf(c, def, def.speed * U) + (fan ? fan.inacc * 0.001 : 0);
   fireGun(ctx, c, def, eye, c.yaw - punch.yaw * DEG, c.pitch + punch.pitch * DEG, inacc);
   a.recoilIndex = Math.min(def.pattern.length - 1 + 0.001, a.recoilIndex + 1);
   if (a.recoilIndex >= def.pattern.length - 1) a.recoilIndex = def.pattern.length - 3;
-  recoilAt(def, a.recoilIndex, a.punch);
+  kick(c, def, a.punch);
   a.inaccFire += def.inaccFire;
   a.lastShot = ctx.now;
   a.nextAttack = ctx.now + 60 / (fan?.rpm ?? def.rpm);

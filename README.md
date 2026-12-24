@@ -35,6 +35,7 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 | Klasyczny 5 na 5 | Bomba, ekonomia, pierwsi do 13 rund, dogrywka |
 | Odbijanie 4 na 4 | Bomba tyka od początku: CT odbijają bombsite, T go bronią. Broń z jednej z trzech kart (klawisze 1–3), do 7 rund |
 | Przetrwanie do 4 osób | Fale botów, co fala to więcej i lepsi; co piąta przychodzi z szefem. Między falami jest przerwa na zakupy w dowolnym miejscu, polegli wracają, a poza walką zdrowie samo się odnawia. Liczy się rekord odpartych fal |
+| Atuty 5 na 5 | Klasyczne rundy z bombą, do 7 wygranych. Co drugą rundę wybierasz jeden z trzech atutów (klawisze 1–3), który zostaje do końca meczu. Opisy swoich atutów masz pod TAB |
 | Skrzydłowi 2 na 2 | Arena z jednym bombsite'em, do 9 rund |
 | Pojedynek 1 na 1 | Ty przeciw jednemu botowi na arenie, do 9 rund |
 | Deathmatch | 10 minut, odradzanie, każda broń za darmo |

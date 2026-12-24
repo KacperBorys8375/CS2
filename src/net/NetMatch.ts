@@ -413,7 +413,7 @@ export class NetMatch extends Match {
   /** Kartę zakłada serwer; tu tylko prośba. */
   onChoose: (i: number) => void = () => {};
   override choose(c: Combatant, i: number): boolean {
-    if (c !== this.human || this.phase !== 'freeze' || !c.alive || c.offer[i] === undefined || c.pick === i) return false;
+    if (c !== this.human || !this.canChoose(c, i)) return false;
     this.onChoose(i);
     return true;
   }

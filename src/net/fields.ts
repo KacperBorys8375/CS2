@@ -130,6 +130,7 @@ export const PUBLIC: readonly Field[] = [
     else c.offer.length = Math.min(c.offer.length, i);
   })),
   f('u8', (c) => c.pick + 1, (c, v) => (c.pick = v - 1)),
+  f('u16', (c) => c.perks, (c, v) => (c.perks = v)),
   f('i16', (c) => wrapAngle(c.spawnYaw), (c, v) => (c.spawnYaw = v), A),
   f('u16', (c) => c.roundDamage, (c, v) => (c.roundDamage = v)),
 ];
@@ -176,6 +177,7 @@ export const SELF: readonly Field[] = [
   num((c) => c.arms.nadePower, (c, v) => (c.arms.nadePower = v)),
   num((c) => c.arms.nadeThrownAt, (c, v) => (c.arms.nadeThrownAt = v)),
   num((c) => c.arms.knifeSwing, (c, v) => (c.arms.knifeSwing = v)),
+  num((c) => c.rushUntil, (c, v) => (c.rushUntil = v)),
   num((c) => c.planting, (c, v) => (c.planting = v)),
   num((c) => c.defusing, (c, v) => (c.defusing = v)),
   num((c) => c.stepDist, (c, v) => (c.stepDist = v)),

@@ -76,3 +76,9 @@
 /* Postęp poziomu na ekranie końca meczu */
 .end-xp { display: flex; align-items: center; gap: 0.75em; margin-right: auto; }
 .end-xp .xp-bar { width: 14em; }
+
+/* --- atuty --- */
+.board-perks { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25em 1em; margin-top: 0.375em; padding: 0.625em 0.75em; background: rgba(12, 15, 18, 0.86); }
+.board-perks > div { display: flex; align-items: center; gap: 0.5em; white-space: nowrap; }
+.board-perks .ico { width: 1.25em; height: 1.25em; color: var(--t); }
+.board-perks span { opacity: 0.75; }

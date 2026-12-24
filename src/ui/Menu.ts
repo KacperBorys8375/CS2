@@ -41,13 +41,14 @@ type Section = 'game' | 'crosshair' | 'video' | 'audio' | 'mouse';
 type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 
 const MODE_ICON: Record<ModeId, string> = {
-  classic: ICON.bomb, retake: ICON.kit, survival: ICON.armor, wingman: ICON.person, duel: ICON.head, deathmatch: ICON.skull, armsrace: ICON.star, training: ICON.clock,
+  classic: ICON.bomb, retake: ICON.kit, survival: ICON.armor, perks: ICON.star, wingman: ICON.person, duel: ICON.head, deathmatch: ICON.skull, armsrace: ICON.dice, training: ICON.clock,
 };
 /** Krótkie zasady na karcie mapy. */
 const MODE_TAGS: Record<ModeId, string[]> = {
   classic: ['5 na 5', 'Do 13 rund', 'Dogrywka'],
   retake: ['4 na 4', 'Do 7 rund', '40 s na rundę'],
   survival: ['Do 4 osób', 'Fale bez końca', 'Szef co 5 fal'],
+  perks: ['5 na 5', 'Do 7 rund', '15 ulepszeń'],
   wingman: ['2 na 2', 'Do 9 rund', 'Bombsite A'],
   duel: ['1 na 1', 'Do 9 rund', 'Bombsite A'],
   deathmatch: ['5 na 5', '10 minut', 'Odradzanie'],

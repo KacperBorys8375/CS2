@@ -4,6 +4,7 @@ import type { LightVolume } from '../map/LightVolume';
 import { SOLID_SIGHT, type CollisionWorld, type SurfaceMat } from '../physics/CollisionWorld';
 import type { Combatant } from '../state/Combatant';
 import { activeGun, eyePos } from '../state/Combatant';
+import { magOf } from '../state/Perks';
 import type { Match } from '../state/Match';
 import { GUNS, isGun, type GunId } from '../weapons/WeaponDefs';
 import type { LitterKind } from '../engine/Litter';
@@ -453,7 +454,7 @@ export class AudioEngine {
       const def = GUNS[e.weapon];
       const g = activeGun(c);
       // Strzelba: jeden nabój na zdarzenie, a po ostatnim przeładowanie zamka.
-      const last = def.shellReload && g !== null && (g.ammo + 1 >= def.mag || g.reserve <= 1);
+      const last = def.shellReload && g !== null && (g.ammo + 1 >= magOf(c, def) || g.reserve <= 1);
       const steps: readonly FoleyStep[] = RELOAD_FOLEY[e.weapon] ?? (def.shellReload
         ? def.auto ? g?.ammo === 0 ? [[0.45, 'shellin'], [0.94, 'slide']] : [[0.45, 'shellin']]
         : last ? [[0.45, 'shellin'], [1.15, 'pump']] : [[0.45, 'shellin']]

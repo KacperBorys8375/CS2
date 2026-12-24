@@ -13,7 +13,7 @@ const check = (name, ok, extra = '') => {
   console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
 };
 const MODES = [
-  ['Klasyczny 5 na 5', 'classic', 10], ['Odbijanie', 'retake', 8], ['Przetrwanie', 'survival', 11], ['Skrzydłowi 2 na 2', 'wingman', 4], ['Pojedynek 1 na 1', 'duel', 2],
+  ['Klasyczny 5 na 5', 'classic', 10], ['Odbijanie', 'retake', 8], ['Przetrwanie', 'survival', 11], ['Atuty', 'perks', 10], ['Skrzydłowi 2 na 2', 'wingman', 4], ['Pojedynek 1 na 1', 'duel', 2],
   ['Deathmatch', 'deathmatch', 10], ['Wyścig zbrojeń', 'armsrace', 8], ['Strzelnica', 'training', 0],
 ];
 
@@ -57,11 +57,25 @@ try {
       await sleep(500);
       await shot('karty');
     }
+    if (id === 'perks') {
+      check('  trzy karty atutów', await until(`document.querySelectorAll('.offer.on .offer-card.perk').length===3`, 3000));
+      await sleep(400);
+      await shot('atuty-karty');
+      await press('Digit2', '2');
+      check('  cyfra wybiera atut, karty znikają, znaczek zostaje', await until(`game.match.human.pick===1&&!document.querySelector('.offer.on')&&document.querySelectorAll('.perks.on .ico').length===1`, 1500));
+      await js(`game.match.human.perks|=0x1b`);
+      await sleep(300);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'Tab', key: 'Tab' });
+      await sleep(500);
+      await shot('atuty-tabela');
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Tab', key: 'Tab' });
+    }
     await js(`(()=>{const m=game.match;if(m.phase==='freeze')m.phaseEnd=m.now+0.05})()`);
     check(`  czas płynie i boty się ruszają`, await until(`(()=>{const m=game.match;window.__p??=new Map();let moved=0;for(const c of m.combatants){if(c.human)continue;const o=__p.get(c);if(o&&c.body.pos.distanceTo(o)>0.8)moved++;if(!o)__p.set(c,c.body.pos.clone())}return m.phase==='live'&&(m.stillTargets||moved>=Math.min(2,m.combatants.length-1))})()`, 9000));
     await js('window.__p=undefined');
     await shot(id);
 
+    if (id === 'classic') check('  bez kart atutów', !(await js(`!!document.querySelector('.offer.on')`)));
     if (id === 'survival') {
       const slay = `(()=>{const m=game.match;for(const c of m.team('T'))if(c.alive)m.damage(c,m.human,{amount:9999,group:'chest',armorPen:1,weapon:'ak47',dir:c.body.pos.clone().normalize()})})()`;
       check('  fala na pasku, wrogowie w grze', await until(`document.querySelector('.wave').textContent==='Fala 1'&&game.match.aliveCount('T')>0`, 6000), await js(`document.querySelector('.clock').textContent`));

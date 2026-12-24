@@ -376,7 +376,7 @@ export class Bot {
     const here = gr.fireAt(c.body.pos, 0.1);
     if (here && (here.owner === c || here.owner.team !== c.team)) {
       // Rozbrojenie kończymy w ogniu tylko wtedy, gdy starczy na to zdrowia.
-      const left = c.defusing > 0 ? match.defuseTime(c) - c.defusing : c.planting > 0 ? 3.2 - c.planting : Infinity;
+      const left = c.defusing > 0 ? match.defuseTime(c) - c.defusing : c.planting > 0 ? match.plantTime(c) - c.planting : Infinity;
       if (left * FIRE_DPS < c.hp - 12) return;
       if (now > this.fleeUntil || gr.fireAt(this.fleeTo, 0.2)) this.findExit();
       cmd.use = false;

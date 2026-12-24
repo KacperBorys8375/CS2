@@ -20,6 +20,9 @@ import { EventBus, type RoundEndReason } from './Events';
 import { MODES, type ModeDef, type ModeId } from './Modes';
 import { KITS, dealKits, kitArms, planRetake, rollTier } from './Retake';
 import { HEAL_DELAY, HEAL_STEP, WAVE_MONEY, WAVE_SLOTS, armFoe, foeDamage, rollFoe, waveOf, waveReward } from './Waves';
+import {
+  LEECH_HP, MARK_TIME, PERKS, PERK_CASH, RUSH_TIME, dealPerks, has, hasteOf, magOf, perkRound, type PerkId,
+} from './Perks';
 import { LADDER, dmArms, dmWeapon, raceArms, raceWeapon } from './Race';
 import type { DamageInfo, SimContext } from './Sim';
 import { DEFAULT_LOADOUT, rollLoadout, type Loadout } from '../weapons/Skins';
@@ -248,6 +251,7 @@ export class Match implements SimContext {
     this.perception.reset();
     const plan = this.mode.id === 'retake' ? planRetake(this.map, this.rng) : null;
     if (plan) this.dealCards();
+    if (this.mode.perks) this.dealPerkCards();
     for (const team of ['T', 'CT'] as Team[]) {
       const spawns = plan?.places[team] ?? [...this.map.spawns[team]].sort(() => this.rng.next() - 0.5);
       this.team(team).forEach((c, i) => this.respawn(c, spawns[i % spawns.length].pos, spawns[i % spawns.length].yaw, resetGear));
@@ -366,10 +370,48 @@ export class Match implements SimContext {
     }
   }
 
-  /** Wybór karty; do startu rundy można go zmieniać. */
+  /** Trzy atuty co drugą rundę. Boty wybierają od razu, człowiek ma czas do startu rundy. */
+  private dealPerkCards(): void {
+    for (const c of this.combatants) {
+      c.offer = perkRound(this.round) ? dealPerks(c, this.rng) : [];
+      c.pick = -1;
+      if (c.human || !c.offer.length) continue;
+      c.pick = this.rng.int(0, c.offer.length - 1);
+      c.perks |= 1 << c.offer[c.pick];
+    }
+  }
+
+  /** Korzyści z atutów na początek rundy; `only` ogranicza je do właśnie wybranego. */
+  private perkGear(c: Combatant, only?: PerkId): void {
+    const on = (id: PerkId): boolean => has(c, id) && (!only || only === id);
+    if (on('tough')) c.maxHp = c.hp = 125;
+    if (on('armor')) {
+      c.armor = 100;
+      c.helmet = true;
+    }
+    if (on('nades')) for (const n of ['flash', 'he'] as const) c.arms.nades[n] = Math.max(1, c.arms.nades[n]);
+    if (on('cash')) addMoney(c, PERK_CASH);
+    if (on('mag')) {
+      for (const s of GUN_SLOTS) {
+        const g = c.arms[s];
+        if (g) g.ammo = magOf(c, GUNS[g.id]);
+      }
+    }
+  }
+
+  /** Czy zawodnik może teraz wziąć tę kartę. Atut wybiera się raz, zestaw broni można zmieniać do startu rundy. */
+  protected canChoose(c: Combatant, i: number): boolean {
+    return this.phase === 'freeze' && c.alive && c.offer[i] !== undefined && (this.mode.perks ? c.pick < 0 : c.pick !== i);
+  }
+
   choose(c: Combatant, i: number): boolean {
-    if (this.phase !== 'freeze' || !c.alive || c.offer[i] === undefined || c.pick === i) return false;
+    if (!this.canChoose(c, i)) return false;
     c.pick = i;
+    if (this.mode.perks) {
+      c.perks |= 1 << c.offer[i];
+      this.perkGear(c, PERKS[c.offer[i]].id);
+      return true;
+    }
     this.modeGear(c);
     return true;
   }
@@ -386,7 +428,7 @@ export class Match implements SimContext {
       for (const s of GUN_SLOTS) {
         const g = c.arms[s];
         if (g) {
-          g.ammo = GUNS[g.id].mag;
+          g.ammo = magOf(c, GUNS[g.id]);
           g.reserve = GUNS[g.id].reserve;
         }
       }
@@ -403,6 +445,9 @@ export class Match implements SimContext {
     c.alive = true;
     c.respawnAt = 0;
     c.maxHp = c.hp = 100;
+    c.stood = false;
+    c.rushUntil = 0;
+    if (this.mode.perks) this.perkGear(c);
     c.body = createBody();
     c.body.pos.copy(pos);
     c.prevPos.copy(pos);
@@ -646,6 +691,15 @@ export class Match implements SimContext {
     const b = this.bomb;
     this.phase = 'live';
     this.liveStart = this.now;
+    // Kto nie zdążył wybrać, dostaje pierwszy atut z brzegu.
+    if (this.mode.perks) {
+      for (const c of this.combatants) {
+        if (c.pick >= 0 || !c.offer.length) continue;
+        c.pick = 0;
+        c.perks |= 1 << c.offer[0];
+        this.perkGear(c, PERKS[c.offer[0]].id);
+      }
+    }
     if (this.mode.waves) {
       this.foesQueued = this.foesLeft;
       this.team('T').forEach((c, i) => (c.respawnAt = this.now + 0.3 + i * 0.8));
@@ -698,6 +752,7 @@ export class Match implements SimContext {
     const move = locked
       ? { ...cmd, forward: 0, side: 0, jump: false, crouch: frozen ? cmd.crouch : true }
       : cmd;
+    if (this.mode.perks) c.haste = hasteOf(c, this.now);
     const max = maxSpeedOf(c);
     const ev = this.movement.step(c.body, move, max, dt);
     if (ev.jumped) this.bus.emit('jump', { who: c });
@@ -716,7 +771,7 @@ export class Match implements SimContext {
       const loud = sp > 145 * U ? 1 : 0.1;
       if (c.stepDist > (loud === 1 ? 2.05 : 1.5) && sp > 0.7) {
         c.stepDist = 0;
-        this.bus.emit('footstep', { who: c, mat: c.body.groundMat, loud });
+        this.bus.emit('footstep', { who: c, mat: c.body.groundMat, loud: has(c, 'quiet') ? 0.1 : loud });
       }
     }
   }
@@ -774,7 +829,10 @@ export class Match implements SimContext {
   }
 
   defuseTime(c: Combatant): number {
-    return c.kit ? DEFUSE_KIT_TIME : DEFUSE_TIME;
+    return (c.kit ? DEFUSE_KIT_TIME : DEFUSE_TIME) * (has(c, 'hands') ? 0.6 : 1);
+  }
+  plantTime(c: Combatant): number {
+    return PLANT_TIME * (has(c, 'hands') ? 0.6 : 1);
   }
 
   private updateBombActions(c: Combatant, cmd: UserCmd, dt: number): void {
@@ -783,7 +841,7 @@ export class Match implements SimContext {
       if (c.arms.active !== 'c4') switchTo(this, c, 'c4');
       if (c.planting === 0) this.bus.emit('plantStart', { who: c });
       c.planting += dt;
-      if (c.planting >= PLANT_TIME) this.plant(c);
+      if (c.planting >= this.plantTime(c)) this.plant(c);
       return;
     }
     if (c.planting > 0) {
@@ -1122,6 +1180,11 @@ export class Match implements SimContext {
     let dmg = info.amount;
     if (this.mode.waves && attacker?.team === 'T') dmg *= foeDamage(this.round, this.config.difficulty);
     victim.healAt = this.now + HEAL_DELAY;
+    if (attacker && info.weapon === 'he' && has(attacker, 'nades')) dmg *= 1.35;
+    if (attacker && attacker.team !== victim.team && has(victim, 'mark')) {
+      attacker.spottedUntil = Math.max(attacker.spottedUntil, this.now + MARK_TIME);
+      attacker.spottedPos.copy(attacker.body.pos);
+    }
     let armorHit = false;
     const covered = victim.armor > 0 && info.group !== 'legs' && (info.group !== 'head' || victim.helmet);
     if (covered && info.weapon !== 'fall') {
@@ -1136,7 +1199,12 @@ export class Match implements SimContext {
       if (victim.armor === 0) victim.helmet = false;
     }
     dmg = Math.max(1, Math.floor(dmg));
-    const dealt = Math.min(victim.hp, dmg);
+    let dealt = Math.min(victim.hp, dmg);
+    // Wybuch bomby i upadek zabijają mimo wszystko.
+    if (dealt >= victim.hp && victim.hp > 1 && !victim.stood && has(victim, 'stand') && info.weapon !== 'bomb' && info.weapon !== 'fall') {
+      victim.stood = true;
+      dealt = victim.hp - 1;
+    }
     victim.hp -= dealt;
     if (attacker && attacker !== victim) {
       (attacker.pilot ?? attacker).stats.damage += dealt;
@@ -1166,6 +1234,8 @@ export class Match implements SimContext {
         const credit = attacker.pilot ?? attacker;
         credit.stats.kills++;
         attacker.roundKills++;
+        if (attacker.alive && has(attacker, 'leech')) attacker.hp = Math.min(attacker.maxHp, attacker.hp + LEECH_HP);
+        if (has(attacker, 'rush')) attacker.rushUntil = this.now + RUSH_TIME;
         if (info.group === 'head') credit.stats.headshots++;
         const w = info.weapon;
         addMoney(attacker, w === 'knife' ? 1500 : w !== 'bomb' && w !== 'fall' && isGun(w) ? GUNS[w].killReward : 300);

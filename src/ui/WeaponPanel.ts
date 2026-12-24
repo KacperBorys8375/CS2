@@ -1,6 +1,7 @@
 /** Prawy dolny róg: lista broni rozwijana przy zmianie, granaty, bomba, zestaw i amunicja. */
 import { activeGun, type Combatant } from '../state/Combatant';
 import { GUNS, NADE_ORDER, isNade, weaponName, type WeaponId } from '../weapons/WeaponDefs';
+import { magOf } from '../state/Perks';
 import { ICON, el, setClass, setStyle, setText, svg } from './dom';
 import { KNIVES, modelOf } from '../weapons/Skins';
 import { weaponIcon } from './WeaponArt';
@@ -34,7 +35,7 @@ export class WeaponPanel {
     const g = activeGun(c);
     setClass(this.ammo, 'on', g !== null);
     if (g) {
-      const size = GUNS[g.id].mag;
+      const size = magOf(c, GUNS[g.id]);
       setText(this.mag, String(g.ammo));
       setText(this.reserve, String(g.reserve));
       setStyle(this.level, 'transform', `scaleY(${(g.ammo / size).toFixed(3)})`);

@@ -1,7 +1,7 @@
 /** Tryby gry: długość meczu, liczebność, mapa i zasady. Sama rozgrywka jest w `Match`. */
 import type { MapId, Team } from '../map/MapData';
 
-export type ModeId = 'classic' | 'retake' | 'survival' | 'wingman' | 'duel' | 'deathmatch' | 'armsrace' | 'training';
+export type ModeId = 'classic' | 'retake' | 'survival' | 'perks' | 'wingman' | 'duel' | 'deathmatch' | 'armsrace' | 'training';
 
 export interface ModeDef {
   id: ModeId;
@@ -26,6 +26,8 @@ export interface ModeDef {
   noShop?: boolean;
   /** Fale botów przeciw graczom, bez końca; jedna runda to jedna fala. */
   waves?: boolean;
+  /** Co drugą rundę każdy wybiera atut na resztę meczu. */
+  perks?: boolean;
   /** Punkty drużyny kończące mecz bez rund (deathmatch). */
   target?: number;
 }
@@ -42,6 +44,10 @@ export const MODES: Record<ModeId, ModeDef> = {
   survival: {
     id: 'survival', name: 'Przetrwanie', desc: 'Fale coraz trudniejszych botów, solo albo ze znajomymi', maps: ['arena', 'piaskowiec'],
     teamSize: 4, half: 250, otHalf: 0, freeze: 15, roundTime: Infinity, bomb: false, respawn: 0, freeBuy: false, waves: true,
+  },
+  perks: {
+    id: 'perks', name: 'Atuty', desc: 'Klasyczne rundy, a co drugą wybierasz ulepszenie na resztę meczu', maps: ['piaskowiec'],
+    teamSize: 5, half: 6, otHalf: 2, freeze: 14, roundTime: 115, bomb: true, respawn: 0, freeBuy: false, perks: true,
   },
   wingman: {
     id: 'wingman', name: 'Skrzydłowi 2 na 2', desc: 'Mała mapa, jeden bombsite, do 9 rund', maps: ['arena'],

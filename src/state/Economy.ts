@@ -2,6 +2,7 @@
 import type { Team } from '../map/MapData';
 import { GUNS, NADES, NADE_LIMIT, NADE_ORDER, isGun, isNade, nadePrice, startPistol, type GunId, type NadeId } from '../weapons/WeaponDefs';
 import { freshGun, heldGun, type Combatant, type GunState } from './Combatant';
+import { magOf } from './Perks';
 import type { RoundEndReason } from './Events';
 
 export const START_MONEY = 800;
@@ -150,7 +151,7 @@ export function denyReason(c: Combatant, id: ItemId): string | null {
 export function unused(c: Combatant, id: ItemId): boolean {
   if (isGun(id)) {
     const g = heldGun(c.arms, id);
-    return g !== null && g.ammo === GUNS[id].mag && g.reserve === GUNS[id].reserve;
+    return g !== null && g.ammo === magOf(c, GUNS[id]) && g.reserve === GUNS[id].reserve;
   }
   if (isNade(id)) return c.arms.nades[id] > 0;
   if (id === 'kit') return c.kit;
@@ -189,7 +190,8 @@ export function purchase(c: Combatant, id: ItemId): { ok: boolean; replaced: Gun
   if (isGun(id)) {
     const slot = GUNS[id].slot;
     replaced = a[slot];
-    a[slot] = freshGun(id, c.loadout);
+    const g = (a[slot] = freshGun(id, c.loadout));
+    g.ammo = magOf(c, GUNS[id]);
     if (replaced && slot === 'secondary' && replaced.id === startPistol(c.team)) replaced = null;
   } else if (isNade(id)) a.nades[id]++;
   else if (id === 'kit') c.kit = true;

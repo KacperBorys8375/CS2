@@ -4,7 +4,7 @@ import { calloutAt, type MapDef, type Team } from '../map/MapData';
 import { activeGun, blindness, shownName, type Combatant } from '../state/Combatant';
 import { LADDER, raceWeapon } from '../state/Race';
 import type { GameEvents, RoundEndReason } from '../state/Events';
-import { BOMB_TIME, PLANT_TIME, type Match } from '../state/Match';
+import { BOMB_TIME, type Match } from '../state/Match';
 import { GUNS, weaponName } from '../weapons/WeaponDefs';
 import { TEAM_NAME, avatar, emblem } from './Avatar';
 import { Crosshair } from './Crosshair';
@@ -12,7 +12,8 @@ import { DamageLog } from './DamageLog';
 import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
 import { KillFeed } from './KillFeed';
 import { BOSS_HP, FOES, waveOf, waveReward } from '../state/Waves';
-import { OfferPanel } from './OfferPanel';
+import { OfferPanel, perkIcons } from './OfferPanel';
+import { PERKS, has } from '../state/Perks';
 import { Radar } from './Radar';
 import { ScopeOverlay } from './ScopeOverlay';
 import type { Settings } from './Settings';
@@ -131,6 +132,11 @@ export class Hud {
   /** Brak wieści z serwera w meczu sieciowym. */
   private readonly link = el('div', 'net-lost');
   readonly offer: OfferPanel;
+  /** Atuty oglądanego zawodnika nad paskiem zdrowia. */
+  private readonly perks = el('div', 'perks');
+  private perkKey = '';
+  /** Własne atuty z poprzedniej klatki: nowy bit oznacza świeży wybór. */
+  private known = 0;
   /** Pasek zdrowia szefa fali. */
   private readonly bossBar = el('i');
   private readonly bossName = el('b');
@@ -171,7 +177,7 @@ export class Hud {
       el('div', 'left-top', el('div', 'place', svg(ICON.pin), this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
       this.feed.root,
       this.phase, this.notice, this.banner,
-      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.boss, this.link,
+      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.perks, this.boss, this.link,
       el('div', 'vitals', this.hpBox, this.armorBox),
       this.arms.root,
       this.fps,
@@ -207,6 +213,11 @@ export class Hud {
     const bus = match.bus;
     bus.on('kill', (e) => this.onKill(e));
     bus.on('hurt', (e) => this.onHurt(e));
+    if (match.mode.perks) {
+      bus.on('hurt', ({ victim, attacker }) => {
+        if (victim === this.local && attacker && victim.hp === 1 && has(victim, 'stand')) this.say('Ostatnia szansa', 'Przeżywasz z 1 punktem zdrowia', 2, 'alert', ICON.skull);
+      });
+    }
     bus.on('roundStart', () => this.newRound(match));
     bus.on('bombBeep', () => this.topBar.beep());
     bus.on('bombPlanted', (e) => this.say('Bomba podłożona', `Bombsite ${e.site} · ${BOMB_TIME} s do wybuchu`, 3.6, 'alert', ICON.bomb));
@@ -277,6 +288,8 @@ export class Hud {
     setClass(this.banner, 'on', false);
     setClass(this.race, 'on', match.mode.id === 'armsrace');
     setClass(this.boss, 'on', false);
+    setClass(this.perks, 'on', match.mode.perks === true);
+    if (match.round === 1) this.known = 0;
     setClass(this.root, 'no-money', match.mode.freeBuy || match.mode.noShop === true);
     if (match.mode.respawn > 0) {
       setText(this.phaseTitle, match.mode.name);
@@ -298,6 +311,10 @@ export class Hud {
     if (match.mode.id === 'retake') {
       const at = `Bomba tyka na ${match.bomb.site ?? 'A'}.`;
       setText(this.phaseText, !me ? `${at} CT ją odbijają` : me.team === 'T' ? `${at} Nie daj jej rozbroić` : `${at} Odbij bombsite i rozbrój ją`);
+      return;
+    }
+    if (me?.offer.length && match.mode.perks) {
+      setText(this.phaseText, 'Wybierz atut klawiszem 1, 2 lub 3. Zostaje z Tobą do końca meczu');
       return;
     }
     const two = match.map.siteIds.length > 1;
@@ -446,10 +463,25 @@ export class Hud {
 
     this.updateSpectator(v, c);
     this.updateMode(m, v);
-    this.offer.update(m, this.local);
+    this.offer.update(m, this.local, v.buyOpen);
+    if (m.mode.perks) this.updatePerks(c);
     this.updateAim(v.covered ? null : v.aimed);
     setClass(this.fps, 'on', s.showFps);
     if (s.showFps) setText(this.fps, `${Math.round(v.fps)} FPS`);
+  }
+
+  private updatePerks(c: Combatant | null): void {
+    const key = c ? `${c.id}:${c.perks}` : '';
+    if (key !== this.perkKey) {
+      this.perkKey = key;
+      this.perks.replaceChildren(...(c ? perkIcons(c) : []));
+    }
+    const mine = this.local?.perks ?? 0;
+    if (mine === this.known) return;
+    // Kilka nowych naraz to dołączenie w trakcie meczu albo przejęcie bota, nie wybór karty.
+    const fresh = PERKS.filter((_, i) => mine & ~this.known & (1 << i));
+    if (fresh.length === 1) this.say(fresh[0].name, fresh[0].desc, 2.6, '', ICON.star);
+    this.known = mine;
   }
 
   private updateVitals(c: Combatant): void {
@@ -494,7 +526,7 @@ export class Hud {
     let total = 0;
     if (c) {
       if (c.planting > 0) {
-        total = PLANT_TIME;
+        total = m.plantTime(c);
         part = c.planting / total;
         setText(this.progressLabel, 'Podkładanie bomby');
       } else if (c.defusing > 0) {
@@ -503,7 +535,7 @@ export class Hud {
         setText(this.progressLabel, c.kit ? 'Rozbrajanie z zestawem' : 'Rozbrajanie bez zestawu');
       } else if (c === this.local) {
         const drop = m.dropInReach(c);
-        if (m.canDefuse(c)) hint = `Rozbrój bombę · ${m.defuseTime(c)} s`;
+        if (m.canDefuse(c)) hint = `Rozbrój bombę · ${m.defuseTime(c).toFixed(0)} s`;
         else if (m.canPlant(c)) hint = 'Podłóż bombę';
         else if (drop >= 0) hint = `Podnieś ${GUNS[m.drops[drop].gun.id].name}`;
       }

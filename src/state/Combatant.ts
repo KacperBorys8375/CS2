@@ -131,6 +131,12 @@ export interface Combatant {
   maxHp: number;
   /** Mnożnik prędkości biegu. */
   haste: number;
+  /** Zdobyte atuty: bity według kolejności w `PERKS`. */
+  perks: number;
+  /** Adrenalina: do tej chwili bieg jest szybszy. */
+  rushUntil: number;
+  /** Ostatnia szansa zużyta w tej rundzie. */
+  stood: boolean;
   /** Od tej chwili zdrowie samo wraca (Przetrwanie). */
   healAt: number;
   /** Karty do wyboru przed rundą (numery zależą od trybu) i ta wybrana; -1 = nie ma z czego wybierać. */
@@ -232,6 +238,9 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     wish: { primary: null, secondary: null },
     maxHp: 100,
     haste: 1,
+    perks: 0,
+    rushUntil: 0,
+    stood: false,
     healAt: 0,
     offer: [],
     pick: -1,

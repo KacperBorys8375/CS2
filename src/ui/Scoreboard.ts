@@ -5,6 +5,8 @@ import type { Match } from '../state/Match';
 import { TEAM_NAME, avatar, emblem, playerColor } from './Avatar';
 import { ICON, el, setClass, svg } from './dom';
 import { REASON, REASON_ICON } from './Hud';
+import { perksOf } from '../state/Perks';
+import { PERK_ICON } from './PerkIcons';
 
 const REFRESH_MS = 250;
 
@@ -87,6 +89,10 @@ export function boardBody(match: Match, final = false): HTMLElement {
     el('div', `side ${t.toLowerCase()}`, el('div', 'side-score', emblem(t), el('b', '', String(match.score[t]))), teamTable(match, t, !my || my === t, final));
   // Wrogowie w falach wchodzą i giną bez końca, więc ich wyniki nic nie mówią.
   if (match.mode.waves) return el('div', 'board-body', side('CT'));
+  // Własne atuty z opisami: na ekranie gry są tylko ich znaczki.
+  const mine = match.mode.perks && match.human ? perksOf(match.human) : [];
+  const perks = mine.length > 0 && el('div', 'board-perks', ...mine.map((p) => el('div', '', svg(PERK_ICON[p.id]), el('b', '', p.name), el('span', '', p.desc))));
+  if (perks) return el('div', 'board-body', side('CT'), historyStrip(match), side('T'), perks);
   return el('div', 'board-body', side('CT'), match.mode.respawn > 0 ? el('div', 'board-gap') : historyStrip(match, final), side('T'));
 }
 
@@ -105,7 +111,7 @@ export class Scoreboard {
     const t = performance.now();
     if (t < this.next) return;
     this.next = t + REFRESH_MS;
-    let key = `${match.round}${match.phase}${match.history.length}`;
+    let key = `${match.round}${match.phase}${match.history.length}/${match.human?.perks}`;
     for (const c of match.combatants) key += `|${c.alive ? 1 : 0}${c.money}.${c.stats.kills}.${c.stats.assists}.${c.stats.damage}.${c.arms.c4 ? 1 : 0}${c.kit ? 1 : 0}${c.name}${c.ping ?? ''}`;
     if (key === this.key) return;
     this.key = key;

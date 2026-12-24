@@ -4,6 +4,7 @@ import { dirFromAngles } from '../engine/math';
 import { SOLID_BULLET, createTrace, type Brush } from '../physics/CollisionWorld';
 import { JUMP_SPEED } from '../physics/PlayerMovement';
 import type { Combatant } from '../state/Combatant';
+import { has } from '../state/Perks';
 import type { HitGroup } from '../state/Events';
 import type { SimContext } from '../state/Sim';
 import type { GunDef } from './WeaponDefs';
@@ -261,7 +262,7 @@ export function inaccuracyOf(c: Combatant, def: GunDef, maxSpeed: number): numbe
     // Do 34% prędkości strzela się celnie; w biegu kara rośnie niemal skokowo, w chodzie liniowo.
     const speed = Math.hypot(c.body.vel.x, c.body.vel.z);
     const r = Math.min(1, Math.max(0, (speed / maxSpeed - 0.34) / 0.61));
-    v += def.inaccMove * (c.body.walking ? r : Math.pow(r, 0.25));
+    v += def.inaccMove * (c.body.walking ? r : Math.pow(r, 0.25)) * (has(c, 'steady') ? 0.65 : 1);
   }
   return (v + a.inaccFire) * 0.001;
 }

@@ -10,7 +10,7 @@ const check = (name, ok, extra = '') => {
   if (!ok) failed++;
   console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
 };
-const CASES = process.env.E2E_MODES ? process.env.E2E_MODES.split(',').map((c) => c.split(':')) : [['retake', 'piaskowiec'], ['survival', 'arena'], ['wingman', 'arena'], ['duel', 'arena'], ['deathmatch', 'arena'], ['armsrace', 'piaskowiec']];
+const CASES = process.env.E2E_MODES ? process.env.E2E_MODES.split(',').map((c) => c.split(':')) : [['retake', 'piaskowiec'], ['survival', 'arena'], ['perks', 'piaskowiec'], ['wingman', 'arena'], ['duel', 'arena'], ['deathmatch', 'arena'], ['armsrace', 'piaskowiec']];
 
 const browser = await launch({ width: 960, height: 540, timeout: 170000 });
 try {
@@ -32,6 +32,12 @@ try {
     const inGame = `game.state==='playing'&&!!game.match?.ready&&!!game.match.human&&!game.staging&&game.map.id==='${map}'&&game.match.mode.id==='${mode}'`;
     const both = (await a.until(inGame, 25000)) && (await b.until(inGame, 25000));
     check(`${tag}: obaj grają w dobrym trybie i na dobrej mapie`, both);
+    if (both && mode === 'perks') {
+      await a.send('Page.bringToFront');
+      await a.js(`game.match.choose(game.match.human,2)`);
+      check(`${tag}: serwer przyznaje atut, drugi gracz go widzi`, (await a.until(`game.match.human.pick===2&&game.match.human.perks===1<<game.match.human.offer[2]`, 3000))
+        && (await b.until(`game.match.combatants[${await a.js('game.match.human.id')}].perks===${await a.js('game.match.human.perks')}`, 3000)));
+    }
     if (both) {
       await a.until(`game.match.phase==='live'`, 20000);
       const ida = await a.js('game.match.human.id');
