@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { VARIANTS } from '../src/engine/character/outfit';
 import { ARSENAL_COLS, ARSENAL_ROWS, DEFAULT_ARSENAL, arsenalPool, cleanArsenal, equip, fitsSlot } from '../src/state/Arsenal';
 import { createArms } from '../src/state/Combatant';
-import { SHOP } from '../src/state/Economy';
+import { SHOP, shopItem } from '../src/state/Economy';
+import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
 import { AGENTS, DEFAULT_LOADOUT, cleanLoadout } from '../src/weapons/Skins';
 
 const TEAMS = ['T', 'CT'] as const;
@@ -60,6 +61,11 @@ describe('zestaw broni do sklepu', () => {
     expect(createArms('CT', l).secondary!.id).toBe('p2000');
     expect(createArms('T', l).secondary!.id).toBe('glock');
     expect(cleanLoadout({ p2000: 'tak' }).p2000).toBeUndefined();
+  });
+
+  it('sklep zna opis każdej broni, także podniesionej po przeciwniku', () => {
+    for (const t of TEAMS) for (const id of Object.keys(GUNS) as GunId[]) expect(shopItem(id, t), `${t} ${id}`).toMatchObject({ id });
+    expect(shopItem('molotov', 'T').name).not.toBe(shopItem('molotov', 'CT').name);
   });
 
   it('każdy strój ma swojego agenta', () => {

@@ -131,6 +131,12 @@ export const SHOP: ShopItem[] = [
   { id: 'decoy', name: 'Granat pozorujący', category: 'nades', team: 'both', desc: 'Udaje strzały Twojej broni' },
 ];
 
+/** Opis pozycji dla danej strony. Podniesiona broń przeciwnika nie jest w ofercie, ale też ma opis. */
+export function shopItem(id: ItemId, team: Team): ShopItem {
+  const same = SHOP.filter((s) => s.id === id);
+  return same.find((s) => s.team === 'both' || s.team === team) ?? same[0];
+}
+
 export function priceFor(c: Combatant, id: ItemId): number {
   if (isGun(id)) return GUNS[id].price;
   if (isNade(id)) return nadePrice(id, c.team);

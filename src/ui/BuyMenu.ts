@@ -1,7 +1,7 @@
 /** Sklep pod B: klawisze 1–5 (kolumna, potem przedmiot), mysz przez wirtualny kursor, więc Pointer Lock nie jest zrywany. Broń w kolumnach pochodzi z zestawu wybranego w menu. */
 import type { Combatant } from '../state/Combatant';
 import { ARSENAL_ROWS, type Arsenal, type ArsenalCol } from '../state/Arsenal';
-import { MAX_MONEY, SHOP, denyReason, lossBonus, moneyRules, priceFor, unused, type ItemId, type ShopItem } from '../state/Economy';
+import { MAX_MONEY, SHOP, denyReason, lossBonus, moneyRules, priceFor, shopItem, unused, type ItemId, type ShopItem } from '../state/Economy';
 import type { Match } from '../state/Match';
 import { GUNS, NADES, NADE_ORDER, isGun, isNade, type GunId, type WeaponId } from '../weapons/WeaponDefs';
 import { ICON, el, setClass, setStyle, setText, svg } from './dom';
@@ -296,9 +296,10 @@ export class BuyMenu {
 
   /** Pasek pod listą: nazwa, opis i liczby porównawcze broni. */
   private focus(id: ItemId): void {
-    if (this.shown === id) return;
+    const { me } = this;
+    if (this.shown === id || !me) return;
     this.shown = id;
-    const item = ours(id, this.team)!;
+    const item = shopItem(id, me.team);
     const body: HTMLElement[] = [];
     if (isGun(id)) body.push(...gunFacts(id));
     else if (isNade(id)) body.push(fact('Można nieść', String(NADES[id].max)), fact('Wszystkich granatów', `maks. ${MAX_NADES}`));

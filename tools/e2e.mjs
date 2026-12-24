@@ -70,6 +70,12 @@ try {
     await sleep(700);
     const gap = await js('window.__stop=true,__gap');
     check('otwarcie sklepu bez zacięcia', gap < 90, `najdłuższa klatka ${gap.toFixed(0)} ms`);
+    // Broń podniesiona po przeciwniku nie jest w ofercie, a sklep i tak musi się otworzyć.
+    await tap('KeyB', 'b');
+    await js(`(()=>{const h=game.match.human;h.arms.primary={...h.arms.primary,id:h.team==='CT'?'ak47':'m4a4'}})()`);
+    await tap('KeyB', 'b');
+    await sleep(300);
+    check('sklep z bronią przeciwnika w ręku', /AK-47|M4A4/.test(await js(`document.querySelector('.buy.on .d-head b')?.textContent??''`)));
   }
   await tap('KeyB', 'b');
 
