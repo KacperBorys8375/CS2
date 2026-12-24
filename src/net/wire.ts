@@ -12,7 +12,7 @@ import type { Reader, Writer } from './bytes';
 import { MATS, WEAPONS, weaponIndex } from './fields';
 
 /** Podbij, gdy zmienia się zapis pola. Nowe zdarzenia, bronie i przedmioty zmieniają `PROTOCOL` same. */
-const FORMAT = 4;
+const FORMAT = 5;
 export const TICK_RATE = 64;
 export const TICK = 1 / TICK_RATE;
 /** Co ile ticków serwer wysyła stan. */
@@ -163,6 +163,7 @@ export function writeWorld(w: Writer, m: Match): void {
   w.f64(b.plantedAt);
   w.f64(b.explodeAt);
   w.f64(b.droppedAt);
+  w.u8(m.foesLeft);
   w.u8(m.history.length);
   for (const h of m.history) w.u8((h.winner === 'CT' ? 1 : 0) | (h.swapped ? 2 : 0) | (REASONS.indexOf(h.reason) << 2));
 }
@@ -188,6 +189,7 @@ export function readWorld(r: Reader, m: Match): void {
   b.plantedAt = r.f64();
   b.explodeAt = r.f64();
   b.droppedAt = r.f64();
+  m.foesLeft = r.u8();
   m.history = Array.from({ length: r.u8() }, () => {
     const v = r.u8();
     return { winner: v & 1 ? 'CT' : 'T', swapped: (v & 2) !== 0, reason: REASONS[v >> 2] ?? 'elimination' };

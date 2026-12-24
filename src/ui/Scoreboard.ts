@@ -85,6 +85,8 @@ export function boardBody(match: Match, final = false): HTMLElement {
   const my = match.human?.team;
   const side = (t: Team): HTMLElement =>
     el('div', `side ${t.toLowerCase()}`, el('div', 'side-score', emblem(t), el('b', '', String(match.score[t]))), teamTable(match, t, !my || my === t, final));
+  // Wrogowie w falach wchodzą i giną bez końca, więc ich wyniki nic nie mówią.
+  if (match.mode.waves) return el('div', 'board-body', side('CT'));
   return el('div', 'board-body', side('CT'), match.mode.respawn > 0 ? el('div', 'board-gap') : historyStrip(match, final), side('T'));
 }
 
@@ -109,7 +111,7 @@ export class Scoreboard {
     this.key = key;
     this.root.replaceChildren(
       el('div', 'board-panel',
-        el('header', '', el('b', '', match.map.name), el('span', '', match.mode.respawn > 0 ? match.mode.name : `${match.mode.name} · do ${match.roundsToWin} wygranych`), !match.mode.respawn && el('span', 'right', `Runda ${match.round}`)),
+        el('header', '', el('b', '', match.map.name), el('span', '', match.mode.respawn > 0 || match.mode.waves ? match.mode.name : `${match.mode.name} · do ${match.roundsToWin} wygranych`), !match.mode.respawn && el('span', 'right', `Runda ${match.round}`)),
         boardBody(match)),
     );
   }

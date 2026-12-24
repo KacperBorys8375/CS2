@@ -13,7 +13,7 @@ const check = (name, ok, extra = '') => {
   console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
 };
 const MODES = [
-  ['Klasyczny 5 na 5', 'classic', 10], ['Odbijanie', 'retake', 8], ['Skrzydłowi 2 na 2', 'wingman', 4], ['Pojedynek 1 na 1', 'duel', 2],
+  ['Klasyczny 5 na 5', 'classic', 10], ['Odbijanie', 'retake', 8], ['Przetrwanie', 'survival', 11], ['Skrzydłowi 2 na 2', 'wingman', 4], ['Pojedynek 1 na 1', 'duel', 2],
   ['Deathmatch', 'deathmatch', 10], ['Wyścig zbrojeń', 'armsrace', 8], ['Strzelnica', 'training', 0],
 ];
 
@@ -61,6 +61,23 @@ try {
     check(`  czas płynie i boty się ruszają`, await until(`(()=>{const m=game.match;window.__p??=new Map();let moved=0;for(const c of m.combatants){if(c.human)continue;const o=__p.get(c);if(o&&c.body.pos.distanceTo(o)>0.8)moved++;if(!o)__p.set(c,c.body.pos.clone())}return m.phase==='live'&&(m.stillTargets||moved>=Math.min(2,m.combatants.length-1))})()`, 9000));
     await js('window.__p=undefined');
     await shot(id);
+
+    if (id === 'survival') {
+      const slay = `(()=>{const m=game.match;for(const c of m.team('T'))if(c.alive)m.damage(c,m.human,{amount:9999,group:'chest',armorPen:1,weapon:'ak47',dir:c.body.pos.clone().normalize()})})()`;
+      check('  fala na pasku, wrogowie w grze', await until(`document.querySelector('.wave').textContent==='Fala 1'&&game.match.aliveCount('T')>0`, 6000), await js(`document.querySelector('.clock').textContent`));
+      // Szef: przeskok do piątej fali.
+      await js(`(()=>{const m=game.match;m.round=4;const t=setInterval(()=>{if(m.phase!=='live'||m.round>4){clearInterval(t);return}${slay}},120)})()`);
+      check('  odparta fala daje przerwę i sklep', await until(`game.match.round===5&&game.match.phase==='freeze'&&game.match.canBuy(game.match.human)`, 40000));
+      await shot('fala-przerwa');
+      await js(`(()=>{const m=game.match;m.phaseEnd=m.now+0.05;m.human.hp=m.human.maxHp=5000})()`);
+      check('  pasek szefa', await until(`!!document.querySelector('.boss.on')`, 8000));
+      await sleep(1500);
+      await shot('szef');
+      await js(`(()=>{const m=game.match;for(const c of m.team('CT'))m.damage(c,null,{amount:99999,group:'chest',armorPen:1,weapon:'fall',dir:c.body.pos.clone().normalize()})})()`);
+      check('  koniec gry z rekordem', await until(`document.querySelector('.end-head h1')?.textContent==='Fala 5'`, 12000), await js(`document.querySelector('.end-head span')?.textContent??''`));
+      await sleep(600);
+      await shot('fale-koniec');
+    }
 
     if (id === 'classic') {
       // Śmierć, przejęcie bota klawiszem E i powrót do siebie w następnej rundzie.

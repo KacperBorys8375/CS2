@@ -5,7 +5,7 @@ import { synthesizeBank } from '../audio/bank';
 import { LightVolume } from '../map/LightVolume';
 import { MapBuilder } from '../map/MapBuilder';
 import { MAPS, buildMap, type Lineup, type MapDef, type MapId, type Team } from '../map/MapData';
-import { mapFor } from '../state/Modes';
+import { mapFor, seatsOf } from '../state/Modes';
 import { NavGrid } from '../map/NavGrid';
 import { CollisionWorld, SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
 import { activeGun, blindness, createCmd, eyePos, shownName, type Combatant } from '../state/Combatant';
@@ -505,7 +505,7 @@ export class Game {
       await this.stage(mapFor(mode, map));
       this.end.hide();
       // Na strzelnicy nie ma czego oglądać bez strzelca.
-      this.newMatch(t === 'spec' ? (mode === 'training' ? 'CT' : null) : t, false);
+      this.newMatch(t === 'spec' ? (mode === 'training' ? 'CT' : null) : seatsOf(mode, t) ? t : 'CT', false);
     });
   }
 
@@ -722,7 +722,8 @@ export class Game {
     const bus = match.bus;
     bus.on('roundStart', () => {
       this.fx.clear();
-      this.chars.reset();
+      // Między falami ciała leżą dalej: wrogowie nie wstają od razu, więc nie ma czego sprzątać.
+      if (!match.mode.waves || match.round === 1) this.chars.reset();
       this.pools.length = 0;
       this.killer = null;
       this.closeBuy();
@@ -731,6 +732,7 @@ export class Game {
         this.mode = 'play';
         this.setTarget(h);
         this.yaw = h.yaw;
+        if (match.mode.waves && match.round > 1 && h.alive) return;
         this.pitch = 0;
         match.humanCmd = createCmd();
         match.humanCmd.yaw = this.yaw;
@@ -1065,6 +1067,8 @@ export class Game {
     const hide = this.state !== 'menu' && this.mode !== 'death' ? this.target : null;
     for (const c of m.combatants) {
       if (c === hide && c.alive) continue;
+      // Wróg, który jeszcze nie wszedł na mapę.
+      if (!c.alive && c.body.pos.y < -20) continue;
       v1.lerpVectors(c.prevPos, c.body.pos, alpha);
       ch.draw(c, v1, lerp(c.prevHeight, c.body.height, alpha), m.now, dt);
       this.shade(c, v1);

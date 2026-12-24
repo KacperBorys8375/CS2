@@ -28,13 +28,19 @@ export class EndScreen {
     this.root.replaceChildren(
       el('div', `end-panel win-${w?.toLowerCase() ?? 'draw'}`,
         el('header', 'end-head',
-          el('div', '', el('h1', '', !w ? 'Remis' : my ? (w === my ? 'Zwycięstwo' : 'Porażka') : `${TEAM_NAME[w]} wygrywają`), el('span', '', rounds ? `${match.map.name} · ${match.history.length} ${plural(match.history.length, 'runda', 'rundy', 'rund')}` : `${match.map.name} · ${match.mode.name}`)),
-          el('div', 'end-score', el('b', 'ct', String(match.score.CT)), el('i', '', ':'), el('b', 't', String(match.score.T)))),
+          el('div', '', el('h1', '', match.mode.waves ? `Fala ${match.round}` : !w ? 'Remis' : my ? (w === my ? 'Zwycięstwo' : 'Porażka') : `${TEAM_NAME[w]} wygrywają`), el('span', '', match.mode.waves ? this.waveNote(match) : rounds ? `${match.map.name} · ${match.history.length} ${plural(match.history.length, 'runda', 'rundy', 'rund')}` : `${match.map.name} · ${match.mode.name}`)),
+          !match.mode.waves && el('div', 'end-score', el('b', 'ct', String(match.score.CT)), el('i', '', ':'), el('b', 't', String(match.score.T)))),
         el('div', 'awards', ...awards(match)),
         el('div', 'board-panel', boardBody(match, true)),
         el('footer', '', this.progress(), btn(online ? 'Wyjdź z pokoju' : 'Menu główne', '', menu), btn(online ? 'Wróć do pokoju' : 'Zagraj ponownie', 'go', again))),
     );
     this.root.classList.add('on');
+  }
+
+  private waveNote(match: Match): string {
+    const n = match.score.CT;
+    const best = this.profile.data.bestWave;
+    return `${match.map.name} · ${n} ${plural(n, 'odparta fala', 'odparte fale', 'odpartych fal')} · ${n > 0 && n >= best ? 'Twój nowy rekord' : `Twój rekord: ${best}`}`;
   }
 
   /** Doświadczenie z tego meczu i postęp poziomu. */
@@ -57,7 +63,7 @@ function awards(match: Match): HTMLElement[] {
   const taken = new Set<Combatant>();
   const out: HTMLElement[] = [];
   const give = (title: string, icon: string, score: (c: Combatant) => number, text: (c: Combatant) => string, min = 1): void => {
-    const best = rankOf(match.combatants).filter((c) => !taken.has(c)).reduce<Combatant | null>((a, c) => (score(c) >= min && (!a || score(c) > score(a)) ? c : a), null);
+    const best = rankOf(match.mode.waves ? match.team('CT') : match.combatants).filter((c) => !taken.has(c)).reduce<Combatant | null>((a, c) => (score(c) >= min && (!a || score(c) > score(a)) ? c : a), null);
     if (!best) return;
     taken.add(best);
     out.push(el('div', `award${out.length ? '' : ' first'}`, avatar(best), el('div', '', el('small', '', svg(icon), title), el('b', best.team.toLowerCase(), best.name), el('span', '', text(best)))));

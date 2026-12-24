@@ -18,7 +18,8 @@ import { Ragdoll } from './character/ragdoll';
 import { B, ORIGIN, RigSkeleton } from './character/rig';
 import { createCharacterMaterial, type CharacterMaterial } from './character/surface';
 
-const CAP = 10;
+/** Przetrwanie ma 4 obrońców i 7 wrogów. */
+const CAP = 12;
 /** Odległość (m, przy zwykłym polu widzenia), od której wchodzi uproszczony model. */
 const LOD_FAR = 22;
 const LOD_Q = [1, 0.5];

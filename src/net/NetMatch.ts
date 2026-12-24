@@ -375,7 +375,8 @@ export class NetMatch extends Match {
       }
     } else if (e.type === 'roundStart') {
       this.drops.length = 0;
-      if (me) me.yaw = me.spawnYaw;
+      // Między falami gracz zostaje tam, gdzie stał, i dalej się rozgląda.
+      if (me && !this.mode.waves) me.yaw = me.spawnYaw;
       for (const c of this.combatants) if (c !== me) this.replay(c, this.latest!, this.latest!, 0);
     } else if (e.type === 'respawn') {
       const { who } = e.data as GameEvents['respawn'];

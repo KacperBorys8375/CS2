@@ -3,7 +3,7 @@ import { DIFFICULTIES, type Difficulty } from '../ai/Difficulty';
 import type { Quality } from '../engine/Renderer';
 import { MAPS, type MapId } from '../map/MapData';
 import type { Match } from '../state/Match';
-import { MODES, MODE_IDS, mapFor, type ModeId } from '../state/Modes';
+import { MODES, MODE_IDS, mapFor, seatsOf, type ModeId } from '../state/Modes';
 import type { Profile } from '../state/Profile';
 import type { WeaponId } from '../weapons/WeaponDefs';
 import { TEAM_NAME, emblem } from './Avatar';
@@ -41,12 +41,13 @@ type Section = 'game' | 'crosshair' | 'video' | 'audio' | 'mouse';
 type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 
 const MODE_ICON: Record<ModeId, string> = {
-  classic: ICON.bomb, retake: ICON.kit, wingman: ICON.person, duel: ICON.head, deathmatch: ICON.skull, armsrace: ICON.star, training: ICON.clock,
+  classic: ICON.bomb, retake: ICON.kit, survival: ICON.armor, wingman: ICON.person, duel: ICON.head, deathmatch: ICON.skull, armsrace: ICON.star, training: ICON.clock,
 };
 /** Krótkie zasady na karcie mapy. */
 const MODE_TAGS: Record<ModeId, string[]> = {
   classic: ['5 na 5', 'Do 13 rund', 'Dogrywka'],
   retake: ['4 na 4', 'Do 7 rund', '40 s na rundę'],
+  survival: ['Do 4 osób', 'Fale bez końca', 'Szef co 5 fal'],
   wingman: ['2 na 2', 'Do 9 rund', 'Bombsite A'],
   duel: ['1 na 1', 'Do 9 rund', 'Bombsite A'],
   deathmatch: ['5 na 5', '10 minut', 'Odradzanie'],
@@ -225,13 +226,13 @@ export class Menu {
         el('div', 'm-side',
           el('section', '', el('h3', '', 'Tryb gry'), el('div', 'modes', ...modes)),
           el('section', '', el('h3', '', 'Drużyna'), el('div', 'teams',
-            team('CT', TEAM_NAME.CT, !mode.bomb ? 'Grasz w niebieskich' : map === 'arena' ? 'Broń bombsite\'u i rozbrajaj' : 'Broń bombsite\'ów i rozbrajaj', emblem('CT'), ['m4a4', 'awp']),
-            team('T', TEAM_NAME.T, !mode.bomb ? 'Grasz w żółtych' : map === 'arena' ? 'Podłóż bombę na A' : 'Podłóż bombę na A lub B', emblem('T'), ['ak47', 'galil']),
+            team('CT', TEAM_NAME.CT, mode.waves ? 'Odpierasz fale razem z botami' : !mode.bomb ? 'Grasz w niebieskich' : map === 'arena' ? 'Broń bombsite\'u i rozbrajaj' : 'Broń bombsite\'ów i rozbrajaj', emblem('CT'), ['m4a4', 'awp']),
+            seatsOf(s.mode, 'T') > 0 && team('T', TEAM_NAME.T, !mode.bomb ? 'Grasz w żółtych' : map === 'arena' ? 'Podłóż bombę na A' : 'Podłóż bombę na A lub B', emblem('T'), ['ak47', 'galil']),
             team('spec', 'Obserwator', 'Oglądaj mecz samych botów', svg(ICON.eye, 'emblem eye'), []))),
           el('section', '', el('h3', '', 'Poziom botów'), el('div', 'levels', ...diffs)),
           el('section', 'quick', this.nickField(), this.slider('Czułość myszy', 'sensitivity', 0.2, 8, 0.05, fixed(2)))),
       ),
-      el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[s.team]), el('span', '', `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
+      el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[seatsOf(s.mode, s.team) ? s.team : 'CT']), el('span', '', `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
   }
 
   private pausePage(): HTMLElement {
@@ -242,13 +243,13 @@ export class Menu {
     const sides = el('div', 'seg pause-sides');
     if (online)
       for (const [id, name] of [['CT', 'CT'], ['T', 'T'], ['spec', 'Obserwator']] as [Side, string][])
-        sides.append(this.btn(name, this.net.me?.side === id ? 'on' : '', () => this.net.side(id)));
+        if (id === 'spec' || seatsOf(this.act.match().mode.id, id)) sides.append(this.btn(name, this.net.me?.side === id ? 'on' : '', () => this.net.side(id)));
     return el('main', 'm-pause',
       el('div', 'pause-col', el('h2', '', online ? 'Mecz trwa' : 'Gra wstrzymana'),
         online && el('p', 'dim', this.net.retrying ? 'Zerwane połączenie. Próbuję wrócić…' : `Pokój ${this.net.room?.code ?? ''}`),
         this.resumeBtn, online && sides,
         this.btn('Ustawienia', 'wide', () => this.open('settings')), this.btn(online ? 'Wyjdź z pokoju' : 'Zakończ mecz i wróć do menu', 'wide quit', () => this.act.quit())),
-      el('div', 'board-panel', el('header', '', el('b', '', m.map.name), el('span', '', m.mode.respawn ? m.mode.name : `Do ${m.roundsToWin} wygranych`), !m.mode.respawn && el('span', 'right', `Runda ${m.round}`)), boardBody(m)));
+      el('div', 'board-panel', el('header', '', el('b', '', m.map.name), el('span', '', m.mode.respawn || m.mode.waves ? m.mode.name : `Do ${m.roundsToWin} wygranych`), !m.mode.respawn && el('span', 'right', `Runda ${m.round}`)), boardBody(m)));
   }
 
   private controlsPage(): HTMLElement {

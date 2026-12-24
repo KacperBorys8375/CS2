@@ -18,6 +18,11 @@ const tr = createTrace();
 const punch = { yaw: 0, pitch: 0 };
 
 export function maxSpeedOf(c: Combatant): number {
+  return gearSpeed(c) * c.haste;
+}
+
+/** Prędkość biegu z tym, co zawodnik trzyma w rękach. */
+function gearSpeed(c: Combatant): number {
   const id = c.arms.active;
   if (isGun(id)) {
     const d = GUNS[id];

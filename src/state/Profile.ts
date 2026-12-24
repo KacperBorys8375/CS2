@@ -5,9 +5,10 @@ import { GUNS, isGun, type WeaponId } from '../weapons/WeaponDefs';
 import { blindness, type Combatant } from './Combatant';
 import type { Match } from './Match';
 import type { ModeId } from './Modes';
+import { BOSS_EVERY } from './Waves';
 
 export type FeatId =
-  | 'first' | 'ace' | 'clutch' | 'knife' | 'zeus' | 'noscope' | 'smoke' | 'wall' | 'blind' | 'double' | 'defuse' | 'race' | 'clean' | 'global' | 'heads' | 'veteran';
+  | 'first' | 'ace' | 'clutch' | 'knife' | 'zeus' | 'noscope' | 'smoke' | 'wall' | 'blind' | 'double' | 'defuse' | 'race' | 'clean' | 'global' | 'waves' | 'heads' | 'veteran';
 
 export const FEATS: Record<FeatId, { name: string; desc: string }> = {
   first: { name: 'Pierwsza krew', desc: 'Zdobądź pierwsze zabójstwo' },
@@ -24,6 +25,7 @@ export const FEATS: Record<FeatId, { name: string; desc: string }> = {
   race: { name: 'Mistrz wyścigu', desc: 'Wygraj wyścig zbrojeń własnym nożem' },
   clean: { name: 'Do zera', desc: 'Wygraj mecz na rundy bez straty rundy' },
   global: { name: 'Bez litości', desc: 'Wygraj mecz z botami na poziomie Global' },
+  waves: { name: 'Twierdza', desc: 'Odeprzyj 10 fal w Przetrwaniu' },
   heads: { name: 'Łowca głów', desc: 'Zdobądź 100 headshotów' },
   veteran: { name: 'Stary wyjadacz', desc: 'Zdobądź 500 zabójstw' },
 };
@@ -56,6 +58,8 @@ export interface ProfileData {
   plants: number;
   defuses: number;
   bestKills: number;
+  /** Rekord odpartych fal w Przetrwaniu. */
+  bestWave: number;
   /** Zabójstwa z podziałem na broń. */
   guns: Partial<Record<WeaponId, number>>;
   feats: Partial<Record<FeatId, number>>;
@@ -65,7 +69,7 @@ export interface ProfileData {
 const KEY = 'strefa13.profile';
 const RECENT = 12;
 const empty = (): ProfileData => ({
-  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, guns: {}, feats: {}, recent: [],
+  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, recent: [],
 });
 
 const TITLES = ['Rekrut', 'Szeregowy', 'Kapral', 'Plutonowy', 'Sierżant', 'Chorąży', 'Porucznik', 'Kapitan', 'Major', 'Pułkownik', 'Generał'];
@@ -215,7 +219,7 @@ export class Profile {
     if (w !== 'bomb' && w !== 'fall') data.guns[w] = (data.guns[w] ?? 0) + 1;
     if (e.headshot) data.headshots++;
     this.feat('first');
-    if (this.roundKills >= 5 && match.mode.respawn === 0) this.feat('ace');
+    if (this.roundKills >= 5 && match.mode.respawn === 0 && !match.mode.waves) this.feat('ace');
     if (w === 'knife') this.feat('knife');
     if (w === 'zeus') this.feat('zeus');
     if (isGun(w) && GUNS[w].kind === 'sniper' && me.arms.zoom === 0 && me.arms.zoomResume === 0) this.feat('noscope');
@@ -232,7 +236,7 @@ export class Profile {
 
   /** Zapamiętuje, przeciw ilu gracz został sam. */
   private watchClutch(match: Match, me: Combatant): void {
-    if (this.alone || match.mode.respawn > 0 || !me.alive || match.aliveCount(me.team) !== 1) return;
+    if (this.alone || match.mode.respawn > 0 || match.mode.waves || !me.alive || match.aliveCount(me.team) !== 1) return;
     this.alone = match.aliveCount(me.team === 'T' ? 'CT' : 'T');
   }
 
@@ -248,6 +252,12 @@ export class Profile {
     // Mecz porzucony przed pierwszym rozstrzygnięciem nie trafia do historii.
     if (!whole && mine + theirs === 0 && s.kills + s.deaths === 0) return;
     const kills = s.kills - this.base.kills;
+    if (match.mode.waves) {
+      // Fale zawsze kończą się porażką, więc za wygraną uchodzi pokonanie pierwszego szefa.
+      if (whole) won = mine >= BOSS_EVERY;
+      data.bestWave = Math.max(data.bestWave, mine);
+      if (mine >= 10) this.feat('waves');
+    }
     data.matches++;
     data.damage += Math.max(0, Math.round(s.damage - this.base.damage));
     data.bestKills = Math.max(data.bestKills, kills);
@@ -255,7 +265,7 @@ export class Profile {
     if (won) {
       data.wins++;
       this.give(XP.win);
-      if (match.mode.respawn === 0 && theirs === 0) this.feat('clean');
+      if (match.mode.respawn === 0 && !match.mode.waves && theirs === 0) this.feat('clean');
       if (match.config.difficulty === 'expert') this.feat('global');
       if (match.mode.id === 'armsrace' && me.level > 0 && match.combatants.every((c) => c === me || c.level < me.level)) this.feat('race');
     }

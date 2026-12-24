@@ -3,7 +3,7 @@ import { DIFFICULTIES, type Difficulty } from '../ai/Difficulty';
 import type { NetClient } from '../net/NetClient';
 import type { RoomPlayer, Side } from '../net/messages';
 import { MAPS, type MapId } from '../map/MapData';
-import { MODES, NET_MODES, mapFor, type ModeId } from '../state/Modes';
+import { MODES, NET_MODES, mapFor, seatsOf, type ModeId } from '../state/Modes';
 import { TEAM_NAME, emblem } from './Avatar';
 import { Chat } from './Chat';
 import { ICON, copyText, el, plural, setClass, setText, svg } from './dom';
@@ -189,7 +189,7 @@ export class Lobby {
     });
     this.section(this.teams, [r.mode, ...r.players.map((p) => [p.id, p.name, p.side, p.host])], () => {
       this.pings.clear();
-      return (['CT', 'T', 'spec'] as Side[]).map((s) => this.column(s, r.players.filter((p) => p.side === s), me));
+      return (['CT', 'T', 'spec'] as Side[]).filter((s) => s === 'spec' || seatsOf(r.mode, s) > 0).map((s) => this.column(s, r.players.filter((p) => p.side === s), me));
     });
     for (const p of r.players) {
       const e = this.pings.get(p.id);
@@ -197,7 +197,7 @@ export class Lobby {
     }
     this.section(this.foot, [host, r.playing, r.mode, r.map, r.players.filter((p) => p.side !== 'spec').length], () => {
       const people = r.players.filter((p) => p.side !== 'spec').length;
-      const bots = MODES[r.mode].teamSize * 2 - people;
+      const bots = seatsOf(r.mode, 'CT') + seatsOf(r.mode, 'T') - people;
       const go = r.playing ? this.btn('Wróć do gry', 'go', this.rejoin) : this.btn(host ? 'Zacznij mecz' : 'Czekamy na gospodarza', 'go', () => net.start());
       go.disabled = !r.playing && !host;
       return [
@@ -208,7 +208,7 @@ export class Lobby {
   }
 
   private column(side: Side, list: RoomPlayer[], me: RoomPlayer | undefined): HTMLElement {
-    const free = side === 'spec' ? 0 : Math.max(0, MODES[this.net.room!.mode].teamSize - list.length);
+    const free = side === 'spec' ? 0 : Math.max(0, seatsOf(this.net.room!.mode, side) - list.length);
     const col = el('section', `mp-team mp-${side.toLowerCase()}`,
       el('header', '', side === 'spec' ? svg(ICON.eye, 'emblem eye') : emblem(side), el('b', '', side === 'spec' ? 'Obserwatorzy' : TEAM_NAME[side])),
       ...list.map((p) => {

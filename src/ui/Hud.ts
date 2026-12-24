@@ -11,6 +11,7 @@ import { Crosshair } from './Crosshair';
 import { DamageLog } from './DamageLog';
 import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
 import { KillFeed } from './KillFeed';
+import { BOSS_HP, FOES, waveOf, waveReward } from '../state/Waves';
 import { OfferPanel } from './OfferPanel';
 import { Radar } from './Radar';
 import { ScopeOverlay } from './ScopeOverlay';
@@ -130,6 +131,10 @@ export class Hud {
   /** Brak wieści z serwera w meczu sieciowym. */
   private readonly link = el('div', 'net-lost');
   readonly offer: OfferPanel;
+  /** Pasek zdrowia szefa fali. */
+  private readonly bossBar = el('i');
+  private readonly bossName = el('b');
+  private readonly boss = el('div', 'boss', this.bossName, el('div', 'bar', this.bossBar));
   private readonly spec = el('div', 'spec', el('div', 'spec-card', this.specWho, this.specGun, this.specHpBox),
     el('div', 'spec-keys', el('kbd', '', 'LPM'), 'następny', el('kbd', '', 'PPM'), 'poprzedni', this.specTake, this.specFast));
   /** Odliczanie do powrotu w trybach z odradzaniem. */
@@ -166,7 +171,7 @@ export class Hud {
       el('div', 'left-top', el('div', 'place', svg(ICON.pin), this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
       this.feed.root,
       this.phase, this.notice, this.banner,
-      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.link,
+      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.boss, this.link,
       el('div', 'vitals', this.hpBox, this.armorBox),
       this.arms.root,
       this.fps,
@@ -211,6 +216,12 @@ export class Hud {
       if (me?.team === 'T' && me.alive) this.say('Bomba upuszczona', calloutAt(this.map, e.pos.x, e.pos.z), 2.4, '', ICON.bomb);
     });
     bus.on('roundEnd', (e) => this.onRoundEnd(e));
+    if (match.mode.waves) {
+      bus.on('roundLive', ({ round }) => {
+        const { boss, count } = waveOf(round, match.config.difficulty);
+        this.say(boss ? `Fala ${round}: nadchodzi Szef` : `Fala ${round}`, `${count} ${plural(count, 'wróg', 'wrogów', 'wrogów')}`, 2.6, boss ? 'alert' : '', ICON.skull);
+      });
+    }
     bus.on('takeOver', ({ who, bot }) => {
       if (bot === this.local || who === this.match?.me) this.say(`Grasz jako ${bot.name}`, 'Do końca rundy prowadzisz tego bota', 3, '', ICON.person);
     });
@@ -265,11 +276,19 @@ export class Hud {
     this.noticeUntil = 0;
     setClass(this.banner, 'on', false);
     setClass(this.race, 'on', match.mode.id === 'armsrace');
+    setClass(this.boss, 'on', false);
     setClass(this.root, 'no-money', match.mode.freeBuy || match.mode.noShop === true);
     if (match.mode.respawn > 0) {
       setText(this.phaseTitle, match.mode.name);
       setText(this.phaseText, match.mode.id === 'deathmatch' ? `Pierwsza drużyna z ${match.mode.target} zabójstwami wygrywa. Broń zmienisz w sklepie`
         : match.mode.id === 'armsrace' ? `Każde zabójstwo daje następną broń. Wygrywa ten, kto pierwszy zabije nożem na poziomie ${LADDER.length}` : 'Ćwicz odrzut i rzuty. Amunicja się nie kończy');
+      return;
+    }
+    if (match.mode.waves) {
+      const { boss, count } = waveOf(match.round, match.config.difficulty);
+      setText(this.phaseTitle, `Fala ${match.round}`);
+      setText(this.phaseText, boss ? `Szef z karabinem maszynowym i ${count - 1} jego ludzi. Zajmij dobrą pozycję`
+        : match.round === 1 ? 'Kup broń w dowolnym miejscu i broń się razem z drużyną' : `Nadchodzi ${count} wrogów. Zdrowie i amunicja uzupełnione`);
       return;
     }
     const left = match.roundsToWin - Math.max(match.score.T, match.score.CT);
@@ -354,9 +373,12 @@ export class Hud {
     const mvp = e.mvp;
     const n = mvp?.roundKills ?? 0;
     const why = e.reason === 'bomb' ? 'za podłożenie bomby' : e.reason === 'defuse' ? 'za rozbrojenie bomby' : n > 0 ? `za ${n} ${plural(n, 'zabójstwo', 'zabójstwa', 'zabójstw')}` : 'za obronę bombsite\'ów';
+    const { waves } = m.mode;
+    const title = waves ? (t === 'CT' ? `Fala ${m.round} odparta` : `Fala ${m.round} was pokonała`) : `${TEAM_NAME[t]} wygrywają`;
+    const sub = waves ? (t === 'CT' ? `Każdy dostaje $${waveReward(m.round)}` : 'Nikt z obrońców nie przeżył') : my ? (my === t ? 'Runda wygrana' : 'Runda przegrana') : `Runda ${m.round}`;
     this.banner.replaceChildren(
-      el('div', 'b-head', emblem(t), el('div', 'b-title', el('b', '', `${TEAM_NAME[t]} wygrywają`), el('span', '', my ? (my === t ? 'Runda wygrana' : 'Runda przegrana') : `Runda ${m.round}`)),
-        el('div', 'b-score', el('b', 'ct', String(m.score.CT)), el('i'), el('b', 't', String(m.score.T)))),
+      el('div', 'b-head', emblem(t), el('div', 'b-title', el('b', '', title), el('span', '', sub)),
+        !waves && el('div', 'b-score', el('b', 'ct', String(m.score.CT)), el('i'), el('b', 't', String(m.score.T)))),
       el('div', 'b-body',
         mvp && avatar(mvp), mvp && el('div', 'b-mvp', el('span', '', svg(ICON.star), 'Najlepszy zawodnik rundy'), el('div', '', el('b', t.toLowerCase(), mvp.name), ` ${why}`)),
         el('div', 'b-why', svg(REASON_ICON[e.reason]), REASON[e.reason])),
@@ -432,7 +454,7 @@ export class Hud {
 
   private updateVitals(c: Combatant): void {
     setText(this.hp, String(c.hp));
-    setStyle(this.hpBar, 'transform', `scaleX(${c.hp / 100})`);
+    setStyle(this.hpBar, 'transform', `scaleX(${c.hp / c.maxHp})`);
     setClass(this.hpBox, 'low', c.hp <= 25);
     setText(this.armor, String(c.armor));
     setStyle(this.armorBar, 'transform', `scaleX(${c.armor / 100})`);
@@ -522,6 +544,14 @@ export class Hud {
     const waits = me !== null && !me.alive && me.respawnAt > 0 && v.mode !== 'play' && m.phase === 'live';
     setClass(this.reborn, 'on', waits);
     if (waits) setText(this.reborn, `Wracasz za ${Math.max(0, me.respawnAt - m.now).toFixed(1).replace('.', ',')} s`);
+    if (m.mode.waves) {
+      const boss = m.combatants.find((x) => x.team === 'T' && x.alive && x.maxHp >= BOSS_HP);
+      setClass(this.boss, 'on', boss !== undefined && !v.buyOpen);
+      if (boss) {
+        setText(this.bossName, FOES.boss.name);
+        setStyle(this.bossBar, 'transform', `scaleX(${(boss.hp / boss.maxHp).toFixed(3)})`);
+      }
+    }
     if (m.mode.id !== 'armsrace') return;
     const c = v.target ?? me;
     const lead = Math.max(0, ...m.combatants.map((x) => x.level));
@@ -557,7 +587,7 @@ export class Hud {
     setClass(this.specHpBox, 'none', c === null);
     if (!c) return;
     setText(this.specHp, String(c.hp));
-    setStyle(this.specBar, 'transform', `scaleX(${c.hp / 100})`);
+    setStyle(this.specBar, 'transform', `scaleX(${c.hp / c.maxHp})`);
     setClass(this.specHpBox, 'low', c.hp <= 25);
   }
 }

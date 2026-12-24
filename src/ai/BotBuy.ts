@@ -61,6 +61,8 @@ export function planTeamBuy(match: Match, team: Team): BuyPlan {
   const round = match.round;
   const { half } = match.mode;
   if (round === 1 || round === half + 1) return 'pistol';
+  // Fale nie dają szansy na oszczędzanie.
+  if (match.mode.waves) return list.every((c) => c.money >= 3550) ? 'full' : 'force';
   // Karabin z kevlarem; broń zachowana z poprzedniej rundy też się liczy.
   const rifle = team === 'T' ? 3350 : 3550;
   const ready = list.filter((c) => c.money >= rifle || (c.arms.primary !== null && gunWorth(c.arms.primary.id, true) >= 1800)).length;

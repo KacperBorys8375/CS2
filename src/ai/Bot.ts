@@ -13,7 +13,8 @@ import { bestWeapon } from '../weapons/WeaponSystem';
 import { Aim } from './Aim';
 import { gunWorth, rollTaste, type BuyTaste } from './BotBuy';
 import { findCover } from './Cover';
-import { DIFFICULTIES, type DifficultyDef } from './Difficulty';
+import { DIFFICULTIES, mixDifficulty, type DifficultyDef } from './Difficulty';
+import { ALLY_BONUS } from '../state/Waves';
 import { NadeAim, type NadeThrow } from './NadeAim';
 import { Trigger, bestRange, maxRange, runRange } from './Trigger';
 
@@ -159,7 +160,9 @@ export class Bot {
     private readonly match: Match,
   ) {
     const { rng } = match;
-    this.diff = DIFFICULTIES[match.config.difficulty];
+    // Kopia, bo w Przetrwaniu sprawność rośnie z falą, a celowanie i spust trzymają ten sam obiekt.
+    this.diff = { ...DIFFICULTIES[match.config.difficulty] };
+    if (match.mode.waves && c.team === 'CT') this.diff = mixDifficulty(Object.keys(DIFFICULTIES).indexOf(match.config.difficulty) + ALLY_BONUS);
     this.seed = 1 + c.id * 7;
     this.taste = rollTaste(rng);
     this.nerve = rng.next();
@@ -287,7 +290,7 @@ export class Bot {
     cmd.side = 0;
     eyePos(c, eye);
 
-    if (match.phase === 'freeze') {
+    if (match.phase === 'freeze' && !match.mode.waves) {
       this.freezeLook(dt);
       return cmd;
     }
@@ -615,7 +618,7 @@ export class Bot {
       else if (this.contact && this.wonAt >= this.contact.time - 0.1 && now - this.wonAt > 0.9 && part < 0.85 - 0.35 * this.diff.discipline) cmd.reload = true;
     }
     const best = bestWeapon(c);
-    const start = now - match.liveStart < 7 && match.mode.respawn === 0 && age > 2.5 && this.order.kind !== 'plant';
+    const start = now - match.liveStart < 7 && match.mode.respawn === 0 && !match.mode.waves && age > 2.5 && this.order.kind !== 'plant';
     const near = this.contact !== null && age < 4 && this.contact.pos.distanceTo(c.body.pos) < 7;
     if (start && a.active !== 'knife' && a.active !== 'zeus' && (this.order.kind === 'route' || this.order.kind === 'hold') && !this.arrived) cmd.select = 'knife';
     else if (!start && a.taser && a.taser.ammo > 0 && !a.primary && near && this.arrived) {
@@ -637,7 +640,7 @@ export class Bot {
       if (GUNS[d.gun.id].slot === 'primary' && c.arms.primary && gunWorth(d.gun.id, this.sniper) > own + 300 && d.gun.ammo + d.gun.reserve > 10) cmd.use = true;
     }
     const now = match.now;
-    if (now < this.fetchAt || age < 4 || this.sniper || match.mode.respawn > 0) return;
+    if (now < this.fetchAt || age < 4 || this.sniper || match.mode.respawn > 0 || (match.mode.waves && this.c.team === 'T')) return;
     this.fetchAt = now + 1.5;
     if (this.order.kind === 'plant' || this.order.kind === 'defuse') return;
     let best = 9;

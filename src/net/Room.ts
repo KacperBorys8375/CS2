@@ -3,7 +3,7 @@ import type { ItemId } from '../state/Economy';
 import type { Team } from '../map/MapData';
 import type { RadioOrder } from '../state/Radio';
 import type { Combatant } from '../state/Combatant';
-import { MODES } from '../state/Modes';
+import { seatsOf } from '../state/Modes';
 import type { Client, Host } from './Host';
 import type { RoomInfo, RoomSetup, RoomState, RosterEntry, Side } from './messages';
 import { ServerMatch, type ClientView } from './ServerMatch';
@@ -39,9 +39,9 @@ export class Room {
   get open(): boolean {
     return this.setup.open;
   }
-  /** Miejsca w jednej drużynie zależą od trybu. */
-  private get size(): number {
-    return MODES[this.setup.mode].teamSize;
+  /** Miejsca w drużynie zależą od trybu. */
+  private size(side: Side): number {
+    return side === 'spec' ? MAX_CLIENTS : seatsOf(this.setup.mode, side);
   }
 
   get clients(): Client[] {
@@ -60,7 +60,7 @@ export class Room {
 
   info(): RoomInfo {
     return {
-      code: this.code, host: this.seats[0]?.client.name ?? '', players: this.seats.filter((s) => s.side !== 'spec').length, max: this.size * 2,
+      code: this.code, host: this.seats[0]?.client.name ?? '', players: this.seats.filter((s) => s.side !== 'spec').length, max: this.size('T') + this.size('CT'),
       difficulty: this.setup.difficulty, mode: this.setup.mode, map: this.setup.map, playing: this.playing, score: this.match ? { ...this.match.score } : { T: 0, CT: 0 },
     };
   }
@@ -88,15 +88,16 @@ export class Room {
   private freeSide(): Side {
     const t = this.count('T');
     const ct = this.count('CT');
-    if (t >= this.size && ct >= this.size) return 'spec';
-    return ct <= t && ct < this.size ? 'CT' : 'T';
+    const roomT = t < this.size('T');
+    const roomCT = ct < this.size('CT');
+    return !roomT && !roomCT ? 'spec' : roomCT && (ct <= t || !roomT) ? 'CT' : 'T';
   }
 
   add(client: Client): void {
     const ghost = client.token ? this.ghosts.get(client.token) : undefined;
     this.ghosts.delete(client.token);
     const seat: Seat = { client, side: ghost?.side ?? this.freeSide(), slot: null, view: null, spent: ghost?.spent ?? 0 };
-    if (seat.side !== 'spec' && this.count(seat.side) >= this.size) seat.side = this.freeSide();
+    if (this.count(seat.side) >= this.size(seat.side)) seat.side = this.freeSide();
     client.room = this;
     this.seats.push(seat);
     if (this.match) {
@@ -124,7 +125,7 @@ export class Room {
   setSide(client: Client, side: Side): void {
     const seat = this.seats.find((s) => s.client === client);
     if (!seat || seat.side === side) return;
-    if (side !== 'spec' && this.count(side) >= this.size) {
+    if (this.count(side) >= this.size(side)) {
       client.tell({ t: 'error', text: 'Ta drużyna jest pełna' });
       return;
     }
@@ -144,7 +145,7 @@ export class Room {
     this.setup = this.match ? { ...this.setup, open: setup.open } : setup;
     // Po zmianie trybu na mniejszy nadmiar graczy trafia na widownię.
     for (const side of ['T', 'CT'] as Side[]) {
-      for (const s of this.seats.filter((x) => x.side === side).slice(this.size)) s.side = this.freeSide();
+      for (const s of this.seats.filter((x) => x.side === side).slice(this.size(side))) s.side = this.freeSide();
     }
     this.share();
   }

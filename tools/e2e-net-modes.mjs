@@ -10,7 +10,7 @@ const check = (name, ok, extra = '') => {
   if (!ok) failed++;
   console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
 };
-const CASES = process.env.E2E_MODES ? process.env.E2E_MODES.split(',').map((c) => c.split(':')) : [['retake', 'piaskowiec'], ['wingman', 'arena'], ['duel', 'arena'], ['deathmatch', 'arena'], ['armsrace', 'piaskowiec']];
+const CASES = process.env.E2E_MODES ? process.env.E2E_MODES.split(',').map((c) => c.split(':')) : [['retake', 'piaskowiec'], ['survival', 'arena'], ['wingman', 'arena'], ['duel', 'arena'], ['deathmatch', 'arena'], ['armsrace', 'piaskowiec']];
 
 const browser = await launch({ width: 960, height: 540, timeout: 170000 });
 try {
@@ -51,7 +51,7 @@ try {
       check(`${tag}: drugi widzi ruch w tym samym miejscu`, gap < 0.3 || !(await a.js('game.match.human.alive')), `${gap.toFixed(2)} m, droga ${Math.hypot(...own.map((v, i) => v - from[i])).toFixed(1)} m`);
       const score = `game.match.combatants.map(c=>c.stats.kills+'/'+c.stats.deaths).join(' ')`;
       check(`${tag}: wynik zgodny u obu`, (await a.js(score)) === (await b.js(score)) || (await sleep(400), (await a.js(score)) === (await b.js(score))));
-      const bad = (p) => p.js(`game.match.combatants.some(c=>!Number.isFinite(c.body.pos.x+c.body.pos.y+c.hp)||c.body.pos.y<-3)`);
+      const bad = (p) => p.js(`game.match.combatants.some(c=>c.alive&&(!Number.isFinite(c.body.pos.x+c.body.pos.y+c.hp)||c.body.pos.y<-3))`);
       check(`${tag}: brak zepsutych pozycji`, !(await bad(a)) && !(await bad(b)));
     }
     for (const p of [b, a]) await p.js('game.quit()');

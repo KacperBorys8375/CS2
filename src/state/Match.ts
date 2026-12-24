@@ -19,6 +19,7 @@ import {
 import { EventBus, type RoundEndReason } from './Events';
 import { MODES, type ModeDef, type ModeId } from './Modes';
 import { KITS, dealKits, kitArms, planRetake, rollTier } from './Retake';
+import { HEAL_DELAY, HEAL_STEP, WAVE_MONEY, WAVE_SLOTS, armFoe, foeDamage, rollFoe, waveOf, waveReward } from './Waves';
 import { LADDER, dmArms, dmWeapon, raceArms, raceWeapon } from './Race';
 import type { DamageInfo, SimContext } from './Sim';
 import { DEFAULT_LOADOUT, rollLoadout, type Loadout } from '../weapons/Skins';
@@ -65,6 +66,9 @@ export const DEFUSE_TIME = 10;
 export const DEFUSE_KIT_TIME = 5;
 export const BUY_TIME = 20;
 const END_DELAY = 6;
+/** W Przetrwaniu odpoczynek daje przerwa na zakupy, a na ziemi leży tylko świeża broń. */
+const WAVE_END_DELAY = 3.5;
+const WAVE_DROPS = 10;
 const BOMB_RADIUS = 1.7;
 /** Prędkość upadku (m/s), od której boli — ok. 5,4 m wysokości. */
 const SAFE_FALL = 580 * U;
@@ -119,6 +123,9 @@ export class Match implements SimContext {
   /** Która dogrywka trwa; 0 = regulaminowy czas. */
   overtime = 0;
   private wasPlanted = false;
+  /** Przetrwanie: ilu wrogów zostało w tej fali, razem z tymi, którzy dopiero wejdą. */
+  foesLeft = 0;
+  private foesQueued = 0;
 
   constructor(
     readonly map: MapDef,
@@ -130,12 +137,11 @@ export class Match implements SimContext {
     this.movement = new PlayerMovement(this.world);
     this.mode = MODES[config.mode ?? 'classic'];
     this.freezeTime = config.freezeTime ?? this.mode.freeze;
-    const size = config.teamSize ?? this.mode.teamSize;
     const names = [...NAMES].sort(() => this.rng.next() - 0.5);
     let id = 0;
     for (const team of ['T', 'CT'] as Team[]) {
       // Na strzelnicy gracz jest sam, a naprzeciw ma ruchome cele.
-      const n = this.mode.id === 'training' && team === (config.playerTeam ?? 'CT') ? 1 : size;
+      const n = this.mode.id === 'training' && team === (config.playerTeam ?? 'CT') ? 1 : config.teamSize ?? (this.mode.waves && team === 'T' ? WAVE_SLOTS : this.mode.teamSize);
       for (let i = 0; i < n; i++) {
         const human = config.playerTeam === team && i === 0;
         const loadout = human ? (config.loadout ?? DEFAULT_LOADOUT) : rollLoadout(this.rng);
@@ -237,6 +243,7 @@ export class Match implements SimContext {
     this.lastEnd = null;
     this.wasPlanted = false;
     this.grenades.clear();
+    if (this.mode.waves) return this.startBreak(resetGear);
     this.drops.length = 0;
     this.perception.reset();
     const plan = this.mode.id === 'retake' ? planRetake(this.map, this.rng) : null;
@@ -261,6 +268,84 @@ export class Match implements SimContext {
     };
     this.bus.emit('roundStart', { round: this.round });
     this.director.onRoundStart();
+  }
+
+  /** Przerwa przed falą: żywi leczą się tam, gdzie stoją, a polegli wracają obok nich. */
+  private startBreak(first: boolean): void {
+    this.perception.reset();
+    this.foesLeft = waveOf(this.round, this.config.difficulty).count;
+    this.foesQueued = 0;
+    const back: Combatant[] = [];
+    if (first) {
+      this.drops.length = 0;
+      const spawns = [...this.map.spawns.CT].sort(() => this.rng.next() - 0.5);
+      this.team('CT').forEach((c, i) => this.respawn(c, spawns[i % spawns.length].pos, spawns[i % spawns.length].yaw, true));
+      for (const c of this.team('CT')) c.money = WAVE_MONEY;
+      for (const c of this.team('T')) {
+        c.alive = false;
+        c.diedAt = -100;
+        c.body.pos.set(0, -50, 0);
+      }
+    } else {
+      const up = this.team('CT').filter((c) => c.alive);
+      const mid = up.reduce((s, c) => s.add(c.body.pos), new Vector3()).divideScalar(up.length);
+      const near = [...this.map.respawns].sort((a, b) => a.pos.distanceToSquared(mid) - b.pos.distanceToSquared(mid));
+      for (const c of this.team('CT')) {
+        if (c.alive) this.patchUp(c);
+        else {
+          const i = Math.max(0, near.findIndex((s) => this.combatants.every((o) => !o.alive || o.body.pos.distanceTo(s.pos) > 1.2)));
+          this.respawn(c, near[i].pos, near[i].yaw, true);
+          back.push(c);
+        }
+      }
+    }
+    this.bus.emit('roundStart', { round: this.round });
+    for (const who of back) this.bus.emit('respawn', { who });
+    this.director.onRoundStart();
+  }
+
+  /** Zdrowie i amunicja na nową falę, bez ruszania zawodnika z miejsca. */
+  private patchUp(c: Combatant): void {
+    c.hp = c.maxHp;
+    c.spawnYaw = c.yaw;
+    for (const s of GUN_SLOTS) {
+      const g = c.arms[s];
+      if (!g) continue;
+      g.reserve = GUNS[g.id].reserve;
+      if (s === 'taser') g.ammo = GUNS[g.id].mag;
+    }
+    c.damageFrom.clear();
+    c.receipts.length = 0;
+    c.roundKills = 0;
+    c.roundDamage = 0;
+  }
+
+  /** Następny wróg wchodzi na wolne miejsce; szef zawsze pierwszy. */
+  private sendFoe(c: Combatant, wave: ReturnType<typeof waveOf>): void {
+    const kind = wave.boss && this.foesQueued === wave.count ? 'boss' : rollFoe(this.round, this.rng, this.team('T'));
+    this.foesQueued--;
+    const s = this.safeSpawn(c);
+    this.respawn(c, s.pos, s.yaw, true);
+    armFoe(c, kind, this.round, this.rng, this.now);
+    this.bus.emit('respawn', { who: c });
+    this.director.onRespawn(c, wave.skill);
+  }
+
+  private updateWave(): void {
+    if (this.phase !== 'live') return;
+    for (const c of this.team('CT')) {
+      if (!c.alive || c.hp >= c.maxHp || this.now < c.healAt) continue;
+      c.hp++;
+      c.healAt = this.now + HEAL_STEP;
+    }
+    if (this.foesQueued <= 0) return;
+    const wave = waveOf(this.round, this.config.difficulty);
+    let out = this.aliveCount('T');
+    for (const c of this.team('T')) {
+      if (c.alive || this.now < c.respawnAt || out >= wave.alive || this.foesQueued <= 0) continue;
+      this.sendFoe(c, wave);
+      out++;
+    }
   }
 
   /** Trzy karty wyposażenia dla każdego; pierwsza jest założona od razu, a boty wybierają same. */
@@ -317,7 +402,7 @@ export class Match implements SimContext {
     this.modeGear(c);
     c.alive = true;
     c.respawnAt = 0;
-    c.hp = 100;
+    c.maxHp = c.hp = 100;
     c.body = createBody();
     c.body.pos.copy(pos);
     c.prevPos.copy(pos);
@@ -376,6 +461,8 @@ export class Match implements SimContext {
         if (d < 1.2) score -= 500;
         if (o.team === c.team || this.mode.id === 'training') continue;
         score -= Math.max(0, 30 - d);
+        // Fala ma szybko dojść do obrońców.
+        if (this.mode.waves) score -= Math.max(0, d - 36) * 0.6;
         if (d < 45 && this.world.clear(eyePos(o, v1), v2, SOLID_SIGHT)) score -= 40;
       }
       if (score > bestScore) {
@@ -450,7 +537,7 @@ export class Match implements SimContext {
   private endRound(winner: Team, reason: RoundEndReason): void {
     if (this.phase !== 'live') return;
     this.phase = 'over';
-    this.phaseEnd = this.now + END_DELAY;
+    this.phaseEnd = this.now + (this.mode.waves ? WAVE_END_DELAY : END_DELAY);
     this.score[winner]++;
     this.history.push({ winner, reason, swapped: false });
     let mvp: Combatant | null = null;
@@ -464,12 +551,18 @@ export class Match implements SimContext {
     // Bot prowadzony przez gracza gra na jego konto.
     mvp = mvp?.pilot ?? mvp;
     if (mvp) mvp.stats.mvps++;
-    this.lossStreak = settleRound(this.combatants, winner, reason, this.wasPlanted, this.lossStreak);
+    if (this.mode.waves) for (const c of this.team('CT')) addMoney(c, winner === 'CT' ? waveReward(this.round) : 0);
+    else this.lossStreak = settleRound(this.combatants, winner, reason, this.wasPlanted, this.lossStreak);
     this.lastEnd = { winner, reason, mvp };
     this.bus.emit('roundEnd', { winner, reason, mvp });
   }
 
   private nextRound(): void {
+    if (this.mode.waves) {
+      if (this.lastEnd?.winner === 'T' || this.round >= 250) return this.finishMatch(this.lastEnd?.winner ?? 'T');
+      this.round++;
+      return this.startRound(false);
+    }
     if (Math.max(this.score.T, this.score.CT) >= this.roundsToWin) {
       this.finishMatch(this.score.T > this.score.CT ? 'T' : 'CT');
       return;
@@ -540,6 +633,7 @@ export class Match implements SimContext {
     }
 
     if (this.mode.respawn > 0) this.updateRespawns();
+    if (this.mode.waves) this.updateWave();
     if (this.mode.id === 'training') for (const c of this.combatants) if (c.human && c.alive) this.refill(c);
     this.separate();
     this.grenades.update(this, dt);
@@ -552,6 +646,10 @@ export class Match implements SimContext {
     const b = this.bomb;
     this.phase = 'live';
     this.liveStart = this.now;
+    if (this.mode.waves) {
+      this.foesQueued = this.foesLeft;
+      this.team('T').forEach((c, i) => (c.respawnAt = this.now + 0.3 + i * 0.8));
+    }
     if (b.state === 'planted') {
       b.plantedAt = this.now;
       b.explodeAt = this.now + BOMB_TIME;
@@ -594,6 +692,8 @@ export class Match implements SimContext {
   }
 
   private moveCombatant(c: Combatant, cmd: UserCmd, dt: number, frozen: boolean): void {
+    // Przerwa między falami to czas na zakupy i zajęcie pozycji.
+    if (this.mode.waves) frozen = false;
     const locked = frozen || c.planting > 0 || c.defusing > 0;
     const move = locked
       ? { ...cmd, forward: 0, side: 0, jump: false, crouch: frozen ? cmd.crouch : true }
@@ -881,6 +981,7 @@ export class Match implements SimContext {
   // --- broń na ziemi ---------------------------------------------------------
 
   dropGun(c: Combatant, gun: GunState): void {
+    if (this.mode.waves && this.drops.length >= WAVE_DROPS) this.drops.shift();
     const d: Drop = {
       id: this.dropId++,
       gun,
@@ -910,7 +1011,7 @@ export class Match implements SimContext {
       if (this.now - d.born > 5) d.resting = true;
     }
     for (const c of this.combatants) {
-      if (!c.alive) continue;
+      if (!c.alive || (this.mode.waves && c.team === 'T')) continue;
       for (let i = this.drops.length - 1; i >= 0; i--) {
         const d = this.drops[i];
         if (d.owner === c.id && this.now - d.born < 1.2) continue;
@@ -970,14 +1071,14 @@ export class Match implements SimContext {
   // --- zakupy ----------------------------------------------------------------
 
   inBuyZone(c: Combatant): boolean {
-    if (this.mode.freeBuy) return true;
+    if (this.mode.freeBuy || this.mode.waves) return true;
     return inRect(this.map.buyZones[c.team], c.body.pos.x, c.body.pos.z);
   }
   get buyTimeLeft(): number {
     if (this.mode.noShop) return 0;
     if (this.mode.freeBuy) return this.phase === 'freeze' || this.phase === 'live' ? Infinity : 0;
-    if (this.phase === 'freeze') return this.phaseEnd - this.now + BUY_TIME;
-    if (this.phase === 'live') return Math.max(0, this.liveStart + BUY_TIME - this.now);
+    if (this.phase === 'freeze') return this.phaseEnd - this.now + (this.mode.waves ? 0 : BUY_TIME);
+    if (this.phase === 'live' && !this.mode.waves) return Math.max(0, this.liveStart + BUY_TIME - this.now);
     return 0;
   }
   canBuy(c: Combatant): boolean {
@@ -1019,6 +1120,8 @@ export class Match implements SimContext {
     if (!victim.alive) return;
     if (this.phase === 'freeze') return;
     let dmg = info.amount;
+    if (this.mode.waves && attacker?.team === 'T') dmg *= foeDamage(this.round, this.config.difficulty);
+    victim.healAt = this.now + HEAL_DELAY;
     let armorHit = false;
     const covered = victim.armor > 0 && info.group !== 'legs' && (info.group !== 'head' || victim.helmet);
     if (covered && info.weapon !== 'fall') {
@@ -1090,6 +1193,10 @@ export class Match implements SimContext {
     });
     this.director.onKill(victim, attacker);
     if (this.mode.respawn > 0) this.scoreKill(victim, attacker, info.weapon);
+    if (this.mode.waves && victim.team === 'T') {
+      this.foesLeft--;
+      victim.respawnAt = this.now + this.rng.range(1, 2.5);
+    }
   }
 
   private checkElimination(): void {
@@ -1102,6 +1209,6 @@ export class Match implements SimContext {
     const ct = this.aliveCount('CT');
     const planted = this.bomb.state === 'planted';
     if (ct === 0) this.endRound('T', 'elimination');
-    else if (t === 0 && !planted) this.endRound('CT', 'elimination');
+    else if (this.mode.waves ? this.foesLeft <= 0 : t === 0 && !planted) this.endRound('CT', 'elimination');
   }
 }

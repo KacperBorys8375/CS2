@@ -1,7 +1,7 @@
 /** Tryby gry: długość meczu, liczebność, mapa i zasady. Sama rozgrywka jest w `Match`. */
-import type { MapId } from '../map/MapData';
+import type { MapId, Team } from '../map/MapData';
 
-export type ModeId = 'classic' | 'retake' | 'wingman' | 'duel' | 'deathmatch' | 'armsrace' | 'training';
+export type ModeId = 'classic' | 'retake' | 'survival' | 'wingman' | 'duel' | 'deathmatch' | 'armsrace' | 'training';
 
 export interface ModeDef {
   id: ModeId;
@@ -24,6 +24,8 @@ export interface ModeDef {
   freeBuy: boolean;
   /** Broń daje tryb, sklepu nie ma. */
   noShop?: boolean;
+  /** Fale botów przeciw graczom, bez końca; jedna runda to jedna fala. */
+  waves?: boolean;
   /** Punkty drużyny kończące mecz bez rund (deathmatch). */
   target?: number;
 }
@@ -36,6 +38,10 @@ export const MODES: Record<ModeId, ModeDef> = {
   retake: {
     id: 'retake', name: 'Odbijanie', desc: 'Bomba już tyka: odbij bombsite albo go utrzymaj', maps: ['piaskowiec', 'arena'],
     teamSize: 4, half: 6, otHalf: 2, freeze: 7, roundTime: 40, bomb: true, respawn: 0, freeBuy: false, noShop: true,
+  },
+  survival: {
+    id: 'survival', name: 'Przetrwanie', desc: 'Fale coraz trudniejszych botów, solo albo ze znajomymi', maps: ['arena', 'piaskowiec'],
+    teamSize: 4, half: 250, otHalf: 0, freeze: 15, roundTime: Infinity, bomb: false, respawn: 0, freeBuy: false, waves: true,
   },
   wingman: {
     id: 'wingman', name: 'Skrzydłowi 2 na 2', desc: 'Mała mapa, jeden bombsite, do 9 rund', maps: ['arena'],
@@ -61,6 +67,11 @@ export const MODES: Record<ModeId, ModeDef> = {
 export const MODE_IDS = Object.keys(MODES) as ModeId[];
 /** Tryby dostępne w grze przez sieć. */
 export const NET_MODES: readonly ModeId[] = MODE_IDS.filter((id) => id !== 'training');
+
+/** Miejsca dla ludzi w drużynie; w Przetrwaniu atakują same boty. */
+export function seatsOf(mode: ModeId, team: Team): number {
+  return MODES[mode].waves && team === 'T' ? 0 : MODES[mode].teamSize;
+}
 
 /** Mapa dozwolona w trybie: wybrana albo domyślna. */
 export function mapFor(mode: ModeId, want?: MapId): MapId {

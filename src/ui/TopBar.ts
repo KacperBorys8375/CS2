@@ -19,7 +19,9 @@ export class TopBar {
   readonly root: HTMLElement;
   private readonly timer = el('div', 'timer');
   private readonly bomb = svg(ICON.bomb, 'ico timer-bomb');
-  private readonly clockBox = el('div', 'clock', this.timer, this.bomb);
+  private readonly foes = svg(ICON.skull, 'ico timer-foes');
+  private readonly clockBox = el('div', 'clock', this.foes, this.timer, this.bomb);
+  private readonly wave = el('b', 'wave');
   private readonly score: Record<Team, HTMLElement> = { T: el('b', 't'), CT: el('b', 'ct') };
   private readonly alive: Record<Team, HTMLElement> = { T: el('b'), CT: el('b') };
   private readonly side: Record<Team, HTMLElement> = { T: el('div', 'cards t'), CT: el('div', 'cards ct') };
@@ -30,7 +32,7 @@ export class TopBar {
   constructor() {
     this.root = el('div', 'top',
       this.side.CT, el('div', 'alive ct', svg(ICON.person), this.alive.CT),
-      el('div', 'mid', this.clockBox, el('div', 'scores', this.score.CT, this.score.T)),
+      el('div', 'mid', this.clockBox, el('div', 'scores', this.score.CT, this.score.T, this.wave)),
       el('div', 'alive t', svg(ICON.person), this.alive.T), this.side.T);
   }
 
@@ -66,13 +68,19 @@ export class TopBar {
     // W sieci gracz może w trakcie rundy zająć miejsce bota.
     if (this.names !== rosterKey(m)) this.build(m);
     const planted = (m.bomb.state === 'planted' || m.bomb.state === 'exploded') && m.phase !== 'freeze';
+    const { waves = false } = m.mode;
+    setClass(this.root, 'waves', waves);
+    setText(this.wave, waves ? `Fala ${m.round}` : '');
+    const hunted = waves && m.phase !== 'freeze';
+    setClass(this.clockBox, 'foes', hunted);
     const running = m.phase === 'live' || m.phase === 'freeze';
     const left = m.timeLeft;
     setClass(this.clockBox, 'planted', planted);
     setClass(this.clockBox, 'low', !planted && m.phase === 'live' && left < 11);
     setClass(this.clockBox, 'freeze', m.phase === 'freeze');
     // Po rozstrzygnięciu zegar zostaje na czasie, w którym runda się skończyła.
-    if (!planted && running) setText(this.timer, m.mode.id === 'training' ? '∞' : clock(left));
+    if (hunted) setText(this.timer, String(m.foesLeft));
+    else if (!planted && running) setText(this.timer, m.mode.id === 'training' ? '∞' : clock(left));
     for (const t of SIDES) {
       setText(this.score[t], String(m.score[t]));
       setText(this.alive[t], String(m.aliveCount(t)));
@@ -81,7 +89,7 @@ export class TopBar {
       setClass(root, 'dead', !c.alive);
       setClass(root, 'seen', c === target && c !== m.human);
       setClass(root, 'low', c.hp <= 25);
-      setStyle(bar, 'transform', `scaleX(${c.hp / 100})`);
+      setStyle(bar, 'transform', `scaleX(${c.hp / c.maxHp})`);
       setClass(root, 'c4', c.arms.c4 && this.friendly !== 'CT');
     }
   }

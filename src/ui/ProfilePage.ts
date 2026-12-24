@@ -35,7 +35,7 @@ export function profilePage(profile: Profile, name: string, icons: WeaponIcons):
       el('div', 'pf-xp', xpBar(r.have, r.need), el('span', 'dim', `${r.have} / ${r.need} PD do następnego poziomu`))),
     el('div', 'pf-stats',
       tile(String(d.matches), plural(d.matches, 'mecz', 'mecze', 'meczów')), tile(share(d.wins, d.matches), 'wygranych'), tile(ratio(d.kills, d.deaths), 'zabójstw na śmierć'),
-      tile(share(d.headshots, d.kills), 'headshotów'), tile(String(d.kills), plural(d.kills, 'zabójstwo', 'zabójstwa', 'zabójstw')), tile(String(d.bestKills), 'rekord zabójstw w meczu'),
+      tile(share(d.headshots, d.kills), 'headshotów'), tile(String(d.kills), plural(d.kills, 'zabójstwo', 'zabójstwa', 'zabójstw')), tile(String(d.bestKills), 'rekord zabójstw w meczu'), tile(String(d.bestWave), 'rekord fal w Przetrwaniu'),
       tile(String(d.mvps), 'razy najlepszy w rundzie'), tile(`${d.plants} / ${d.defuses}`, 'bomby podłożone / rozbrojone')),
     el('div', 'pf-cols',
       el('section', '', el('h3', '', 'Ulubione bronie'), ...(guns.length ? guns.map(([id, n]) => {
@@ -44,7 +44,7 @@ export function profilePage(profile: Profile, name: string, icons: WeaponIcons):
         return row;
       }) : [el('p', 'dim', 'Pojawią się po pierwszych zabójstwach.')])),
       el('section', '', el('h3', '', 'Ostatnie mecze'), ...(d.recent.length ? d.recent.slice(0, 8).map((m) =>
-        el('div', `pf-match${m.won === null ? '' : m.won ? ' won' : ' lost'}`, el('b', '', `${m.mine}:${m.theirs}`),
+        el('div', `pf-match${m.won === null ? '' : m.won ? ' won' : ' lost'}`, el('b', '', MODES[m.mode]?.waves ? String(m.mine) : `${m.mine}:${m.theirs}`),
           el('span', '', `${MODES[m.mode]?.name ?? ''}, ${MAPS[m.map]?.name ?? ''}`), el('span', 'kda', `${m.kills} / ${m.deaths} / ${m.assists}`), el('span', 'dim', day.format(m.at))))
         : [el('p', 'dim', 'Zagraj mecz, a pojawi się tutaj.')]))),
     el('section', 'pf-feats', el('h3', '', `Osiągnięcia ${got} z ${FEAT_IDS.length}`), el('div', '', ...FEAT_IDS.map((id) =>

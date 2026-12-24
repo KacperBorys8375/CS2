@@ -128,6 +128,11 @@ export interface Combatant {
   level: number;
   /** Deathmatch: broń wybrana w sklepie, wraca po każdym odrodzeniu. */
   wish: { primary: GunId | null; secondary: GunId | null };
+  maxHp: number;
+  /** Mnożnik prędkości biegu. */
+  haste: number;
+  /** Od tej chwili zdrowie samo wraca (Przetrwanie). */
+  healAt: number;
   /** Karty do wyboru przed rundą (numery zależą od trybu) i ta wybrana; -1 = nie ma z czego wybierać. */
   offer: number[];
   pick: number;
@@ -225,6 +230,9 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     respawnAt: 0,
     level: 0,
     wish: { primary: null, secondary: null },
+    maxHp: 100,
+    haste: 1,
+    healAt: 0,
     offer: [],
     pick: -1,
     spawnYaw: 0,

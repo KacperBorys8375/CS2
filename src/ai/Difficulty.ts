@@ -57,3 +57,14 @@ export const DIFFICULTIES: Record<Difficulty, DifficultyDef> = {
     sloppy: 1.05, headshot: 0.6, recoilControl: 0.87, discipline: 1, strafe: 0.9, dodge: 0.85, hearing: 25, nadeChance: 1,
   },
 };
+
+const LADDER = Object.values(DIFFICULTIES);
+/** Poziom pośredni: 0 = Rekrut … 3 = Global. */
+export function mixDifficulty(level: number): DifficultyDef {
+  const i = Math.min(LADDER.length - 2, Math.max(0, Math.floor(level)));
+  const [a, b] = [LADDER[i], LADDER[i + 1]];
+  const t = Math.min(1, Math.max(0, level - i));
+  const out: Record<string, unknown> = { ...a };
+  for (const [k, v] of Object.entries(b)) if (typeof v === 'number') out[k] = (a[k as keyof DifficultyDef] as number) * (1 - t) + v * t;
+  return out as unknown as DifficultyDef;
+}

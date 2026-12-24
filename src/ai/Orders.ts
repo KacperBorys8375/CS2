@@ -42,6 +42,20 @@ export class Orders {
     private readonly director: BotDirector,
   ) {}
 
+  /** Przetrwanie: boty bez rozkazu trzymają się gracza do końca fali. */
+  escort(b: Bot, who: Combatant): void {
+    const used = new Set([...this.tasks].flatMap(([id, t]) => (t.kind === 'follow' && t.who === who ? [this.slotOf(id)] : [])));
+    let slot = 0;
+    while (used.has(slot)) slot++;
+    this.tasks.set(b.c.id, { kind: 'follow', who, until: Infinity, pos: null, there: 0 });
+    b.setOrder({ kind: 'follow', who, slot });
+  }
+
+  private slotOf(id: number): number {
+    const o = this.director.bots.get(id)?.order;
+    return o?.kind === 'follow' ? o.slot : -1;
+  }
+
   reset(): void {
     this.tasks.clear();
     this.trails.clear();
@@ -93,6 +107,7 @@ export class Orders {
       if (!match.map.siteIds.includes(site)) return;
       if (planted) return director.comms.reply(all[0], match.bomb.site === site ? 'roger' : 'negative');
       this.tasks.clear();
+      if (match.mode.waves) for (const b of all) this.tasks.set(b.c.id, { kind: 'hold', who, until: match.now + FOLLOW_TIME, pos: null, there: 0 });
       if (who.team === 'T') director.redirect(site);
       else {
         this.site.CT = site;
@@ -118,7 +133,7 @@ export class Orders {
   }
 
   /** Pozycja w pobliżu: wolne stanowisko z mapy albo miejsce, w którym bot właśnie stoi. */
-  private holdSpot(b: Bot): Spot {
+  holdSpot(b: Bot): Spot {
     const here = b.c.body.pos;
     const taken = new Set<string>();
     for (const o of this.director.alive(b.c.team)) if (o !== b && o.order.kind === 'hold') taken.add(o.order.spot.id);
