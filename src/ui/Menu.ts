@@ -11,6 +11,7 @@ import { levelBadge, profilePage } from './ProfilePage';
 import { crosshairUnit, drawCrosshair } from './Crosshair';
 import { PRESETS, decodeCrosshair, encodeCrosshair, type CrosshairSettings } from './CrosshairCode';
 import { ICON, copyText, el, svg } from './dom';
+import { goalsPanel } from './Goals';
 import { boardBody } from './Scoreboard';
 import type { NetClient } from '../net/NetClient';
 import type { Side } from '../net/messages';
@@ -247,7 +248,7 @@ export class Menu {
             team('spec', 'Obserwator', 'Oglądaj mecz samych botów', svg(ICON.eye, 'emblem eye'), []))),
           el('section', '', el('h3', '', 'Poziom botów'), el('div', 'levels', ...diffs)),
           el('section', 'quick', this.nickField(), this.slider('Czułość myszy', 'sensitivity', 0.2, 8, 0.05, fixed(2)))),
-      ),
+        el('div', 'm-prog', goalsPanel(this.profile))),
       el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[seatsOf(s.mode, s.team) ? s.team : 'CT']), el('span', '', `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
   }
 

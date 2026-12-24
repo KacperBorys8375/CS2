@@ -58,10 +58,11 @@ export class EndScreen {
     const { earned } = this.profile;
     if (!earned.length) return false;
     const n = (why: Reward['why']): number => earned.filter((r) => r.why === why).length;
-    const levels = n('level'), feats = n('feat');
+    const levels = n('level'), feats = n('feat'), sets = n('challenge');
     const why = [
       n('win') && (match.mode.waves ? `${n('win')} ${plural(n('win'), 'pokonanego szefa', 'pokonanych szefów', 'pokonanych szefów')}` : 'wygraną'), levels && (levels === 1 ? 'awans' : `${levels} ${plural(levels, 'awans', 'awanse', 'awansów')}`),
       feats && (feats === 1 ? 'osiągnięcie' : `${feats} ${plural(feats, 'osiągnięcie', 'osiągnięcia', 'osiągnięć')}`),
+      sets && 'komplet wyzwań',
     ].filter((t) => typeof t === 'string');
     open.prepend(svg(ICON.crate), el('span', '', el('b', '', `${earned.length} ${plural(earned.length, 'skrzynka', 'skrzynki', 'skrzynek')}`), el('small', '', `za ${new Intl.ListFormat('pl').format(why)}`)));
     return open;

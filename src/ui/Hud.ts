@@ -426,8 +426,8 @@ export class Hud {
   }
 
   /** Zdobyte osiągnięcie: wjeżdża z prawej i samo znika. */
-  feat(name: string, desc: string): void {
-    const box = el('div', '', svg(ICON.star), el('div', '', el('small', '', 'Osiągnięcie'), el('b', '', name), el('span', '', desc)));
+  feat(name: string, desc: string, label = 'Osiągnięcie', icon: string = ICON.star): void {
+    const box = el('div', '', svg(icon), el('div', '', el('small', '', label), el('b', '', name), el('span', '', desc)));
     this.feats.append(box);
     const a = box.animate([
       { opacity: 0, transform: 'translateX(4em)' }, { opacity: 1, transform: 'none', offset: 0.05 }, { opacity: 1, transform: 'none', offset: 0.93 }, { opacity: 0, transform: 'none' },

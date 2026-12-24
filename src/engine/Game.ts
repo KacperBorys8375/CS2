@@ -27,7 +27,9 @@ import { Inventory } from '../ui/Inventory';
 import { EndScreen, Menu } from '../ui/Menu';
 import { Scoreboard } from '../ui/Scoreboard';
 import { SettingsStore } from '../ui/Settings';
+import { ICON } from '../ui/dom';
 import { MEDALS } from '../state/Medals';
+import { SPANS } from '../state/Challenges';
 import { FEATS, Profile } from '../state/Profile';
 import { createWeaponIcons, pngUrl } from '../ui/WeaponIcons';
 import { setPortraits } from '../ui/Avatar';
@@ -215,6 +217,11 @@ export class Game {
     this.profile.onFeat = (id) => {
       this.hud.feat(FEATS[id].name, FEATS[id].desc);
       this.audio.ui('ui_ping', 0.6);
+    };
+    this.profile.onChallenge = ({ span, challenge, all }) => {
+      const { xp, better } = SPANS[span];
+      this.hud.feat(challenge.text, `+${xp} PD${all ? `, a za komplet ${better ? 'lepsza skrzynka' : 'skrzynka'}` : ''}`, span === 'daily' ? 'Wyzwanie dnia' : 'Wyzwanie tygodnia', ICON.target);
+      this.audio.ui('ui_challenge', 0.6);
     };
     this.profile.onMedal = (id) => {
       this.hud.medal(id);

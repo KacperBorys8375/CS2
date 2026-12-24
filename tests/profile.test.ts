@@ -3,6 +3,7 @@ import { Match, type MatchConfig } from '../src/state/Match';
 import type { Combatant } from '../src/state/Combatant';
 import { Profile, rankFor, type FeatId } from '../src/state/Profile';
 import { MEDALS } from '../src/state/Medals';
+import { SPANS, setFor, type Step } from '../src/state/Challenges';
 import type { WeaponId } from '../src/weapons/WeaponDefs';
 import { map, nav, run, runUntil } from './helpers';
 
@@ -60,6 +61,35 @@ describe('profil gracza', () => {
     expect(seen).toEqual(['double', 'triple']);
     expect(p.medals).toEqual({ double: 0, triple: 1 });
     expect(p.data.medals.triple).toBe(1);
+  });
+
+  it('komplet wyzwań dnia daje skrzynkę od razu, a ekran końca ją pokazuje', () => {
+    const s = store();
+    let now = new Date(2026, 11, 24, 23, 0).getTime();
+    const p = new Profile(s, [], () => now);
+    const set = setFor('daily', now);
+    const done: string[] = [];
+    p.onChallenge = (d) => done.push(d.challenge.text);
+    const m = played(p);
+    // Do końca kompletu brakuje po jednym kroku w każdym wyzwaniu.
+    p.challenges.daily.have = set.map((c) => c.n - 1);
+    const { plain } = p.data.loot, { xp } = p.data;
+    const steps: Step[] = [
+      ...(['ak47', 'awp', 'mp9', 'knife', 'glock', 'nova', 'he', 'deagle'] as const).map((weapon): Step => ({ on: 'kill', weapon, head: true, wall: true })),
+      { on: 'medal', id: 'double' }, { on: 'medal', id: 'triple' }, { on: 'damage', n: 1 }, { on: 'assist' }, { on: 'round' }, { on: 'mvp' }, { on: 'bomb' }, { on: 'wave' },
+      ...(['retake', 'deathmatch', 'perks'] as const).map((mode): Step => ({ on: 'match', mode, won: true, difficulty: 'normal' })),
+    ];
+    const tell = (p as unknown as { step(s: Step): void }).step.bind(p);
+    for (const step of steps) tell(step);
+    expect(done.filter((t) => set.some((c) => c.text === t))).toHaveLength(3);
+    expect(p.data.loot.plain).toBe(plain + 1);
+    expect(p.data.xp - xp).toBeGreaterThanOrEqual(3 * SPANS.daily.xp);
+    m.bus.emit('matchEnd', { winner: 'T' });
+    expect(p.earned.filter((r) => r.why === 'challenge')).toHaveLength(1);
+    // Po północy postęp jest nowy, także po odświeżeniu strony.
+    expect(new Profile(s, [], () => now).challenges.daily.have).toEqual(set.map((c) => c.n));
+    now += 2 * 3_600_000;
+    expect(new Profile(s, [], () => now).challenges.daily.have).toEqual([0, 0, 0]);
   });
 
   it('as i wygrana w pojedynkę przeciw trzem', () => {

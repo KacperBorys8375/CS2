@@ -14,10 +14,10 @@
 
 /* --- gra --- */
 .m-play { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.m-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 21em 45em; justify-content: center; align-content: safe center; gap: 1.5em; padding: 1em 2em; overflow: hidden auto; scrollbar-width: none; }
+.m-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 18em 45em 19em; justify-content: center; align-content: safe center; gap: 1.5em; padding: 1em 2em; overflow: hidden auto; scrollbar-width: none; }
 .map-card { position: relative; overflow: hidden; border-radius: 0.25em; background: linear-gradient(200deg, #d9b06a, #8a6331 60%, #3a2a18); box-shadow: inset 0 0 0 0.125em rgba(255, 255, 255, 0.85); }
 .map-art { position: absolute; inset: 0; perspective: 40em; }
-.map-art canvas { position: absolute; left: 50%; top: 42%; width: 18em; height: 18em; margin: -9em; transform: rotateX(48deg) rotateZ(-28deg); filter: drop-shadow(0 1.5em 0.75em rgba(40, 22, 4, 0.6)); }
+.map-art canvas { position: absolute; left: 50%; top: 40%; width: 15em; height: 15em; margin: -7.5em; transform: rotateX(48deg) rotateZ(-28deg); filter: drop-shadow(0 1.5em 0.75em rgba(40, 22, 4, 0.6)); }
 .map-info { position: absolute; inset: auto 0 0; padding: 4em 1.25em 1.25em; background: linear-gradient(transparent, rgba(12, 10, 8, 0.92) 55%); }
 .map-info small { display: block; color: #f0dcbc; }
 .map-info strong { display: block; font-size: 2em; line-height: 1.15; }
@@ -26,6 +26,26 @@
 .map-pick { margin-top: 0.75em; }
 .map-pick .btn { background: rgba(255, 255, 255, 0.16); }
 .map-pick .btn.on { background: #e9eced; color: var(--ink); }
+/* Trzecia kolumna: ranga i wyzwania. W wąskim oknie zjeżdża pod mapę. */
+@media (max-width: 1080px) {
+  .m-cols { grid-template-columns: 19em minmax(0, 45em); grid-template-rows: minmax(16em, 1fr) auto; }
+  .m-side { grid-row: 1 / span 2; grid-column: 2; }
+  .m-prog { grid-row: 2; grid-column: 1; }
+}
+.m-prog { display: flex; flex-direction: column; gap: 1.125em; }
+.goals { padding: 0.75em 0.875em 0.625em; background: rgba(16, 20, 25, 0.86); border-radius: 0.1875em; }
+.goals + .goals { margin-top: 0.5em; }
+.goals header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.5em; }
+.goals header .dim { font-size: max(0.8125em, 11px); }
+.goal { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.75em; min-height: 2.75em; padding: 0.25em 0 0.4375em; line-height: 1.25; }
+.goal b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.goal i { position: absolute; left: 0; right: 0; bottom: 0; height: 0.1875em; background: linear-gradient(90deg, var(--t) var(--p), rgba(255, 255, 255, 0.14) 0); }
+.goal.done { color: var(--dim); }
+.goal.done i { background: var(--go); }
+.goal .ico { width: 1.25em; height: 1.25em; flex: none; color: var(--go); }
+.goals footer { display: flex; align-items: center; gap: 0.5em; margin-top: 0.625em; font-size: max(0.8125em, 11px); color: var(--dim); }
+.goals footer .ico { width: 1.25em; height: 1.25em; color: var(--t); }
+.goals.all footer { color: var(--text); }
 .m-side { display: flex; flex-direction: column; gap: 1.125em; }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5em; }
 .mode { pointer-events: auto; cursor: pointer; display: grid; grid-template-columns: 1.5em 1fr; column-gap: 0.625em; align-content: start; min-height: 4.75em; padding: 0.625em 0.75em; border: 0; border-radius: 0.1875em; text-align: left; color: var(--text); background: rgba(16, 20, 25, 0.86); transition: background 0.12s; }

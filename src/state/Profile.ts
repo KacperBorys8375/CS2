@@ -5,6 +5,7 @@ import type { Rng } from '../engine/math';
 import type { Loadout } from '../weapons/Skins';
 import { GUNS, isGun, type WeaponId } from '../weapons/WeaponDefs';
 import { blindness, type Combatant } from './Combatant';
+import { SPANS, advance, freshProgress, syncProgress, type Done, type Progress, type Step } from './Challenges';
 import { cleanLoot, openCrate, owns, reward, startLoot, unlock, type CrateKind, type Drop, type Loot, type Reward } from './Crates';
 import type { Match } from './Match';
 import { MEDALS, Streaks, type MedalCount, type MedalId } from './Medals';
@@ -70,6 +71,8 @@ export interface ProfileData {
   /** Medale za serie; w serii liczy się tylko najlepszy. */
   medals: MedalCount;
   recent: MatchRecord[];
+  /** Postęp wyzwań z bieżącego dnia i tygodnia. */
+  challenges: Progress;
   /** Skrzynki, części i odblokowany wygląd. */
   loot: Loot;
 }
@@ -77,7 +80,7 @@ export interface ProfileData {
 const KEY = 'strefa13.profile';
 const RECENT = 12;
 const empty = (): ProfileData => ({
-  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, medals: {}, recent: [], loot: startLoot([], 1, 0),
+  xp: 0, matches: 0, wins: 0, rounds: 0, kills: 0, deaths: 0, assists: 0, headshots: 0, damage: 0, mvps: 0, plants: 0, defuses: 0, bestKills: 0, bestWave: 0, guns: {}, feats: {}, medals: {}, recent: [], challenges: freshProgress(), loot: startLoot([], 1, 0),
 });
 
 const TITLES = ['Rekrut', 'Szeregowy', 'Kapral', 'Plutonowy', 'Sierżant', 'Chorąży', 'Porucznik', 'Kapitan', 'Major', 'Pułkownik', 'Generał'];
@@ -114,6 +117,7 @@ export class Profile {
   medals: MedalCount = {};
   onFeat: (id: FeatId) => void = () => {};
   onMedal: (id: MedalId) => void = () => {};
+  onChallenge: (done: Done) => void = () => {};
   /** Ubyło skrzynek do otwarcia. */
   onCrates: () => void = () => {};
   private match: Match | null = null;
@@ -124,9 +128,11 @@ export class Profile {
   private alone = 0;
   private lastNade = { weapon: '', at: -10 };
   private base: Combatant['stats'] | null = null;
+  /** Skrzynki za wyzwania skończone w tym meczu; należą się od razu, a ekran końca tylko je pokazuje. */
+  private bonus: Reward[] = [];
 
   /** `worn` to wyposażenie i zestawy gracza: przy pierwszym uruchomieniu ze skrzynkami trafiają do kolekcji. */
-  constructor(private readonly storage: Storage | null, worn: readonly (Loadout | null)[] = []) {
+  constructor(private readonly storage: Storage | null, worn: readonly (Loadout | null)[] = [], private readonly clock: () => number = Date.now) {
     let loot: Loot | null = null;
     try {
       const raw = JSON.parse(storage?.getItem(KEY) ?? '{}') as Record<string, unknown>;
@@ -141,6 +147,7 @@ export class Profile {
     } catch {
       // Uszkodzony zapis: zaczynamy od nowa.
     }
+    syncProgress(this.data.challenges, clock());
     const { level } = this.rank, { featCount } = this;
     this.data.loot = loot ?? startLoot(worn, level, featCount);
     // Po częściowo uszkodzonym zapisie dorobek mógł zmaleć, a skrzynki za odrabiany nadal się należą.
@@ -212,11 +219,35 @@ export class Profile {
     this.give(MEDALS[id].xp - (from ? MEDALS[from].xp : 0));
   }
 
+  /** Postęp po ewentualnej zmianie dnia: menu może stać otwarte przez północ. */
+  get challenges(): Progress {
+    syncProgress(this.data.challenges, this.clock());
+    return this.data.challenges;
+  }
+
+  private step(step: Step): void {
+    const done = advance(this.data.challenges, step, this.clock());
+    for (const d of done) {
+      const { xp, better } = SPANS[d.span];
+      // Trudność botów niczego tu nie mnoży, bo cel jest ten sam dla wszystkich.
+      this.data.xp += xp;
+      this.gained += xp;
+      if (d.all) {
+        this.data.loot[better ? 'better' : 'plain']++;
+        this.bonus.push({ why: 'challenge', better });
+        this.onCrates();
+      }
+      this.onChallenge(d);
+    }
+    if (done.length) this.save();
+  }
+
   /** Podpina się pod mecz gracza; strzelnica i oglądanie botów się nie liczą. */
   bind(match: Match): void {
     this.close();
     this.gained = 0;
     this.earned = [];
+    this.bonus = [];
     this.medals = {};
     if (match.mode.id === 'training') return;
     this.match = match;
@@ -241,9 +272,14 @@ export class Profile {
       if (e.assist === me) {
         this.data.assists++;
         this.give(XP.assist);
+        this.step({ on: 'assist' });
       }
       if (e.attacker === me && e.victim !== me && e.victim.team !== me.team) this.onKill(match, me, e);
       this.watchClutch(match, me);
+    });
+    bus.on('hurt', (e) => {
+      const me = player();
+      if (me && e.attacker === me && e.victim.team !== me.team && e.damage > 0) this.step({ on: 'damage', n: Math.round(e.damage) });
     });
     bus.on('roundStart', () => {
       this.roundKills = this.alone = 0;
@@ -256,11 +292,13 @@ export class Profile {
       this.data.rounds++;
       if (winner === me.team) {
         this.give(XP.round);
+        this.step({ on: match.mode.waves ? 'wave' : 'round' });
         if (this.alone >= 3 && me.alive) this.feat('clutch');
       }
       if (mvp && (mvp === me || mvp === match.me)) {
         this.data.mvps++;
         this.give(XP.mvp);
+        this.step({ on: 'mvp' });
       }
       this.save();
     });
@@ -268,11 +306,13 @@ export class Profile {
       if (who !== match.human) return;
       this.data.plants++;
       this.give(XP.bomb);
+      this.step({ on: 'bomb' });
     });
     bus.on('bombDefused', ({ who }) => {
       if (who !== match.human) return;
       this.data.defuses++;
       this.give(XP.bomb);
+      this.step({ on: 'bomb' });
       if (match.bomb.explodeAt - match.now < 2) this.feat('defuse');
     });
     bus.on('matchEnd', ({ winner }) => this.finish(match, winner === null ? null : winner === match.human?.team, winner !== null, true));
@@ -285,7 +325,11 @@ export class Profile {
     this.roundKills++;
     this.give(XP.kill + (e.headshot ? XP.head : 0));
     const won = this.streaks?.kill(match.now, match.team(me.team === 'T' ? 'CT' : 'T').length) ?? [];
-    for (const { id, from } of won) this.medal(id, from);
+    for (const { id, from } of won) {
+      this.medal(id, from);
+      this.step({ on: 'medal', id });
+    }
+    this.step({ on: 'kill', weapon: w, head: e.headshot, wall: e.wallbang });
     if (won.length) this.onMedal(won[won.length - 1].id);
     if (w !== 'bomb' && w !== 'fall') data.guns[w] = (data.guns[w] ?? 0) + 1;
     if (e.headshot) data.headshots++;
@@ -345,8 +389,9 @@ export class Profile {
       at: Date.now(), mode: match.mode.id, map: match.map.id, won, mine, theirs, kills, deaths: s.deaths - this.base.deaths, assists: s.assists - this.base.assists,
     });
     data.recent.length = Math.min(data.recent.length, RECENT);
+    if (ended) this.step({ on: 'match', mode: match.mode.id, won: won === true, difficulty: match.config.difficulty });
     // Poziomy i osiągnięcia z meczu przerwanego czekają na następny dograny.
-    if (ended) this.earned = reward(data.loot, this.rank.level, this.featCount, match.mode.waves ? Math.floor(mine / BOSS_EVERY) : Number(won === true));
+    if (ended) this.earned = reward(data.loot, this.rank.level, this.featCount, match.mode.waves ? Math.floor(mine / BOSS_EVERY) : Number(won === true)).concat(this.bonus);
     this.save();
   }
 

@@ -655,6 +655,13 @@ export function recipes(): [SoundId, () => Float32Array][] {
   // Kliknięcie krótkofalówki: otwarcie kanału i krótki szum.
   r.push(['ui_radio', () => { const d = buf(0.12); click(d, 0, 2100, 0.7, 0.01); click(d, 0.055, 1500, 0.5, 0.03); return normalize(d, 0.3); }]);
   r.push(['ui_ping', () => tone([1320, 1980], 0.22, 0.07, 'sine', 0.3)]);
+  // Wyzwanie: dwa jasne dzwonki w górę.
+  r.push(['ui_challenge', () => {
+    const d = buf(0.8);
+    modes(d, 0, [[784, 0.16, 0.5], [1568, 0.1, 0.2]]);
+    modes(d, 0.12, [[1175, 0.26, 0.6], [2350, 0.16, 0.22], [3525, 0.08, 0.08]]);
+    return normalize(d, 0.4);
+  }]);
   // Medale za serie: każdy następny ma wyższy akord, dłuższy ogon i mocniejsze uderzenie.
   MEDAL_CHORDS.forEach((chord, i) => r.push([`ui_medal_${i + 2}`, () => {
     const d = buf(0.6 + i * 0.28);
