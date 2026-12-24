@@ -77,7 +77,7 @@ try {
     check('drugi gracz widzi skin, stan i licznik', pistol === '5,1243,karambit,2', pistol);
     check('faza zakupów się kończy', await a.until(`game.match.phase==='live'`, 15000));
     const p0 = await b.js(pos(ida));
-    await a.js(`(()=>{window.__worst=0;window.__bump=0;let near=-9;const m=game.match,t=m.tick.bind(m);m.tick=(d)=>{t(d);const h=m.human;if(m.combatants.some(c=>c!==h&&c.alive&&c.body.pos.distanceTo(h.body.pos)<1.3))near=m.now;if(m.now-near>.4)__worst=Math.max(__worst,m.correction);else __bump=Math.max(__bump,m.correction)}})()`);
+    await a.js(`(()=>{window.__worst=0;window.__bump=0;let near=-9;const m=game.match,lag=()=>game.net.rtt/1000+m.delay,t=m.tick.bind(m);m.tick=(d)=>{t(d);const h=m.human;if(m.combatants.some(c=>c!==h&&c.alive&&c.body.pos.distanceTo(h.body.pos)<1.3+6*lag()))near=m.now;if(m.now-near>.4+lag())__worst=Math.max(__worst,m.correction);else __bump=Math.max(__bump,m.correction)}})()`);
     await a.key('KeyW', 'w', true);
     await sleep(1200);
     await a.key('KeyW', 'w', false);

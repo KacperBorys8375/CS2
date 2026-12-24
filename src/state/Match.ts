@@ -782,12 +782,12 @@ export class Match implements SimContext {
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) this.pushApart(list[i], list[j], true);
   }
 
-  /** `both` = false: ustępuje tylko `p` (przewidywanie u klienta, gdzie inni są odtwarzani z serwera). */
-  protected pushApart(p: Combatant, q: Combatant, both: boolean): void {
-    if (!p.alive || !q.alive || Math.abs(p.body.pos.y - q.body.pos.y) > 1.3) return;
+  /** `both` = false: ustępuje tylko `p` (przewidywanie u klienta, gdzie inni są odtwarzani z serwera, a `at` to ich przewidywane miejsce). */
+  protected pushApart(p: Combatant, q: Combatant, both: boolean, at: Vector3 = q.body.pos): void {
+    if (!p.alive || !q.alive || Math.abs(p.body.pos.y - at.y) > 1.3) return;
     const min = HULL_RADIUS * 2 - 0.06;
-    let dx = q.body.pos.x - p.body.pos.x;
-    let dz = q.body.pos.z - p.body.pos.z;
+    let dx = at.x - p.body.pos.x;
+    let dz = at.z - p.body.pos.z;
     const d = Math.hypot(dx, dz);
     if (d >= min) return;
     if (d < 1e-4) {

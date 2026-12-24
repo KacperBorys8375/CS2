@@ -78,6 +78,24 @@ describe('multiplayer', () => {
     expect(at(a.match!, me).body.pos.distanceTo(me.body.pos)).toBeLessThan(1.2);
   });
 
+  it('kolega, który wpada na gracza, nie szarpie jego obrazem mimo 100 ms opóźnienia', () => {
+    const { net, a, me } = duel({ lag: 0.05, jitter: 0 });
+    quiet(net);
+    const s = net.server;
+    const mate = s.combatants.find((c) => c.team === me.team && !c.human)!;
+    // Bot biegnie prosto przez stojącego gracza.
+    mate.body.pos.copy(me.body.pos);
+    mate.body.pos.z += 3;
+    s.director.command = (c: Combatant) => (c === mate ? { ...createCmd(), forward: 1, yaw: 0 } : createCmd());
+    const from = me.body.pos.clone();
+    let worst = 0;
+    a.before = (m) => (worst = Math.max(worst, m.correction));
+    net.run(1.5);
+    console.log(`popchnięty o ${me.body.pos.distanceTo(from).toFixed(2)} m, najgorsza korekta ${(worst * 1000).toFixed(0)} mm`);
+    expect(me.body.pos.distanceTo(from)).toBeGreaterThan(0.1);
+    expect(worst).toBeLessThan(0.05);
+  });
+
   it('strzał u gracza i na serwerze trafia w ten sam punkt', () => {
     const { net, a, me } = duel({ lag: 0.05, jitter: 0 });
     quiet(net);

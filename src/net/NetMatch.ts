@@ -31,6 +31,8 @@ interface Frame {
 }
 
 const PENDING_MAX = 96;
+/** Dalej w przód nie zgadujemy ruchu innych zawodników (s): zdążą skręcić. */
+const FORESEE_MAX = 0.2;
 const SNAP_TIME = SNAP_EVERY * TICK;
 /** Zwłoka odtwarzania pozostałych graczy: dwie migawki plus zapas na nierówne łącze. */
 const DELAY_MIN = SNAP_TIME * 2;
@@ -41,6 +43,7 @@ const TELEPORT = 3;
 const AT_ONCE: ReadonlySet<EventName> = new Set<EventName>(['roundStart', 'roundLive', 'roundEnd', 'halfTime', 'matchEnd', 'bombPlanted', 'bombDefused', 'bombExploded']);
 
 const v = new Vector3();
+const w = new Vector3();
 
 export class NetMatch extends Match {
   override readonly step = TICK;
@@ -251,8 +254,17 @@ export class NetMatch extends Match {
     return this.latest!.now + (i + 1) * TICK;
   }
 
+  /** Gdzie zawodnik będzie na serwerze po `ahead` sekundach od ostatniej migawki. Na ekranie widać go z opóźnieniem, więc odpychanie od tamtego miejsca szarpało obrazem. */
+  private foresee(c: Combatant, ahead: number, out: Vector3): Vector3 {
+    const { pub } = this.latest!;
+    const at = c.id * PUBLIC.length;
+    const t = Math.min(ahead, FORESEE_MAX) / POS_SCALE;
+    return out.set(pub[at] / POS_SCALE + pub[at + MOTION] * t, pub[at + 1] / POS_SCALE, pub[at + 2] / POS_SCALE + pub[at + MOTION + 2] * t);
+  }
+
   private predict(me: Combatant, p: NetCmd, again: boolean): void {
-    this.now = this.execTime(this.pending.indexOf(p));
+    const i = this.pending.indexOf(p);
+    this.now = this.execTime(i);
     this.cmdRng.reseed(cmdSeed(me.id, p.seq));
     me.prevPos.copy(me.body.pos);
     me.prevHeight = me.body.height;
@@ -260,7 +272,7 @@ export class NetMatch extends Match {
     const holes = this.grenades.holes.length;
     this.runCommand(me, p.cmd, TICK, this.phase === 'freeze' && this.now < this.phaseEnd);
     if (again) this.grenades.holes.length = Math.min(holes, this.grenades.holes.length);
-    for (const o of this.combatants) if (o !== me) this.pushApart(me, o, false);
+    for (const o of this.combatants) if (o !== me && o.alive) this.pushApart(me, o, false, this.foresee(o, (i + 1) * TICK, w));
   }
 
   private command(dt: number): void {
