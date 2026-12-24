@@ -12,7 +12,7 @@ export const CROUCH_HEIGHT = 1.37;
 const EYE_BELOW_TOP = 0.2;
 export const STEP_HEIGHT = 0.46;
 
-const GRAVITY = 800 * U;
+export const GRAVITY = 800 * U;
 export const JUMP_SPEED = 302 * U;
 const FRICTION = 5.2;
 const STOP_SPEED = 80 * U;

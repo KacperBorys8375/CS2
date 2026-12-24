@@ -1,7 +1,7 @@
 /** Granaty: lot z odbiciami, HE, flash, dym i ogień. Kształt dymu i ognia liczą SmokeVolume i Fire. */
 import { Vector3 } from 'three';
 import { clamp, dirFromAngles } from '../engine/math';
-import { U } from '../physics/PlayerMovement';
+import { GRAVITY, JUMP_SPEED, U } from '../physics/PlayerMovement';
 import { SOLID_PLAYER, SOLID_SIGHT, createTrace, type CollisionWorld } from '../physics/CollisionWorld';
 import { eyePos, type Combatant } from '../state/Combatant';
 import type { SimContext } from '../state/Sim';
@@ -29,6 +29,10 @@ const FLASH_TABLE: readonly [number, number, number][] = [[53, 1.88, 4.87], [72,
 /** Od tylu metrów flash zaczyna słabnąć i na takiej odległości przestaje działać. */
 const FLASH_NEAR = 6;
 const FLASH_FAR = 70;
+/** Butelka pęknięta w locie leje płonącą benzynę na ziemię, jeśli ta jest najwyżej tyle metrów niżej. */
+const AIR_SPILL = 7;
+/** Przez tyle sekund po wybiciu rzut z wyskoku wychodzi zawsze tak samo. */
+const JUMP_THROW = 0.12;
 const MAX_HOLES = 24;
 /** Która część wzrostu jest odsłonięta i jaki ułamek obrażeń HE wtedy dochodzi. */
 const EXPOSED: readonly [number, number][] = [[0.6, 1], [0.89, 0.7], [0.12, 0.5]];
@@ -86,8 +90,9 @@ export class GrenadeSystem {
   }
 
   throw(ctx: SimContext, who: Combatant, kind: NadeId, power: number): Projectile {
-    release(ctx.world, eyePos(who, eye), who.yaw, who.pitch, power);
-    const vel = GrenadeSystem.throwVelocity(who.yaw, who.pitch, power, who.body.vel, new Vector3());
+    steady(who);
+    release(ctx.world, eye, who.yaw, who.pitch, power);
+    const vel = GrenadeSystem.throwVelocity(who.yaw, who.pitch, power, pace, new Vector3());
     const p: Projectile = {
       id: this.nextId++,
       kind,
@@ -191,15 +196,13 @@ export class GrenadeSystem {
 
   private shatter(ctx: SimContext, p: Projectile): void {
     b.copy(p.pos);
-    b.y -= 1.2;
+    b.y -= AIR_SPILL;
     ctx.world.raycast(p.pos, b, SOLID_PLAYER, tr);
-    if (tr.fraction >= 1 && !tr.startSolid) {
-      ctx.bus.emit('fireFizzle', { pos: p.pos.clone() });
-      return;
-    }
-    // Butelka wpadła w dym — nie ma się co zapalić.
-    if (this.smokeDensityAt(a.copy(p.pos).setY(p.pos.y + 0.35)) > 0.3) ctx.bus.emit('fireFizzle', { pos: p.pos.clone() });
-    else this.fire.ignite(ctx, p.owner, p.id, p.pos);
+    const floor = tr.startSolid ? p.pos : tr.fraction < 1 && tr.normal.y > 0.7 ? tr.end : null;
+    const high = floor !== null && p.pos.y - floor.y > 1.2;
+    // Za wysoko nad ziemią albo w dymie nie ma się co zapalić. Pęknięcie w powietrzu słychać tam, gdzie butelka była.
+    if (!floor || high || this.smokeDensityAt(a.copy(floor).setY(floor.y + 0.35)) > 0.3) ctx.bus.emit('fireFizzle', { pos: p.pos.clone() });
+    if (floor && this.smokeDensityAt(a.copy(floor).setY(floor.y + 0.35)) <= 0.3) this.fire.ignite(ctx, p.owner, p.id, floor);
   }
 
   /** Wybuch rozwiewa dym w promieniu `r`. */
@@ -324,6 +327,21 @@ export class GrenadeSystem {
   }
 }
 
+const pace = new Vector3();
+/**
+ * Skąd i z jaką prędkością własną rzuca zawodnik (wynik w `eye` i `pace`). Tuż po wybiciu liczy się chwila oderwania od ziemi,
+ * a nie dokładny moment puszczenia przycisku. Dzięki temu rzut z wyskoku da się powtórzyć, jak w CS2.
+ */
+function steady(who: Combatant): void {
+  const { vel, onGround } = who.body;
+  eyePos(who, eye);
+  pace.copy(vel);
+  const t = (JUMP_SPEED - vel.y) / GRAVITY;
+  if (onGround || t < -0.001 || t > JUMP_THROW) return;
+  eye.y -= JUMP_SPEED * t - (GRAVITY * t * t) / 2;
+  pace.y = JUMP_SPEED;
+}
+
 /** Miejsce, w którym granat opuszcza rękę (wynik w `tr.end`); im słabszy rzut, tym niżej. */
 function release(world: CollisionWorld, from: Vector3, yaw: number, pitch: number, power: number): void {
   dirFromAngles(yaw, pitch, look);
@@ -392,9 +410,10 @@ export function predictThrow(
 
 /** Tor rzutu, jaki wyszedłby w tej chwili z ręki; zwraca liczbę zapisanych punktów. Ostatni to miejsce wybuchu. */
 export function previewThrow(world: CollisionWorld, who: Combatant, kind: NadeId, power: number, out: Vector3[]): number {
-  release(world, eyePos(who, eye), who.yaw, who.pitch, power);
+  steady(who);
+  release(world, eye, who.yaw, who.pitch, power);
   simPos.copy(tr.end);
-  GrenadeSystem.throwVelocity(who.yaw, who.pitch, power, who.body.vel, simVel);
+  GrenadeSystem.throwVelocity(who.yaw, who.pitch, power, pace, simVel);
   const { fuse } = NADES[kind];
   const rolls = kind === 'smoke' || kind === 'decoy';
   let n = 0;

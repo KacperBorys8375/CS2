@@ -127,7 +127,7 @@ export const SHOP: ShopItem[] = [
   { id: 'flash', name: 'Flashbang', category: 'nades', team: 'both', desc: 'Oślepia (maks. 2)' },
   { id: 'smoke', name: 'Granat dymny', category: 'nades', team: 'both', desc: 'Zasłona dymna 18 s' },
   { id: 'molotov', name: 'Koktajl Mołotowa', category: 'nades', team: 'T', desc: 'Podpala teren na 7 s' },
-  { id: 'molotov', name: 'Granat zapalający', category: 'nades', team: 'CT', desc: 'Rozlewa się od razu, pali 5,5 s' },
+  { id: 'molotov', name: 'Granat zapalający', category: 'nades', team: 'CT', desc: 'Rozlewa się od razu, pali 7 s' },
   { id: 'decoy', name: 'Granat pozorujący', category: 'nades', team: 'both', desc: 'Udaje strzały Twojej broni' },
 ];
 

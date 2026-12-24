@@ -285,7 +285,7 @@ describe('ogień', () => {
     drop(p.m, 'molotov', x, z, y);
     return p;
   };
-  it('koktajl T rozlewa się powoli i pali 7 s, granat CT od razu zajmuje mniejszy obszar na 5,5 s', () => {
+  it('koktajl T rozlewa się powoli, granat CT od razu zajmuje mniejszy obszar, a oba palą 7 s', () => {
     const widest = (team: Team, after: number): { cells: number; r: number; end: number } => {
       const { m } = puppetMatch();
       run(m, 0.2);
@@ -297,7 +297,7 @@ describe('ogień', () => {
     expect(widest('CT', 0.25).cells).toBe(widest('CT', 2).cells);
     expect(widest('T', 0.25).cells).toBeLessThan(widest('T', 2).cells / 2);
     expect(widest('T', 2).r).toBeGreaterThan(widest('CT', 2).r + 0.6);
-    expect([widest('T', 1).end, widest('CT', 1).end]).toEqual([7, 5.5]);
+    expect([widest('T', 1).end, widest('CT', 1).end]).toEqual([7, 7]);
   });
   it('rozlewa się po podłodze w swoim promieniu i gaśnie po czasie', () => {
     const { m } = lit(49.5, 40);
@@ -384,7 +384,7 @@ describe('ogień', () => {
     expect(m.grenades.fires.length).toBe(0);
     expect(fizzled).toBe(1);
   });
-  it('butelka pęka przy pierwszym kontakcie z ziemią, a w powietrzu po 2 s', () => {
+  it('butelka pęka o ziemię albo po 2 s w powietrzu i wtedy ogień spada na ziemię, chyba że jest za wysoko', () => {
     const { m } = puppetMatch();
     run(m, 0.2);
     const seen: string[] = [];
@@ -396,10 +396,53 @@ describe('ogień', () => {
     run(m, 1.4);
     expect(seen).toEqual(['fire']);
     const q = m.grenades.throw(m, m.team('T')[0], 'molotov', 1);
-    q.pos.copy(at(49.5, 5, 40));
-    q.vel.set(0, 9, 0);
+    q.pos.copy(at(49.5, 4, 40));
+    q.vel.set(0, 8, 0);
     run(m, 2.1);
-    expect(seen).toEqual(['fire', 'fizzle']);
+    expect(seen).toEqual(['fire', 'fizzle', 'fire']);
+    expect(m.grenades.fires[1].pos.y).toBeCloseTo(map.groundAt(1.5, -8), 1);
+    const r = m.grenades.throw(m, m.team('T')[0], 'molotov', 1);
+    r.pos.copy(at(49.5, 12, 40));
+    r.vel.set(0, 0, 0);
+    r.born = m.now - 1.95;
+    run(m, 0.1);
+    expect(seen).toEqual(['fire', 'fizzle', 'fire', 'fizzle']);
+  });
+  it('stanie w ogniu boli coraz bardziej', () => {
+    const { m } = lit(49.5, 40);
+    run(m, 1.5);
+    const ct = m.team('CT')[0];
+    ct.hp = 100;
+    ct.armor = 0;
+    place(ct, 49.5, 40);
+    const lost: number[] = [];
+    for (let k = 0; k < 5; k++) {
+      const was = ct.hp;
+      run(m, 0.2);
+      place(ct, 49.5, 40);
+      lost.push(was - ct.hp);
+    }
+    expect(lost[0]).toBeGreaterThan(0);
+    expect(lost[4]).toBeGreaterThan(lost[1]);
+    expect(lost[1]).toBeGreaterThanOrEqual(lost[0]);
+  });
+  it('rzut z wyskoku ląduje w tym samym miejscu, niezależnie od chwili puszczenia przycisku', () => {
+    const land = (wait: number): Vector3 => {
+      const { m, script } = puppetMatch();
+      run(m, 0.2);
+      const t = m.team('T')[0];
+      place(t, 49.5, 58, 0, map.groundAt(1.5, 10));
+      run(m, 0.3);
+      script.set(t.id, { jump: true });
+      for (let k = 0; k < wait; k++) m.tick(1 / 64);
+      expect(t.body.onGround).toBe(false);
+      const p = m.grenades.throw(m, t, 'smoke', 1);
+      while (m.grenades.projectiles.length) m.tick(1 / 64);
+      return p.pos;
+    };
+    const first = land(1);
+    for (const wait of [3, 5, 7]) expect(land(wait).distanceTo(first), `po ${wait} tickach`).toBeLessThan(0.05);
+    expect(land(16).distanceTo(first)).toBeGreaterThan(0.5);
   });
 });
 

@@ -6,10 +6,10 @@ import { U } from '../physics/PlayerMovement';
 import type { Combatant } from '../state/Combatant';
 import type { SimContext } from '../state/Sim';
 
-/** Koktajl T pali się dłużej i szerzej, ale rozlewa się powoli; granat CT od razu zajmuje cały swój obszar. */
+/** Oba palą 7 s. Koktajl T sięga dalej, ale rozlewa się powoli; granat CT od razu zajmuje cały swój, mniejszy obszar. */
 export const FIRE: Record<Team, { time: number; radius: number; spread: number }> = {
   T: { time: 7, radius: 150 * U, spread: 1.8 },
-  CT: { time: 5.5, radius: 110 * U, spread: 0.18 },
+  CT: { time: 7, radius: 110 * U, spread: 0.18 },
 };
 export const FIRE_CELL = 0.5;
 /** Pełna moc w HP/s; ogień dochodzi do niej po `RAMP` s stania w płomieniach. */
@@ -29,7 +29,7 @@ export interface FireCell {
 export interface Fire {
   id: number;
   owner: Combatant;
-  /** Strona rzucającego w chwili zapłonu: od niej zależą czas i zasięg. */
+  /** Strona rzucającego w chwili zapłonu: od niej zależą zasięg i tempo. */
   team: Team;
   pos: Vector3;
   start: number;
