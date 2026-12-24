@@ -13,6 +13,7 @@ export const RANGES = {
   hop: [40, 494, 4.6],
   /** Przeładowanie, podniesienie i wyciągnięcie broni, zawleczka, rzut. */
   mech: [60, 1100, 4.6],
+  hush: [30, 500, 4],
   scope: [40, 597, 3],
   /** Ostatnie naboje w magazynku. */
   low: [60, 1100, 3.2],

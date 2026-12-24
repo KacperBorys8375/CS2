@@ -74,7 +74,7 @@ const KEYS: [string, [string[], string][]][] = [
   ['Walka', [
     [['LPM'], 'Strzał, cięcie nożem, rzut granatem'],
     [['PPM'], 'Luneta, tryb serii, pchnięcie, podrzut granatu'],
-    [['R'], 'Przeładowanie'],
+    [['R'], 'Przeładowanie (przytrzymaj: ciche, ale dwa razy wolniejsze)'],
     [['1', '2', '3'], 'Broń główna, pistolet, nóż i Zeus'],
     [['4', '5'], 'Granaty, bomba'],
     [['6', '7', '8'], 'Granat HE, flash, dymny'],

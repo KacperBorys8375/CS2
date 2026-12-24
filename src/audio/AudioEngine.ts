@@ -60,6 +60,17 @@ const MAX_VOICES = 44;
 const DECOY_UP = 1.3;
 const SPEED_OF_SOUND = 340;
 
+interface Foley {
+  weapon: GunId;
+  steps: readonly FoleyStep[];
+  rate: number;
+  next: number;
+  /** Początek i długość w czasie meczu. */
+  start: number;
+  len: number;
+  quiet: boolean;
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   /** Pogłos otwartej przestrzeni i tunelu. */
@@ -80,7 +91,10 @@ export class AudioEngine {
   private worldGain = 1;
   private readonly ear = new Vector3();
   private local: Combatant | null = null;
-  private reloadTimers: number[] = [];
+  private timers: number[] = [];
+  private match: Match | null = null;
+  /** Trwające przeładowania: kroki odgłosów zgrane z postępem, a nie z zegarem, bo tempo może się zmienić w połowie. */
+  private readonly foley = new Map<Combatant, Foley>();
   /** Czy paralizator słuchacza był naładowany przy ostatnim sprawdzeniu. */
   private charged = true;
   /** Pętle ognisk: klucz to id ognia. */
@@ -200,7 +214,27 @@ export class AudioEngine {
     if (this.ctx && this.world) this.world.gain.setTargetAtTime(v, this.ctx.currentTime, 0.08);
   }
 
+  /** Odtwarza kroki przeładowań, których czas właśnie nadszedł. */
+  private runFoley(): void {
+    const { match } = this;
+    if (!match) return;
+    for (const [c, f] of this.foley) {
+      const k = (match.now - f.start) / f.len;
+      const step = f.steps[f.next];
+      // Przerwane przeładowanie (zmiana broni, śmierć) nie może grać dalej.
+      if (!step || !c.alive || activeGun(c)?.id !== f.weapon || (step[0] <= 1 && k < 1 && c.arms.reloadEnd === 0)) {
+        this.foley.delete(c);
+        continue;
+      }
+      if (k < step[0]) continue;
+      f.next++;
+      const [, id, pace = f.rate, level = 1] = step;
+      this.play(id, { pos: this.at(c), gain: (c === this.local ? 0.75 : 0.9) * level * (f.quiet ? 0.35 : 1), range: f.quiet ? 'hush' : 'mech', rate: f.quiet ? pace * 0.9 : pace });
+    }
+  }
+
   setListener(pos: Vector3, yaw: number, local: Combatant | null): void {
+    this.runFoley();
     this.ear.copy(pos);
     this.local = local;
     const taser = local?.arms.taser;
@@ -402,9 +436,15 @@ export class AudioEngine {
   // --- zdarzenia meczu --------------------------------------------------------
 
   /** Podpina dźwięki pod mecz. Subskrypcje giną razem z `match.dispose()`. */
+  /** Miejsce odgłosu postaci; własne grają bez miejsca, prosto w uszy. */
+  private at(c: Combatant): Vector3 | undefined {
+    return c === this.local ? undefined : eyePos(c, new Vector3());
+  }
+
   bind(match: Match): void {
+    this.match = match;
     const bus = match.bus;
-    const at = (c: Combatant): Vector3 | undefined => (c === this.local ? undefined : eyePos(c, new Vector3()));
+    const at = (c: Combatant): Vector3 | undefined => this.at(c);
     const near = (c: Combatant): boolean => c === this.local || c.body.pos.distanceTo(this.ear) < MECH_REACH;
     const pick = (n: number): number => Math.floor(Math.random() * n);
 
@@ -482,8 +522,7 @@ export class AudioEngine {
     bus.on('reload', (e) => {
       if (!near(e.who)) return;
       const c = e.who;
-      const start = c.arms.reloadStart;
-      const len = c.arms.reloadEnd - start;
+      const len = c.arms.reloadEnd - c.arms.reloadStart;
       const def = GUNS[e.weapon];
       const g = activeGun(c);
       // Strzelba: jeden nabój na zdarzenie, a po ostatnim przeładowanie zamka.
@@ -495,15 +534,15 @@ export class AudioEngine {
         : def.kind === 'shotgun' ? [[0.2, 'magout'], [0.58, 'magin'], [0.79, 'pump']]
         : [[0.2, 'magout'], [0.58, 'magin'], [0.8, def.kind === 'pistol' ? 'slide' : def.kind === 'sniper' && !def.auto ? 'boltup' : 'bolt']]);
       const rate = def.kind === 'pistol' ? 1.14 : def.kind === 'smg' ? 1.06 : def.kind === 'sniper' ? 0.94 : 1;
-      for (const [k, id, pace = rate, level = 1] of steps) {
-        const h = window.setTimeout(() => {
-          this.reloadTimers.splice(this.reloadTimers.indexOf(h), 1);
-          // Przerwane przeładowanie (zmiana broni, śmierć) nie może grać dalej.
-          const live = c.alive && (k > 1 ? activeGun(c)?.id === e.weapon : c.arms.reloadStart === start && c.arms.reloadEnd > 0);
-          if (live) this.play(id, { pos: at(c), gain: (c === this.local ? 0.75 : 0.9) * level, range: 'mech', rate: pace });
-        }, k * len * 1000);
-        this.reloadTimers.push(h);
-      }
+      this.foley.set(c, { weapon: e.weapon, steps, rate, next: 0, start: match.now, len, quiet: false });
+    });
+    bus.on('reloadPace', (e) => {
+      const f = this.foley.get(e.who);
+      if (!f) return;
+      const len = e.who.arms.reloadEnd - e.who.arms.reloadStart;
+      f.start = match.now - ((match.now - f.start) / f.len) * len;
+      f.len = len;
+      f.quiet = e.quiet;
     });
     bus.on('footstep', (e) => {
       const own = e.who === this.local;
@@ -546,10 +585,10 @@ export class AudioEngine {
     bus.on('plantStart', (e) => {
       for (let i = 0; i < 7; i++) {
         const h = window.setTimeout(() => {
-          this.reloadTimers.splice(this.reloadTimers.indexOf(h), 1);
+          this.timers.splice(this.timers.indexOf(h), 1);
           if (e.who.planting > 0) this.play('key', { pos: at(e.who), gain: 0.6, range: 'plant', rate: 0.9 + (i % 3) * 0.12 });
         }, 350 + i * 370);
-        this.reloadTimers.push(h);
+        this.timers.push(h);
       }
     });
     bus.on('bombPlanted', (e) => {
@@ -570,10 +609,10 @@ export class AudioEngine {
     bus.on('roundEnd', (e) => {
       const line = match.rules.waves ? (e.winner === 'CT' ? 'Fala odparta' : 'Drużyna rozbita') : e.winner === 'T' ? 'Terroryści wygrywają' : 'Antyterroryści wygrywają';
       const h = window.setTimeout(() => {
-        this.reloadTimers.splice(this.reloadTimers.indexOf(h), 1);
+        this.timers.splice(this.timers.indexOf(h), 1);
         this.say(line);
       }, e.reason === 'bomb' ? 1800 : 500);
-      this.reloadTimers.push(h);
+      this.timers.push(h);
     });
   }
 
@@ -610,8 +649,9 @@ export class AudioEngine {
 
   /** Kasuje zaplanowane odgłosy przy zmianie meczu. */
   stopTimers(): void {
-    for (const h of this.reloadTimers) clearTimeout(h);
-    this.reloadTimers.length = 0;
+    for (const h of this.timers) clearTimeout(h);
+    this.timers.length = 0;
+    this.foley.clear();
     this.stopLoops();
   }
 

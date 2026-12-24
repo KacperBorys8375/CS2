@@ -20,6 +20,8 @@ export interface GameEvents {
   knife: { who: Combatant; stab: boolean; hit: 'none' | 'wall' | 'flesh' };
   dryFire: { who: Combatant };
   reload: { who: Combatant; weapon: GunId };
+  /** Przejście na ciche przeładowanie albo z powrotem. */
+  reloadPace: { who: Combatant; quiet: boolean };
   draw: { who: Combatant; weapon: WeaponId };
   zoom: { who: Combatant };
   /** Przełączenie trybu ognia (seria albo pojedynczy). */

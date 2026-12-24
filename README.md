@@ -116,7 +116,7 @@ Gra działa na Twoim komputerze, a tunel Cloudflare daje jej tymczasowy adres HT
 | 1 2 3 4 5 | Broń główna, pistolet, nóż i Zeus, granaty, bomba |
 | 6 7 8 9 0 | Granat HE, flash, dymny, zapalający, pozorujący |
 | Q, kółko | Poprzednia broń, przewijanie |
-| R, G, F | Przeładowanie, wyrzucenie broni, obejrzenie broni |
+| R, G, F | Przeładowanie (przytrzymane R: ciche, ale prawie dwa razy wolniejsze), wyrzucenie broni, obejrzenie broni |
 | E | Podłożenie lub rozbrojenie bomby, podniesienie broni, po śmierci przejęcie bota |
 | Z, środkowy przycisk | Rozkazy dla botów, wskazanie miejsca drużynie |
 | B | Sklep: cyfry wybierają kolumnę i przedmiot, F lub F3 kupuje zestaw, R lub F4 powtarza zakup, PPM zwraca |

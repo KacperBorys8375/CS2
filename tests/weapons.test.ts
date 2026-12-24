@@ -75,6 +75,40 @@ describe('obrażenia', () => {
   });
 });
 
+describe('ciche przeładowanie', () => {
+  /** Przeładowanie AK z klawiszem trzymanym do chwili `until`; zwraca czas trwania i zmiany tempa. */
+  const reload = (until: number): { time: number; pace: boolean[] } => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    const g = d.t.arms.primary!;
+    g.ammo = 5;
+    const pace: boolean[] = [];
+    d.m.bus.on('reloadPace', (e) => pace.push(e.quiet));
+    const start = d.m.now;
+    while (g.ammo === 5 && d.m.now < start + 8) {
+      d.script.set(d.t.id, { yaw: 1.2, reload: d.m.now - start < until });
+      d.m.tick(1 / 64);
+    }
+    expect(g.ammo).toBe(30);
+    return { time: d.m.now - start, pace };
+  };
+  it('wciśnięcie klawisza przeładowuje zwykłym tempem, a przytrzymanie prawie dwa razy wolniej', () => {
+    const tap = reload(0.12);
+    expect(tap.pace).toEqual([]);
+    expect(tap.time).toBeCloseTo(GUNS.ak47.reload, 1);
+    const held = reload(9);
+    expect(held.pace).toEqual([true]);
+    expect(held.time).toBeCloseTo(4.73, 0);
+    expect(held.time).toBeGreaterThan(GUNS.ak47.reload * 1.75);
+  });
+  it('puszczenie klawisza w połowie przyspiesza resztę, bez utraty postępu', () => {
+    const half = reload(2);
+    expect(half.pace).toEqual([true, false]);
+    expect(half.time).toBeGreaterThan(GUNS.ak47.reload * 1.2);
+    expect(half.time).toBeLessThan(GUNS.ak47.reload * 1.75);
+  });
+});
+
 describe('strzelba', () => {
   it('wypuszcza 9 śrucin: z bliska zabija, z daleka ledwie drapie, a zdarzenie strzału jest jedno', () => {
     const blast = (dist: number): { dmg: number; shots: number; pellets: number } => {

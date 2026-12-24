@@ -123,11 +123,36 @@ export function startReload(ctx: SimContext, c: Combatant): void {
   beginReload(ctx, c, def);
 }
 
+const reloadTime = (c: Combatant, def: GunDef): number => def.reload * (has(c, 'reload') ? 0.65 : 1);
+
 /** Zegar przeładowania: całego magazynka albo jednego naboju. */
 function beginReload(ctx: SimContext, c: Combatant, def: GunDef): void {
   c.arms.reloadStart = ctx.now;
-  c.arms.reloadEnd = ctx.now + def.reload * (has(c, 'reload') ? 0.65 : 1);
+  c.arms.reloadEnd = ctx.now + reloadTime(c, def);
   ctx.bus.emit('reload', { who: c, weapon: def.id });
+}
+
+/** Ciche przeładowanie z CS2 (wrzesień 2026): przytrzymane R trwa prawie dwa razy dłużej, ale niemal go nie słychać. */
+const QUIET_PACE = 1.915;
+/** Zwykłe wciśnięcie klawisza jest krótsze, więc nie zwalnia przypadkiem. */
+const QUIET_AFTER = 0.2;
+
+/** Tempo widać po długości przeładowania, więc nie potrzebuje osobnego pola w stanie ani w sieci. */
+export function quietReload(c: Combatant): boolean {
+  const g = activeGun(c), a = c.arms;
+  return g !== null && a.reloadEnd > 0 && a.reloadEnd - a.reloadStart > reloadTime(c, GUNS[g.id]) * 1.3;
+}
+
+function paceReload(ctx: SimContext, c: Combatant, def: GunDef, held: boolean): void {
+  const a = c.arms;
+  const quiet = quietReload(c);
+  if (def.shellReload || held === quiet || (held && ctx.now - a.reloadStart < QUIET_AFTER)) return;
+  // Postęp zostaje ten sam, zmienia się tylko tempo reszty.
+  const done = (ctx.now - a.reloadStart) / (a.reloadEnd - a.reloadStart);
+  const len = reloadTime(c, def) * (held ? QUIET_PACE : 1);
+  a.reloadStart = ctx.now - done * len;
+  a.reloadEnd = a.reloadStart + len;
+  ctx.bus.emit('reloadPace', { who: c, quiet: held });
 }
 
 /** Kara celności rośnie od razu do wartości dla postawy, a opada wykładniczo. */
@@ -183,6 +208,7 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
     }
 
     if (cmd.reload && !a.reloadHeld && !busy) startReload(ctx, c);
+    if (a.reloadEnd > 0) paceReload(ctx, c, def, cmd.reload && a.reloadHeld);
 
     if (def.zoom && cmd.attack2 && !a.trigger2Held && ctx.now >= a.readyAt && a.reloadEnd === 0 && !busy) {
       if (a.zoomResume > 0) a.zoomResume = (a.zoomResume + 1) % (def.zoom.levels.length + 1);

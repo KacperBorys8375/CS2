@@ -68,6 +68,7 @@ const EVENTS: Shape = {
   knife: { who: c(who), stab: c(bool), hit: c(knifeHit) },
   dryFire: { who: c(who) },
   reload: { who: c(who), weapon: c(weapon) },
+  reloadPace: { who: c(who), quiet: c(bool) },
   draw: { who: c(who), weapon: c(weapon) },
   zoom: { who: c(who) },
   fireMode: { who: c(who), burst: c(bool) },
@@ -115,7 +116,7 @@ const FIELDS = EVENT_NAMES.map((t) => Object.entries(EVENTS[t]) as unknown as [s
 
 /** Skutki własnych komend gracz widzi od razu z przewidywania, więc serwer mu ich nie odsyła. */
 export const PREDICTED: ReadonlySet<EventName> = new Set<EventName>([
-  'shot', 'impact', 'blood', 'knife', 'dryFire', 'reload', 'draw', 'zoom', 'fireMode', 'cock', 'nadePin', 'nadeThrow', 'footstep', 'jump', 'land', 'plantStart', 'defuseStart', 'buy',
+  'shot', 'impact', 'blood', 'knife', 'dryFire', 'reload', 'reloadPace', 'draw', 'zoom', 'fireMode', 'cock', 'nadePin', 'nadeThrow', 'footstep', 'jump', 'land', 'plantStart', 'defuseStart', 'buy',
 ]);
 
 export interface WireEvent {

@@ -8,6 +8,7 @@ import type { Area, SiteId, Spot, Strategy, Team } from '../map/MapData';
 import { inRect } from '../map/MapData';
 import { SOLID_SIGHT } from '../physics/CollisionWorld';
 import { GUNS, type NadeId } from '../weapons/WeaponDefs';
+import { quietReload } from '../weapons/WeaponSystem';
 import { U } from '../physics/PlayerMovement';
 import { Bot, type Order } from './Bot';
 import { mixDifficulty } from './Difficulty';
@@ -29,6 +30,8 @@ function isSniper(c: Combatant): boolean {
 
 export class BotDirector {
   readonly bots = new Map<number, Bot>();
+  /** Zaczęte przeładowania, które za chwilę będzie słychać. */
+  private readonly clicks: { who: Combatant; at: number }[] = [];
   strategy: Strategy;
   executing = false;
   stuckEvents = 0;
@@ -91,7 +94,8 @@ export class BotDirector {
     bus.on('shot', ({ who, weapon }) => this.noise(who, GUNS[weapon].silenced ? 1.1 : 2.8, 2.5));
     bus.on('decoyShot', ({ who, pos }) => this.noise(who, 2.4, 2.5, pos));
     bus.on('land', ({ who }) => this.noise(who, 1, 2));
-    bus.on('reload', ({ who }) => this.noise(who, 0.6, 1.5));
+    // Pierwszy głośny odgłos to wyjęcie magazynka, a do tego czasu wiadomo już, czy gracz przeładowuje po cichu.
+    bus.on('reload', ({ who }) => this.clicks.push({ who, at: match.now + 0.4 }));
     bus.on('plantStart', ({ who }) => {
       this.noise(who, 1, 1);
       this.askCover(who);
@@ -235,7 +239,10 @@ export class BotDirector {
   }
 
   command(c: Combatant, dt: number): UserCmd {
-    return this.bots.get(c.id)?.update(dt) ?? this.idleCmd;
+    const cmd = this.bots.get(c.id)?.update(dt) ?? this.idleCmd;
+    // Bot prosi o przeładowanie co tick, a przytrzymany klawisz oznacza ciche i dwa razy wolniejsze.
+    if (c.arms.reloadEnd > 0) cmd.reload = false;
+    return cmd;
   }
 
   alive(team: Team): Bot[] {
@@ -625,6 +632,10 @@ export class BotDirector {
   update(_dt: number): void {
     const { match } = this;
     const now = match.now;
+    while (this.clicks.length && now >= this.clicks[0].at) {
+      const { who } = this.clicks.shift()!;
+      if (who.alive && !quietReload(who)) this.noise(who, 0.6, 1.5);
+    }
     this.paths.step();
     this.orders.tick();
     this.comms.update();

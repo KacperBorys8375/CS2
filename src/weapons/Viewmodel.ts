@@ -444,8 +444,10 @@ export class Viewmodel {
     this.wasLoading = reloading;
     this.loading = damp(this.loading, reloading ? 1 : 0, reloading ? 11 : 9, dt);
     if (gun && (reloading || (model.reload === 'shell' && this.loading > 0.004))) {
-      if (reloading && a.reloadStart !== this.lastReload) {
-        this.lastReload = a.reloadStart;
+      // Zmiana tempa przesuwa początek i koniec razem, a nowe przeładowanie zaczyna od zera.
+      const begun = reloading && a.reloadStart !== this.lastReload;
+      if (begun) this.lastReload = a.reloadStart;
+      if (begun && (now - a.reloadStart) / (a.reloadEnd - a.reloadStart) < Math.max(0.05, this.lastT - 0.1)) {
         this.lastT = 0;
         this.wasEmpty = this.stage.empty = held?.ammo === 0;
         this.inspectAt = -10;
