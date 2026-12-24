@@ -1,6 +1,7 @@
 /** Koniec meczu: wynik, wyróżnienia i pełna tabela. */
 import type { Combatant } from '../state/Combatant';
 import type { Reward } from '../state/Crates';
+import type { Clip } from '../replay/Highlights';
 import type { Match } from '../state/Match';
 import type { Profile } from '../state/Profile';
 import { TEAM_NAME, avatar } from './Avatar';
@@ -16,7 +17,7 @@ export class EndScreen {
 
   constructor(private readonly profile: Profile) {}
 
-  show(match: Match, online: boolean, again: () => void, menu: () => void, click: () => void, crates: () => void): void {
+  show(match: Match, online: boolean, again: () => void, menu: () => void, click: () => void, crates: () => void, play: { clip: Clip; watch: () => void } | null = null): void {
     const w = match.winner;
     const rounds = match.mode.respawn === 0;
     const my = match.human?.team;
@@ -37,11 +38,17 @@ export class EndScreen {
           el('div', 'end-medals', ...medalRow(this.profile.medals)),
           !match.mode.waves && el('div', 'end-score', el('b', 'ct', String(match.score.CT)), el('i', '', ':'), el('b', 't', String(match.score.T)))),
         rivalResult(this.profile.outcome),
-        el('div', 'awards', ...awards(match)),
+        el('div', 'awards', ...awards(match).slice(0, play ? 4 : 5), play && this.play(play.clip, btn('', 'award watch', play.watch))),
         el('div', 'board-panel', boardBody(match, true)),
         el('footer', '', this.progress(), this.crates(match, btn('Otwórz', 'end-crates', crates)), btn(online ? 'Wyjdź z pokoju' : 'Menu główne', '', menu), btn(online ? 'Wróć do pokoju' : 'Zagraj ponownie', 'go', again))),
     );
     this.root.classList.add('on');
+  }
+
+  /** Najlepsza akcja meczu: kafelek, który ją odtwarza. */
+  private play(clip: Clip, b: HTMLElement): HTMLElement {
+    b.append(svg(ICON.film), el('div', '', el('small', '', 'Najlepsza akcja'), el('b', clip.team.toLowerCase(), clip.name), el('span', '', clip.title)));
+    return b;
   }
 
   private waveNote(match: Match): string {
@@ -94,7 +101,7 @@ function awards(match: Match): HTMLElement[] {
   give('Gracz meczu', ICON.star, (c) => c.stats.kills * 100 + c.stats.damage / 100, (c) => `${count(c.stats.kills, 'zabójstwo', 'zabójstwa', 'zabójstw')}, ${dealt(c)}`);
   give('Najwięcej obrażeń', ICON.blast, (c) => c.stats.damage, dealt);
   give('Najcelniejszy', ICON.head, (c) => (c.stats.kills >= 5 ? c.stats.headshots / c.stats.kills : 0), (c) => `${hsRate(c)} headshotów`, 0.01);
-  give('Najlepsze wsparcie', ICON.person, (c) => c.stats.assists, (c) => count(c.stats.assists, 'asysta', 'asysty', 'asyst'));
-  give('Specjalista od bomby', ICON.bomb, (c) => c.stats.plants + c.stats.defuses, (c) => [c.stats.plants && `podłożone: ${c.stats.plants}`, c.stats.defuses && `rozbrojone: ${c.stats.defuses}`].filter(Boolean).join(', '));
+  give('Wsparcie', ICON.person, (c) => c.stats.assists, (c) => count(c.stats.assists, 'asysta', 'asysty', 'asyst'));
+  give('Saper', ICON.bomb, (c) => c.stats.plants + c.stats.defuses, (c) => [c.stats.plants && `podłożone: ${c.stats.plants}`, c.stats.defuses && `rozbrojone: ${c.stats.defuses}`].filter(Boolean).join(', '));
   return out;
 }

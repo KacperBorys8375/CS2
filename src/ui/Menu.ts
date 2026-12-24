@@ -367,6 +367,7 @@ export class Menu {
       this.slider('Przybliżenie radaru', 'radarZoom', 0.6, 1.6, 0.05, percent),
       this.toggle('Obracaj radar z graczem', 'radarRotate'),
       this.toggle('Boty z pamięcią', 'botMemory', 'Uczą się, gdzie zwykle stoisz, a jeden z nich zostaje Twoim rywalem.'),
+      this.toggle('Powtórka najlepszej akcji', 'bestPlay', 'Po meczu, przed tabelą. Spacja ją pomija.'),
       this.toggle('Znacznik trafienia', 'hitmarker', 'Krzyżyk na celowniku po trafieniu. CS2 go nie pokazuje.'),
     ] : this.section === 'video' ? [
       this.choice<'quality'>('Jakość grafiki', 'quality', [['low', 'Niska'], ['medium', 'Średnia'], ['high', 'Wysoka']] as [Quality, string][]),

@@ -45,12 +45,7 @@ export function replay(e: Element, frames: Keyframe[], ms: number, easing = 'eas
   e.animate(frames, { duration: ms, easing, fill: 'both' });
 }
 
-export function plural(n: number, one: string, few: string, many: string): string {
-  if (n === 1) return one;
-  const d = n % 10;
-  const h = n % 100;
-  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
-}
+export { plural } from '../state/text';
 
 export function clock(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
@@ -61,6 +56,8 @@ const line = (d: string, w = 2): string => `<path d="${d}" fill="none" stroke="c
 
 /** Własne piktogramy 24×24; wycięcia działają dzięki `fill-rule: evenodd` w arkuszu. */
 export const ICON = {
+  film: `${line('M4 5.500h16v13H4z', 2)}<path d="M10 9v6l5-3z"/>`,
+  fast: '<path d="M3 5.500 11.500 12 3 18.500zM12 5.500 20.500 12 12 18.500z"/>',
   duel: `${line('M4 3.5 18.500 18M20 3.500 5.500 18', 2.6)}${line('M13.800 20.500 20.500 13.800M3.500 13.800 10.200 20.500', 2.2)}`,
   head: '<path d="M12 1a9.500 9.500 0 0 0-9.500 9.500c0 3.600 1.800 6.300 4.700 7.900V23h9.600v-4.600c2.900-1.600 4.700-4.300 4.700-7.900A9.500 9.500 0 0 0 12 1zm0 3.700a5.800 5.800 0 1 1 0 11.600 5.800 5.800 0 0 1 0-11.600zM11 6.500h2v2.700h-2zm0 5.300h2v2.700h-2zM8 9.500h2.700v2H8zm5.300 0H16v2h-2.700z"/>',
   wall: '<path d="M10 2h5v7.500h-5zM10 14.500h5V22h-5zM1 11h7v2H1zM17 7l6 5-6 5z"/>',

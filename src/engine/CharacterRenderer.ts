@@ -330,6 +330,11 @@ export class CharacterRenderer {
     return a;
   }
 
+  /** Układa na ziemi ciała, które leżały już przed początkiem obrazu. */
+  settle(list: readonly Combatant[], now: number): void {
+    for (const c of list) for (let i = 0; i < 90 && !this.actor(c).frozen; i++) this.draw(c, c.body.pos, c.body.height, now, 1 / 45);
+  }
+
   draw(c: Combatant, pos: Vector3, height: number, now: number, dt: number): void {
     const a = this.actor(c);
     const anim = a.anim!;

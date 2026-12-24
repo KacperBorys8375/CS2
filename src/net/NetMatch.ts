@@ -302,8 +302,18 @@ export class NetMatch extends Match {
     return this.frames[0] ?? this.latest!;
   }
 
+  /** Chwila meczu, którą powinno być teraz widać. */
+  protected get target(): number {
+    return this.offset + this.clock() - this.delay;
+  }
+
+  /** Porzuca zebrane zdarzenia: obraz przeskakuje do chwili, przed którą zaszły. */
+  protected forget(): void {
+    this.queue.length = this.urgent.length = 0;
+  }
+
   private advance(dt: number): void {
-    const target = this.offset + this.clock() - this.delay;
+    const { target } = this;
     this.interpPrev = this.interp;
     if (this.interp < 0 || Math.abs(target - this.interp) > 0.35) this.interp = target;
     else this.interp += dt * (1 + clamp((target - this.interp) * 2, -0.12, 0.12));

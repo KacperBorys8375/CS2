@@ -84,9 +84,12 @@
 .award { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 0.75em; height: 4.75em; padding: 0 0.75em; background: var(--panel); }
 .award.first { flex-grow: 1.15; box-shadow: inset 0 0.1875em 0 var(--t); }
 .award .av { width: 3em; height: 3em; }
+.award.watch { flex-basis: 0; justify-content: flex-start; font: inherit; text-align: left; color: inherit; box-shadow: inset 0 0.1875em 0 var(--hc); }
+.award.watch:hover { background: #2a323b; }
+.award.watch > .ico { width: 2.25em; height: 2.25em; flex: none; color: var(--hc); }
 .award div { min-width: 0; white-space: nowrap; }
-.award small { display: flex; align-items: center; gap: 0.375em; color: var(--dim); }
-.award small .ico { width: 1em; height: 1em; }
+.award small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+.award small .ico { width: 1em; height: 1em; margin-right: 0.375em; vertical-align: -0.125em; }
 .award b { display: block; font-size: 1.125em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; }
 .award div > span { display: block; font-size: max(0.875em, 11px); }
 .end-panel .board-panel { width: 100%; border-radius: 0; }

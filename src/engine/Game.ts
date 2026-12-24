@@ -13,6 +13,9 @@ import { rayCombatant } from '../weapons/Ballistics';
 import { Match, type Drop } from '../state/Match';
 import { NetClient, lastRoom } from '../net/NetClient';
 import { NetMatch } from '../net/NetMatch';
+import { Highlights, medalOf, type Clip } from '../replay/Highlights';
+import { Replay } from '../replay/Replay';
+import { ReplayView } from '../ui/ReplayView';
 import type { NetMatchInit, RosterEntry } from '../net/messages';
 import { Chat } from '../ui/Chat';
 import { BuyMenu } from '../ui/BuyMenu';
@@ -64,7 +67,10 @@ const DEATH_CAM = 2.6;
 /** Rywal odzywa się po takiej chwili (ms), jak człowiek, który musi to napisać. */
 const RIVAL_DELAY = 1100;
 
-type State = 'menu' | 'playing' | 'paused' | 'ended';
+/** Tyle sekund powtórki trzeba obejrzeć, zanim da się ją pominąć: na koniec meczu gracz często jeszcze skacze. */
+const SKIP_AFTER = 0.7;
+
+type State = 'menu' | 'playing' | 'paused' | 'replay' | 'ended';
 
 const SHOT_TIME = 9;
 
@@ -108,6 +114,12 @@ export class Game {
   private board!: Scoreboard;
   private menu!: Menu;
   private end!: EndScreen;
+  private readonly film = new ReplayView();
+  /** Nagrywa mecz i pilnuje jego najlepszej akcji. */
+  private reel: Highlights | null = null;
+  /** Skończony mecz, gdy na ekranie jest jego powtórka. */
+  private real: Match | null = null;
+  private filmTime = 0;
   readonly net = new NetClient();
   private chat!: Chat;
   private heardAt = 0;
@@ -245,7 +257,7 @@ export class Game {
       if (this.state === 'playing') this.input.active = true;
     };
     this.bindNet();
-    this.ui.append(this.hud.root, this.board.root, this.buy.root, this.menu.root, this.end.root, this.buy.cursor);
+    this.ui.append(this.hud.root, this.board.root, this.buy.root, this.film.root, this.menu.root, this.end.root, this.buy.cursor);
     this.hud.root.append(this.chat.root);
     this.buy.onBuy = (ok) => this.audio.ui(ok ? 'buy' : 'ui_deny', 0.8);
     this.buy.onHover = () => this.audio.ui('ui_hover', 0.4);
@@ -262,6 +274,7 @@ export class Game {
     this.input.onClick = (b) => this.onClick(b);
     this.input.onLockChange = (l) => {
       if (!l && this.state === 'playing') this.pause();
+      else if (!l && this.state === 'replay') this.stopReplay();
     };
     window.addEventListener('beforeunload', (e) => {
       if (this.state === 'playing' && !this.noLock) e.preventDefault();
@@ -374,7 +387,8 @@ export class Game {
 
   /** Mecz na serwerze albo null w grze lokalnej. */
   private get online(): NetMatch | null {
-    return this.match instanceof NetMatch ? this.match : null;
+    const m = this.real ?? this.match;
+    return m instanceof NetMatch ? m : null;
   }
 
   private bindNet(): void {
@@ -426,10 +440,16 @@ export class Game {
     if (this.joining !== m) return;
     this.joining = null;
     this.heardAt = performance.now();
+    // Gospodarz zaczął następny mecz, a my jeszcze oglądamy powtórkę: mysz jest już nasza.
+    if (this.state === 'replay' && this.input.locked) {
+      this.state = 'playing';
+      this.audio.setWorldGain(1);
+    }
     const inGame = this.state === 'playing' || this.state === 'paused';
     this.end.hide();
     this.board.update(null, false);
     this.closeBuy();
+    this.menuMatch = false;
     this.adopt(m);
     if (inGame) return;
     // Mysz wolno przejąć tylko tuż po kliknięciu; kto czekał w lobby, dostaje przycisk „Graj”.
@@ -483,9 +503,13 @@ export class Game {
 
   // --- przejścia między stanami ------------------------------------------------
 
+  /** Mecz botów w tle menu: bez nagrywania. */
+  private menuMatch = true;
+
   private newMatch(team: Team | null, background: boolean): void {
     const s = this.store.data;
     const { map, nav } = this.ground(this.map.id);
+    this.menuMatch = background;
     this.adopt(new Match(map, nav, background
       ? { playerTeam: null, playerName: '', difficulty: 'hard', freezeTime: 1 }
       : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout, ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
@@ -493,7 +517,21 @@ export class Game {
 
   private adopt(match: Match): void {
     this.profile.close();
+    this.real?.dispose();
+    this.real = null;
+    this.film.hide();
+    this.audio.tempo = 1;
     if (this.match) this.match.dispose();
+    this.attach(match);
+    this.trainer.bind(match);
+    // Mecz w tle menu nie należy do gracza.
+    if (this.joining === match || match.human) this.profile.bind(match);
+    this.reel = this.menuMatch || match.mode.id === 'training' ? null : new Highlights(match);
+    match.start();
+  }
+
+  /** Podłącza obraz, dźwięk i HUD do meczu albo do jego powtórki. */
+  private attach(match: Match): void {
     this.audio.stopTimers();
     this.fx.clear();
     this.chars.reset();
@@ -510,12 +548,8 @@ export class Game {
     this.mode = match.human ? 'play' : 'spectate';
     // Nasłuchy żyją tak długo jak szyna meczu — dispose() starego meczu usuwa je wszystkie.
     this.bind(this.match);
-    this.hud.bind(this.match, this.online !== null);
-    this.trainer.bind(this.match);
-    this.audio.bind(this.match);
-    // Mecz w tle menu nie należy do gracza.
-    if (this.joining === match || match.human) this.profile.bind(match);
-    this.match.start();
+    this.hud.bind(match, this.online !== null, match instanceof Replay ? match.star : null);
+    this.audio.bind(match);
   }
 
   toMenu(): void {
@@ -608,7 +642,64 @@ export class Game {
     this.menu.showPause();
   }
 
+  /** Mecz skończony: najpierw najlepsza akcja, potem tabela. */
   private finish(): void {
+    const clip = this.reel?.best;
+    if (clip && this.store.data.bestPlay && this.state === 'playing') this.startReplay(clip);
+    else this.showEnd();
+  }
+
+  private startReplay(clip: Clip): void {
+    const { map, nav } = this.ground(this.map.id);
+    const film = new Replay(map, nav, clip);
+    const last = this.match;
+    const mine = (this.real ?? last).human?.id === clip.star;
+    if (this.real) last.dispose();
+    else this.real = last;
+    this.closeBuy();
+    this.end.hide();
+    this.board.update(null, false);
+    this.attach(film);
+    this.state = 'replay';
+    this.setTarget(film.star);
+    this.filmTime = 0;
+    this.input.reset();
+    this.input.active = true;
+    this.film.show(clip, film.star, mine);
+    this.audio.setWorldGain(1);
+    // Kto zginął wcześniej, ma już leżeć, a nie dopiero upadać.
+    this.chars.settle(film.combatants.filter((c) => !c.alive && c.body.pos.y > -20), film.now);
+    let kills = 0;
+    const foes = film.team(clip.team === 'T' ? 'CT' : 'T').length;
+    film.bus.on('kill', ({ attacker, victim }) => {
+      if (attacker !== film.star || victim.team === attacker.team) return;
+      const id = medalOf(++kills, foes);
+      if (!id || (id === 'ace' && kills > 5)) return;
+      this.hud.medal(id);
+      this.audio.ui(`ui_medal_${MEDALS[id].tier}`, 0.5);
+    });
+  }
+
+  /** Tempo, dźwięk i koniec powtórki. */
+  private runReplay(film: Replay, dt: number): void {
+    this.filmTime += dt;
+    this.film.update(film.progress, film.pace);
+    this.audio.tempo = film.pace < 0.8 ? 0.62 : 1;
+    const gain = film.pace > 1.5 ? 0.12 : 1;
+    if (gain !== this.filmGain) this.audio.setWorldGain((this.filmGain = gain));
+    if (film.done) this.stopReplay();
+  }
+  private filmGain = 1;
+
+  private stopReplay(): void {
+    if (this.state !== 'replay') return;
+    this.film.hide();
+    this.audio.tempo = this.filmGain = 1;
+    this.audio.setWorldGain(0);
+    this.showEnd();
+  }
+
+  private showEnd(): void {
     this.state = 'ended';
     this.input.active = false;
     this.closeBuy();
@@ -622,13 +713,14 @@ export class Game {
       this.toMenu();
       this.menu.showLobby();
     };
-    this.end.show(this.match, online, again, () => this.quit(), () => {
+    const clip = this.reel?.best;
+    this.end.show(this.real ?? this.match, online, again, () => this.quit(), () => {
       this.audio.unlock();
       this.audio.ui('ui_click', 0.7);
     }, () => {
       this.toMenu();
       this.menu.showCrates();
-    });
+    }, clip ? { clip, watch: () => this.startReplay(clip) } : null);
   }
 
   private closeBuy(): void {
@@ -639,6 +731,10 @@ export class Game {
   // --- wejście -------------------------------------------------------------------
 
   private onKey(code: string): void {
+    if (this.state === 'replay') {
+      if ((code === 'Space' || code === 'Enter' || code === 'Escape') && this.filmTime > SKIP_AFTER) this.stopReplay();
+      return;
+    }
     const me = this.match.human;
     if (this.online && (code === 'KeyY' || code === 'KeyU')) {
       this.closeBuy();
@@ -686,6 +782,7 @@ export class Game {
   }
 
   private onClick(button: number): void {
+    if (this.state === 'replay') return;
     if (this.buy.open) {
       if (button === 0) this.buy.click();
       else if (button === 2) this.buy.refund();
@@ -857,6 +954,7 @@ export class Game {
     bus.on('knife', (e) => this.firstPerson(e.who) && this.vm.knives.hit(e.hit));
     bus.on('matchEnd', () => {
       // Koniec meczu zgłaszany jest w środku ticku; ekran pokazujemy po klatce.
+      if (match instanceof Replay) return;
       if (this.state === 'menu') window.setTimeout(() => this.state === 'menu' && this.newMatch(null, true), 0);
       else window.setTimeout(() => this.match === match && this.finish(), 900);
     });
@@ -898,7 +996,9 @@ export class Game {
     const alpha = clamp(this.acc / m.step, 0, 1);
 
     this.updateMode();
-    const simDt = running ? dt : 0;
+    const film = this.state === 'replay' && m instanceof Replay ? m : null;
+    // W zwolnionej powtórce cząsteczki i ciała też mają zwolnić.
+    const simDt = running ? dt * (film ? Math.min(film.pace, 3) : 1) : 0;
     if (this.state === 'menu') this.menuCamera(dt);
     else this.playerCamera(alpha, dt, simDt);
     this.gr.camera.updateMatrixWorld(true);
@@ -933,6 +1033,7 @@ export class Game {
     this.audio.setListener(cam.position, this.camYaw(), this.state === 'menu' || this.mode === 'death' ? null : t);
     this.updateUi(dt, fp);
     this.gr.render();
+    if (film) this.runReplay(film, dt);
   }
 
   private camYaw(): number {
@@ -975,6 +1076,7 @@ export class Game {
         cmd.attack = cmd.attack2 = cmd.jump = cmd.use = cmd.reload = cmd.crouch = cmd.walk = false;
       }
       m.tick(m.step);
+      if (!this.real) this.reel?.update();
       const c = this.target;
       if (c && c.body.onGround) {
         const dy = c.body.pos.y - c.prevPos.y;
@@ -992,6 +1094,8 @@ export class Game {
 
   private updateMode(): void {
     const m = this.match;
+    // Powtórka trzyma się swojego bohatera do końca.
+    if (m instanceof Replay) return;
     if (this.mode === 'death' && m.now - this.deathAt > DEATH_CAM) {
       this.mode = 'spectate';
       this.setTarget(null);
@@ -1045,6 +1149,10 @@ export class Game {
     if (own) {
       this.specYaw = this.yaw;
       this.specPitch = this.pitch;
+    } else if (m instanceof Replay) {
+      const l = m.look(alpha);
+      this.specYaw = l.yaw;
+      this.specPitch = l.pitch;
     } else {
       this.specYaw += wrapAngle(c.yaw - this.specYaw) * (1 - Math.exp(-22 * dt));
       this.specPitch = damp(this.specPitch, c.pitch, 22, dt);
@@ -1213,8 +1321,9 @@ export class Game {
 
   private updateUi(dt: number, fp: boolean): void {
     const m = this.match;
-    const inGame = this.state === 'playing' || this.state === 'paused';
-    this.hud.root.classList.toggle('on', this.state === 'playing');
+    const film = this.state === 'replay';
+    const inGame = this.state === 'playing' || this.state === 'paused' || film;
+    this.hud.root.classList.toggle('on', this.state === 'playing' || film);
     const board = this.state === 'playing' && this.input.keys.has('Tab');
     if (inGame) {
       const c = this.target;
@@ -1223,7 +1332,7 @@ export class Game {
       const punch = c?.arms.punch ?? this.camPunch;
       this.hud.update(
         {
-          aimed: fp && c ? this.lookFor(c) : null,
+          aimed: fp && c && !film ? this.lookFor(c) : null,
           target: c, camYaw: this.camYaw(), camX: this.gr.camera.position.x, camZ: this.gr.camera.position.z,
           spreadPx: Math.tan(inacc) * focal, recoilX: (punch.yaw - this.camPunch.yaw) * DEG * focal, recoilY: (this.camPunch.pitch - punch.pitch) * DEG * focal, mode: this.mode, scoped: fp && c !== null && c.arms.zoom > 0, smokeInside: m.grenades.smokeDensityAt(this.gr.camera.position) * SMOKE_VEIL, fps: this.fps, buyOpen: this.buy.open, board,
           covered: this.buy.open || board || this.state === 'paused',

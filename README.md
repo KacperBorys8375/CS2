@@ -52,6 +52,8 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 
 **Rywal:** bot, który najbardziej da Ci się we znaki, wraca w następnych meczach. Ma charakter (łowca, snajper, lis albo taran), zaczepia Cię na czacie i trenuje po porażkach. Pojedynek wygrywa ten, kto w meczu częściej zabije drugiego. Seria trwa do trzech wygranych, a za pokonanie rywala dostajesz lepszą skrzynkę.
 
+**Powtórka najlepszej akcji:** po meczu, jeszcze przed tabelą, oglądasz najlepszą akcję oczami tego, kto ją zrobił, także w grze przez sieć. Gra ocenia serie zabójstw, wygrane „sam na kilku”, rozbrojenia w ostatniej chwili i trafienia przez dym, ścianę albo na oślep. Przestoje przewija, a ostatnie zabójstwo zwalnia. Spacja pomija powtórkę, kafelek „Najlepsza akcja” w tabeli odtwarza ją jeszcze raz, a w ustawieniach gry można ją wyłączyć.
+
 **Medale:** drugie i każde następne zabójstwo w serii daje medal, aż do asa za całą drużynę rywali. W trybach z odradzaniem liczą się zabójstwa co najwyżej 5 sekund po sobie oraz 5, 10 i 20 bez śmierci.
 
 **Wyzwania:** trzy na dzień i trzy na tydzień, widoczne w menu. Za każde jest doświadczenie, za komplet skrzynka. Dzień bez gry niczego nie zabiera.

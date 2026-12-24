@@ -167,6 +167,8 @@ export class Hud {
     return this.match?.human ?? null;
   }
   private view: HudView | null = null;
+  /** Bohater powtórki: jego trafienia i zabójstwa mają znaczniki jak własne. */
+  private star: Combatant | null = null;
 
   constructor(
     private readonly map: MapDef,
@@ -218,7 +220,9 @@ export class Hud {
     setClass(this.link, 'on', text !== '');
   }
 
-  bind(match: Match, online = false): void {
+  bind(match: Match, online = false, star: Combatant | null = null): void {
+    this.star = star;
+    setClass(this.root, 'replaying', star !== null);
     setClass(this.specFast, 'none', online);
     this.setLink('');
     this.match = match;
@@ -347,9 +351,11 @@ export class Hud {
   private onKill(e: GameEvents['kill']): void {
     const rival = this.match?.rival ?? null;
     this.feed.add(e, this.local, rival);
-    const me = this.local;
+    const me = this.star ?? this.local;
     if (!me) return;
-    if (e.victim === me) this.showDeath(e);
+    if (e.victim === me) {
+      if (!this.star) this.showDeath(e);
+    }
     else if (e.attacker === me && e.victim.team !== me.team) {
       this.mark('kill', e.headshot);
       const token = el('span', e.headshot ? 'token hs' : 'token', svg(e.victim === rival ? ICON.duel : e.headshot ? ICON.head : ICON.skull));
@@ -394,7 +400,7 @@ export class Hud {
     if (this.local) this.log.add(e, this.local);
     const me = this.view?.target;
     if (!me) return;
-    if (e.attacker === me && e.victim !== me && me === this.local && e.victim.hp > 0) this.mark('hit', e.group === 'head');
+    if (e.attacker === me && e.victim !== me && (me === this.local || me === this.star) && e.victim.hp > 0) this.mark('hit', e.group === 'head');
     if (e.victim !== me) return;
     this.hurtLevel = Math.min(1, this.hurtLevel + 0.2 + e.damage / 100);
     if (e.attacker && e.attacker !== me) {

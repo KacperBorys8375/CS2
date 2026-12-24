@@ -335,3 +335,29 @@
 .kill .n .ico { width: 1em; height: 1em; margin-right: 0.25em; vertical-align: -0.125em; color: var(--red); }
 .chat .rival .ico { width: 1em; height: 1em; margin-right: 0.375em; vertical-align: -0.125em; color: var(--red); }
 .pc .rv { position: absolute; left: 0.125em; top: 0.125em; z-index: 1; width: 0.875em; height: 0.875em; padding: 0.125em; box-sizing: content-box; border-radius: 0.125em; background: rgba(9, 12, 15, 0.8); color: var(--red); }
+
+/* --- powtórka najlepszej akcji --- */
+.hud.replaying > :not(canvas, .scope, .flash, .smoke-veil, .hurt-veil, .hitmark, .feed, .kills, .medal, [class^='scope']) { display: none; }
+.hud.replaying .feed { top: 5.5em; }
+.hud.replaying .kills, .hud.replaying .medal { margin-bottom: 6.25em; }
+.replay { position: absolute; inset: 0; display: none; pointer-events: none; }
+.replay.on { display: block; }
+.rp-band { position: absolute; left: 0; right: 0; display: flex; align-items: center; background: #07090b; }
+.rp-top { top: 0; height: 4.25em; padding: 0 2em; justify-content: space-between; }
+.rp-bottom { bottom: 0; height: 6.25em; padding: 0 2em; justify-content: space-between; }
+.rp-label { display: flex; align-items: center; gap: 0.5em; font-size: 1.25em; font-weight: 600; }
+.rp-label .ico { width: 1.375em; height: 1.375em; color: var(--hc); }
+.rp-rush { visibility: hidden; color: var(--hc); }
+.rp-rush.on { visibility: visible; }
+.rp-rush .ico { width: 1.75em; height: 1.75em; }
+.rp-card { display: flex; align-items: center; gap: 1em; min-width: 0; }
+.rp-card .av { width: 4em; height: 4em; flex: none; }
+.rp-card b, .rp-card strong, .rp-card div > span { display: block; line-height: 1.2; white-space: nowrap; }
+.rp-card b.t { color: var(--t); }
+.rp-card b.ct { color: var(--ct); }
+.rp-card strong { font-size: 1.75em; }
+.rp-card div > span { color: var(--dim); }
+.rp-skip { display: flex; align-items: center; gap: 0.5em; color: var(--dim); }
+.rp-bar { position: absolute; left: 0; right: 0; top: 0; height: 0.1875em; background: rgba(255, 255, 255, 0.14); }
+.rp-bar i { display: block; height: 100%; background: var(--hc); transform-origin: left; transform: scaleX(0); }
+.rp-black { position: absolute; inset: 0; background: #000; opacity: 0; }

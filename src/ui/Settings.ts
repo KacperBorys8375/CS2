@@ -22,6 +22,8 @@ export interface Settings {
   ranked: boolean;
   /** Boty uczą się nawyków gracza i ma on stałego rywala. */
   botMemory: boolean;
+  /** Powtórka najlepszej akcji przed tabelą po meczu. */
+  bestPlay: boolean;
   mode: ModeId;
   /** Mapa w trybach, które mają wybór. */
   map: MapId;
@@ -75,6 +77,7 @@ export const DEFAULTS: Settings = {
   difficulty: 'normal',
   ranked: true,
   botMemory: true,
+  bestPlay: true,
   mode: 'classic',
   map: 'piaskowiec',
   sensitivity: 2,

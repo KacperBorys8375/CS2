@@ -3,7 +3,7 @@
  * dopiero przy pierwszym narysowaniu, więc pierwsza śmierć albo pierwsze otwarcie sklepu zacinały obraz na ponad 100 ms.
  * Pod ekranem wczytywania rysujemy wszystkie panele raz, prawie przezroczyste.
  */
-const PANELS = '.hud, .hud *, .board, .buy, .buy *, .end';
+const PANELS = '.hud, .hud *, .board, .buy, .buy *, .end, .replay, .replay *';
 const FRAMES = 3;
 
 /** Karta w tle nie dostaje klatek, a wczytywanie nie może przez to stanąć. */

@@ -88,6 +88,10 @@ try {
       await sleep(1500);
       await shot('szef');
       await js(`(()=>{const m=game.match;m.score.CT=5;for(const c of m.team('CT'))m.damage(c,null,{amount:99999,group:'chest',armorPen:1,weapon:'fall',dir:c.body.pos.clone().normalize()})})()`);
+      check('  najpierw powtórka najlepszej akcji', await until(`game.state==='replay'&&game.match.pace>0&&!!document.querySelector('.replay.on')`, 6000), await js(`document.querySelector('.rp-card')?.innerText.replace(/\\s+/g,' ')??''`));
+      await sleep(1800);
+      await shot('powtorka');
+      await press('Space', ' ');
       check('  koniec gry z rekordem', await until(`document.querySelector('.end-head h1')?.textContent==='Fala 5'`, 12000), await js(`document.querySelector('.end-head span')?.textContent??''`));
       await sleep(600);
       await shot('fale-koniec');

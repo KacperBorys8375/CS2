@@ -7,9 +7,8 @@ import type { ItemId } from '../state/Economy';
 import { Match, type MatchConfig } from '../state/Match';
 import { Writer } from './bytes';
 import { PUBLIC, SELF, sample, writeDelta } from './fields';
-import {
-  EVENT_NAMES, MSG_SNAP, PREDICTED, SNAP_EVERY, TICK, cmdSeed, writeDrops, writeEvent, writeProjectiles, writeWorld, writeZones, type NetCmd,
-} from './wire';
+import { nothingKnown, writeBlobs, writePublic, type Known } from './snapshot';
+import { EVENT_NAMES, MSG_SNAP, PREDICTED, SNAP_EVERY, TICK, cmdSeed, writeEvent, type NetCmd } from './wire';
 
 /** Tyle ticków komend może czekać; nadmiar oznacza zerwane łącze albo próbę przyspieszenia. */
 const QUEUE_MAX = 48;
@@ -54,14 +53,10 @@ interface Recorded {
 }
 
 /** Co dany klient już wie — baza kompresji różnicowej. */
-export interface ClientView {
+export interface ClientView extends Known {
   id: number | null;
-  pub: Float64Array;
   self: Float64Array;
-  blobs: (Uint8Array | null)[];
 }
-
-const BLOBS = [writeWorld, writeDrops, writeProjectiles, writeZones] as const;
 
 export class ServerMatch extends Match {
   override readonly step = TICK;
@@ -271,7 +266,7 @@ export class ServerMatch extends Match {
   }
 
   createView(id: number | null): ClientView {
-    return { id, pub: new Float64Array(this.pub.length), self: new Float64Array(SELF.length), blobs: BLOBS.map(() => null) };
+    return { id, self: new Float64Array(SELF.length), ...nothingKnown(this.combatants.length) };
   }
 
   /** Wspólna część migawki; wołać raz przed `encode` dla wszystkich klientów. */
@@ -288,21 +283,12 @@ export class ServerMatch extends Match {
     w.u32(p?.ack ?? 0);
     w.u8(p ? Math.min(p.low, p.lowPrev, 9) : 1);
     w.u8(v.id === null ? 0 : v.id + 1);
-    for (let i = 0; i < this.combatants.length; i++) writeDelta(w, PUBLIC, this.pub, v.pub, i * PUBLIC.length);
+    writePublic(w, this.combatants.length, this.pub, v);
     if (v.id !== null) {
       sample(SELF, this.combatants[v.id], this.own, 0);
       writeDelta(w, SELF, this.own, v.self, 0);
     }
-    BLOBS.forEach((write, i) => {
-      const s = this.scratch.reset();
-      write(s, this);
-      const bytes = s.peek();
-      const same = v.blobs[i] !== null && equal(v.blobs[i]!, bytes);
-      w.u8(same ? 0 : 1);
-      if (same) return;
-      w.raw(bytes);
-      v.blobs[i] = bytes.slice();
-    });
+    writeBlobs(w, this.scratch, this, v);
     const list = this.events.filter((e) => !(e.predicted && e.actor >= 0 && e.actor === v.id));
     w.u16(list.length);
     for (const e of list) w.raw(e.bytes);
@@ -313,10 +299,4 @@ export class ServerMatch extends Match {
   flush(): void {
     this.events = [];
   }
-}
-
-function equal(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
 }

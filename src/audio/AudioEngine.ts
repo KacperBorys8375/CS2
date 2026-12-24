@@ -163,6 +163,9 @@ export class AudioEngine {
     this.volume = v;
     if (this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03);
   }
+  /** Tempo dźwięków świata: w zwolnionej powtórce strzały są niższe i dłuższe. */
+  tempo = 1;
+
   setWorldGain(v: number): void {
     this.worldGain = v;
     if (this.ctx && this.world) this.world.gain.setTargetAtTime(v, this.ctx.currentTime, 0.08);
@@ -294,7 +297,7 @@ export class AudioEngine {
       wetPos = o.pos;
     }
     src.buffer = b;
-    src.playbackRate.value = (o.rate ?? 1) * (0.97 + Math.random() * 0.06);
+    src.playbackRate.value = this.tempo * (o.rate ?? 1) * (0.97 + Math.random() * 0.06);
     const g = ctx.createGain();
     g.gain.value = gain;
     out.connect(g).connect(this.world!);
