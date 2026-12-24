@@ -159,6 +159,7 @@
 .hitdir + .hitdir + .hitdir + .hitdir { rotate: 270deg; }
 .flash, .smoke-veil, .hurt-veil { inset: 0; opacity: 0; }
 .flash { background: #fff; z-index: 6; }
+.flash canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .smoke-veil { background: radial-gradient(circle, #b9bcbf, #9da1a5); }
 .hurt-veil { background: radial-gradient(ellipse at center, rgba(150, 16, 6, 0) 55%, rgba(150, 16, 6, 0.75) 115%); }
 .scope { inset: 0; display: none; }

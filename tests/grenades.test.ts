@@ -51,6 +51,34 @@ describe('granaty', () => {
     drop(m, 'flash', 49.5, 48, 1.6);
     expect(ct.flashUntil - m.now).toBeLessThan(facing / 3);
   });
+  it('flash wybucha 1,5 s po rzucie i słabnie z odległością, a przez mur i dym nie działa', () => {
+    const { m } = scene();
+    const [t, ct] = [m.team('T')[0], m.team('CT')[0]];
+    m.grenades.throw(m, t, 'flash', 0);
+    const from = m.now;
+    while (m.grenades.projectiles.length) m.tick(1 / 64);
+    expect(m.now - from).toBeCloseTo(1.5, 1);
+    const blind = (z: number, yaw: number, before?: () => void): number => {
+      ct.flashUntil = 0;
+      place(ct, 49.5, z, yaw);
+      before?.();
+      drop(m, 'flash', 49.5, 58, 1.6);
+      return Math.max(0, ct.flashUntil - m.now);
+    };
+    const near = blind(52, Math.PI), far = blind(36, Math.PI), back = blind(52, 0);
+    expect(near).toBeGreaterThan(4);
+    expect(far).toBeLessThan(near * 0.85);
+    expect(back).toBeLessThan(near * 0.25);
+    // Mur: wróg stoi w tunelu, z którego nie widać miejsca wybuchu.
+    ct.flashUntil = 0;
+    place(ct, 12, 54, 0);
+    drop(m, 'flash', 49.5, 58, 1.6);
+    expect(ct.flashUntil).toBe(0);
+    expect(blind(44, Math.PI, () => {
+      drop(m, 'smoke', 49.5, 51);
+      run(m, 1.2);
+    })).toBe(0);
+  });
   it('oślepiony bot nikogo nie widzi', () => {
     const { m } = scene();
     const [t, ct] = [m.team('T')[0], m.team('CT')[0]];

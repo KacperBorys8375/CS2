@@ -363,6 +363,7 @@ export class Game {
     m.bomb.pos.set((zone.x0 + zone.x1) / 2, 0, (zone.z0 + zone.z1) / 2);
     Object.assign(m.bomb, { state: 'planted', site, carrier: null, explodeAt: 60 });
     const clear = this.hud.rehearse(m);
+    this.burnIn = true;
     this.board.update(m, true);
     this.buy.show(m, m.human!);
     this.end.show(m, false, none, none, none, none);
@@ -1094,6 +1095,9 @@ export class Game {
     });
     bus.on('explosion', (e) => this.fx.explosion(e.pos, e.big, e.big ? match.blastField().wave() : []));
     bus.on('flashbang', (e) => this.fx.flashbang(e.pos));
+    bus.on('flashed', (e) => {
+      if (e.who === this.target) this.burnIn = true;
+    });
     bus.on('smoke', (e) => this.fx.smokePop(e.pos));
     bus.on('fire', (e) => this.fx.ignite(e.pos));
     bus.on('fireFizzle', (e) => this.fx.fizzle(e.pos));
@@ -1203,8 +1207,13 @@ export class Game {
     if (this.parade.on) this.parade.heads(cam, this.ceremony.put);
     this.updateUi(dt, fp);
     this.gr.render();
+    if (this.burnIn) this.hud.burnIn(this.gr.renderer.domElement);
+    this.burnIn = false;
     if (film) this.runReplay(film, dt);
   }
+
+  /** Oglądany gracz właśnie oberwał flashem: najbliższa klatka zostaje w powidoku. */
+  private burnIn = false;
 
   /** Menu ma swój motyw, mecz utwory zgrane z zegarem, a podium, powtórka i tabela wspólny finał. */
   private playMusic(): void {

@@ -28,6 +28,9 @@ import { causeIcon, weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 import { WeaponPanel } from './WeaponPanel';
 
+/** Szerokość powidoku w pikselach: ma być lekko rozmyty, a kopiowanie tanie. */
+const GHOST_W = 480;
+
 
 /** Ile sekund po śmierci zostaje karta z podsumowaniem obrażeń. */
 const DEATH_CARD_TIME = 6;
@@ -125,7 +128,9 @@ export class Hud {
   private readonly medalBox = el('div', 'medal');
   private readonly kills = new KillCards();
 
-  private readonly flash = el('div', 'flash');
+  /** Powidok po flashu: ostatni obraz sprzed błysku, który wyłania się z bieli i gaśnie razem z nią. */
+  private readonly ghost = document.createElement('canvas');
+  private readonly flash = el('div', 'flash', this.ghost);
   private readonly scope = new ScopeOverlay();
   private readonly smokeVeil = el('div', 'smoke-veil');
   private readonly hurtVeil = el('div', 'hurt-veil');
@@ -628,8 +633,21 @@ export class Hud {
     setClass(this.deathCard, 'on', since < DEATH_CARD_TIME && v.mode !== 'play');
   }
 
+  /** Zapamiętuje obraz z chwili błysku. Wołać zaraz po narysowaniu klatki, bo później bufor płótna jest pusty. */
+  burnIn(view: HTMLCanvasElement): void {
+    const g = this.ghost.getContext('2d');
+    if (!g || !view.width) return;
+    if (this.ghost.width !== GHOST_W) {
+      this.ghost.width = GHOST_W;
+      this.ghost.height = Math.round((GHOST_W * 9) / 16);
+    }
+    g.drawImage(view, 0, 0, this.ghost.width, this.ghost.height);
+  }
+
   private updateOverlays(m: Match, v: HudView, c: Combatant | null, dt: number, real: number): void {
-    setStyle(this.flash, 'opacity', (c ? blindness(c, m.now) : 0).toFixed(3));
+    const blind = c ? blindness(c, m.now) : 0;
+    setStyle(this.flash, 'opacity', blind.toFixed(3));
+    setStyle(this.ghost, 'opacity', (blind > 0 && blind < 1 ? Math.min(0.34, (1 - blind) * 1.2) : 0).toFixed(2));
     this.scope.update(v.scoped, c, v.recoilX, v.recoilY, v.spreadPx, dt);
     setStyle(this.smokeVeil, 'opacity', (v.smokeInside * 0.96).toFixed(2));
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.8);
