@@ -34,6 +34,8 @@ try {
     check(`${tag}: obaj grają w dobrym trybie i na dobrej mapie`, both);
     if (both && mode === 'perks') {
       await a.send('Page.bringToFront');
+      // Karty przychodzą chwilę po starcie meczu; wcześniejszy wybór serwer słusznie by odrzucił.
+      await a.until(`game.match.human.offer.length===3`, 3000);
       await a.js(`game.match.choose(game.match.human,2)`);
       check(`${tag}: serwer przyznaje atut, drugi gracz go widzi`, (await a.until(`game.match.human.pick===2&&game.match.human.perks===1<<game.match.human.offer[2]`, 3000))
         && (await b.until(`game.match.combatants[${await a.js('game.match.human.id')}].perks===${await a.js('game.match.human.perks')}`, 3000)));
