@@ -70,6 +70,8 @@ export class NetMatch extends Match {
   private seq = 0;
   private ack = 0;
   private depth = 1;
+  /** O ile zegar moich komend wyprzedza serwer (s); zwykle zero, po zacięciu łącza kilka ticków. */
+  private slip = 0;
   private buys: ItemId[] = [];
   private interp = -1;
   private interpPrev = -1;
@@ -132,6 +134,7 @@ export class NetMatch extends Match {
     const now = r.f64();
     this.ack = r.u32();
     this.depth = r.u8();
+    this.slip = r.i8() * TICK;
     r.u8();
     for (let i = 0; i < this.combatants.length; i++) readDelta(r, PUBLIC, this.pub, i * PUBLIC.length);
     if (this.human) readDelta(r, SELF, this.own, 0);
@@ -237,7 +240,7 @@ export class NetMatch extends Match {
       }
       me.yaw = yaw;
       me.pitch = pitch;
-      this.now = f.now + this.pending.length * TICK;
+      this.now = this.execTime(this.pending.length - 1);
     }
     if (!this.synced) {
       this.synced = true;
@@ -248,9 +251,9 @@ export class NetMatch extends Match {
     for (const e of list) this.deliver(e);
   }
 
-  /** Czas serwera, w którym wykona on `i`-tą oczekującą komendę. */
+  /** Czas na zegarze moich komend, w którym serwer wykona `i`-tą oczekującą. */
   private execTime(i: number): number {
-    return this.latest!.now + (i + 1) * TICK;
+    return this.latest!.now + this.slip + (i + 1) * TICK;
   }
 
   /** Gdzie zawodnik będzie na serwerze po `ahead` sekundach od ostatniej migawki. Na ekranie widać go z opóźnieniem, więc odpychanie od tamtego miejsca szarpało obrazem. */
@@ -269,7 +272,7 @@ export class NetMatch extends Match {
     me.prevHeight = me.body.height;
     if (again) for (const id of p.buys) super.buy(me, id);
     const holes = this.grenades.holes.length;
-    this.runCommand(me, p.cmd, TICK, this.phase === 'freeze' && this.now < this.phaseEnd);
+    this.runCommand(me, p.cmd, TICK, this.phase === 'freeze' && this.now - this.slip < this.phaseEnd);
     if (again) this.grenades.holes.length = Math.min(holes, this.grenades.holes.length);
     for (const o of this.combatants) if (o !== me && o.alive) this.pushApart(me, o, false, this.foresee(o, (i + 1) * TICK, w));
   }

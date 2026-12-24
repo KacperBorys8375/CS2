@@ -32,7 +32,19 @@ interface Pilot {
   /** Najmniejszy zapas komend w bieżącym oknie — klient dostraja do niego swój zegar. */
   low: number;
   lowPrev: number;
+  /**
+   * Zegar gracza: idzie o krok na każdą wykonaną komendę, tak samo jak u niego. Gdyby broń liczyła czas serwera, komenda spóźniona
+   * o jeden tick przesuwałaby strzał, a kula leciałaby inaczej, niż pokazał ekran.
+   */
+  time: number;
 }
+
+/** O tyle zegar gracza może się rozjechać z serwerem (s). */
+const SLIP_MAX = 8 * TICK;
+
+/** Broń nic nie odmierza, więc zegar gracza można bez śladu wyrównać. */
+const atRest = ({ arms: a, planting, defusing }: Combatant, now: number): boolean =>
+  a.nextAttack < now - 0.1 && a.readyAt < now - 0.1 && a.reloadEnd === 0 && a.burstLeft === 0 && a.nadeState === 0 && a.cockAt === 0 && planting === 0 && defusing === 0;
 
 interface Past {
   t: number;
@@ -88,7 +100,7 @@ export class ServerMatch extends Match {
 
   join(c: Combatant, name: string): void {
     this.seatHuman(c, name);
-    this.pilots.set(c.id, { c, queue: [], last: { ...createCmd(), yaw: c.yaw }, ack: 0, credit: 4, starved: 0, low: 9, lowPrev: 1 });
+    this.pilots.set(c.id, { c, queue: [], last: { ...createCmd(), yaw: c.yaw }, ack: 0, credit: 4, starved: 0, low: 9, lowPrev: 1, time: this.now });
   }
 
   /** Zwalnia miejsce gracza i oddaje je botom; zwraca jego własnego zawodnika. */
@@ -142,7 +154,9 @@ export class ServerMatch extends Match {
     p.queue.push(cmd);
     if (p.queue.length > QUEUE_MAX) {
       // Zaległości nie do odrobienia: porzucamy najstarsze, klient dostanie poprawkę pozycji.
-      p.ack = p.queue.splice(0, p.queue.length - QUEUE_CATCH_UP).at(-1)!.seq;
+      const lost = p.queue.splice(0, p.queue.length - QUEUE_CATCH_UP);
+      p.ack = lost.at(-1)!.seq;
+      p.time += lost.length * TICK;
     }
   }
 
@@ -180,12 +194,13 @@ export class ServerMatch extends Match {
       p.ack = net.seq;
       p.last = net.cmd;
       for (const id of net.buys) this.buy(c, id as ItemId);
-      this.execute(c, net, dt, frozen);
+      this.execute(p, net, dt, frozen);
     }
     this.actor = -1;
     this.settle(p, n);
     if (!n && p.starved > STARVE_IDLE && c.alive) {
       this.runCommand(c, { ...createCmd(), yaw: c.yaw, pitch: c.pitch, crouch: p.last.crouch }, dt, frozen);
+      p.time = this.now;
     }
   }
 
@@ -198,15 +213,21 @@ export class ServerMatch extends Match {
       p.ack = net.seq;
       p.last = net.cmd;
     }
+    p.time = this.now;
     this.settle(p, n);
   }
 
-  private execute(c: Combatant, net: NetCmd, dt: number, frozen: boolean): void {
-    const rng = this.rng;
+  private execute(p: Pilot, net: NetCmd, dt: number, frozen: boolean): void {
+    const { c } = p;
+    const { rng, now } = this;
+    p.time += dt;
+    if (Math.abs(p.time - now) > SLIP_MAX || (p.time !== now && atRest(c, p.time))) p.time = now;
     this.cmdRng.reseed(cmdSeed(c.id, net.seq));
     this.rng = this.cmdRng;
     const saved = net.cmd.attack || net.cmd.attack2 ? this.rewind(c, net.view) : null;
+    this.now = p.time;
     this.runCommand(c, net.cmd, dt, frozen);
+    this.now = now;
     if (saved) {
       for (const s of saved) {
         s.c.body.pos.set(s.x, s.y, s.z);
@@ -282,6 +303,7 @@ export class ServerMatch extends Match {
     w.f64(this.now);
     w.u32(p?.ack ?? 0);
     w.u8(p ? Math.min(p.low, p.lowPrev, 9) : 1);
+    w.i8(p ? Math.round((p.time - this.now) / TICK) : 0);
     w.u8(v.id === null ? 0 : v.id + 1);
     writePublic(w, this.combatants.length, this.pub, v);
     if (v.id !== null) {

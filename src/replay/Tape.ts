@@ -67,6 +67,7 @@ export class Tape {
     w.f64(m.now);
     w.u32(0);
     w.u8(1);
+    w.i8(0);
     w.u8(0);
     writePublic(w, m.combatants.length, this.pub, this.known);
     writeBlobs(w, this.scratch, m, this.known);
