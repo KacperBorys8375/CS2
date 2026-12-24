@@ -1,6 +1,7 @@
 /* Pomocnik do ręcznych testów w konsoli przeglądarki (npm run dev). Wklej lub wczytaj przez import('/tools/browser-debug.js'). */
 export async function boot(team = 'CT') {
   const g = window.game;
+  const { GUNS } = await import('/src/weapons/WeaponDefs.ts');
   g.noLock = true;
   g.store.set('fullscreen', false);
   g.store.set('team', team);
@@ -20,17 +21,20 @@ export async function boot(team = 'CT') {
   };
   const idle = (c) => ({ forward: 0, side: 0, yaw: c.yaw, pitch: c.pitch, jump: false, crouch: false, walk: false, attack: false, attack2: false, reload: false, use: false, select: null, drop: false, ...(c.__cmd ?? {}) });
   w.freeze = (on) => { const d = g.match.director; d.__orig ??= d.command.bind(d); d.command = on ? idle : d.__orig; };
-  w.give = (c, id) => {
+  /** `skin` = numer malowania z tablicy SKINS, `tune` = `packTune` (stan | licznik·8 | ziarno·16); na nożu oba trafiają do wyposażenia. */
+  w.give = (c, id, skin = 0, tune = 0) => {
     const a = c.arms;
-    if (['ak47', 'm4a4', 'mac10', 'mp9'].includes(id)) a.primary = { id, ammo: 30, reserve: 90 };
-    else if (id === 'awp') a.primary = { id, ammo: 5, reserve: 30 };
-    else if (['usp', 'glock', 'deagle'].includes(id)) a.secondary = { id, ammo: 7, reserve: 30 };
+    const def = GUNS[id];
+    if (def) a[def.slot] = { id, ammo: def.mag, reserve: def.reserve, skin, tune, burst: false };
+    else if (id === 'knife') w.gear(c, { knifeSkin: skin, tune: { ...c.loadout.tune, knife: tune } });
     else if (id === 'c4') a.c4 = true;
-    else if (id !== 'knife') a.nades[id] = 1;
+    else a.nades[id] = 1;
     a.active = id;
     a.drawStart = g.match.now;
     a.readyAt = g.match.now + 0.4;
   };
+  /** Zmienia część wyposażenia zawodnika, np. gear(H(), { knife: 'karambit', gloves: 3 }). */
+  w.gear = (c, part) => (c.loadout = { ...c.loadout, ...part });
   w.live = () => { g.match.phase = 'live'; g.match.phaseEnd = g.match.now + 115; g.match.liveStart = g.match.now; };
   w.aim = (t, dy = -0.16) => {
     const h = w.H();
@@ -39,13 +43,51 @@ export async function boot(team = 'CT') {
     g.yaw = Math.atan2(-dx, -dz);
     g.pitch = Math.atan2(t.body.pos.y + t.body.height + dy - (h.body.pos.y + h.body.height - 0.16), Math.hypot(dx, dz));
   };
+  /** Swobodna kamera bez broni i interfejsu: skąd i na co patrzy (współrzędne planu), pole widzenia w pionie. */
+  w.cam = (x, y, z, tx, ty, tz, fov = 62) => {
+    const { gr } = g;
+    const c = gr.camera;
+    const { fov: old } = c;
+    g.ui.style.visibility = 'hidden';
+    c.fov = fov;
+    c.position.set(x - 48, y, z - 48);
+    c.lookAt(tx - 48, ty, tz - 48);
+    c.updateProjectionMatrix();
+    gr.drawViewmodel = false;
+    gr.render();
+    gr.drawViewmodel = true;
+    c.fov = old;
+    c.updateProjectionMatrix();
+  };
+  /** Plan radaru na cały ekran. */
+  w.plan = () => {
+    const cv = g.hud.radar.plan;
+    cv.style.cssText = 'position:fixed;inset:0;margin:auto;height:100vh;z-index:9999;background:#456';
+    document.body.append(cv);
+  };
+  /** Granat wybuchający od razu w podanym miejscu planu; `y` od podłogi. */
+  w.pop = (kind, x, z, y = 0.1) => {
+    const n = g.match.grenades.throw(g.match, w.H(), kind, 0.3);
+    n.pos.set(x - 48, g.map.groundAt(x - 48, z - 48) + y, z - 48);
+    n.prev.copy(n.pos);
+    n.vel.set(0, 0, 0);
+    n.born = g.match.now - 10;
+  };
   w.fire = (sec) => { g.input.left = true; w.step(sec); g.input.left = false; };
   const gl = g.gr.renderer.getContext();
   const px = new Uint8Array(4);
-  w.meas = (n = 40) => {
-    const t = performance.now();
-    for (let i = 0; i < n; i++) { g.frame(1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
-    return +((performance.now() - t) / n).toFixed(2);
+  // Odczyt piksela po każdej klatce zawyżał wynik 2–3 razy (karta schodziła z taktowania), dlatego czekamy co 10 klatek.
+  w.meas = (n = 60) => {
+    const read = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const times = [];
+    for (let k = 0; k < Math.ceil(n / 10); k++) {
+      read();
+      const t = performance.now();
+      for (let i = 0; i < 10; i++) g.frame(1 / 60);
+      read();
+      times.push((performance.now() - t) / 10);
+    }
+    return +times.sort((a, b) => a - b)[times.length >> 1].toFixed(2);
   };
   return 'gotowe';
 }

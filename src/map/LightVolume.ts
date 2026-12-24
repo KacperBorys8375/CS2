@@ -9,16 +9,23 @@ import { MAP_SIZE, type MapDef } from './MapData';
 
 const RES = MAP_SIZE * 2;
 const CELL = MAP_SIZE / RES;
-const H_MIN = -1;
-const H_RANGE = 8;
+export const H_MIN = -1;
+export const H_RANGE = 8;
 
 export class LightVolume {
   readonly texture: DataTexture;
-  private readonly data: Uint8Array;
+  private readonly data = new Uint8Array(RES * RES * 4);
 
-  constructor(map: MapDef) {
+  constructor() {
+    this.texture = new DataTexture(this.data, RES, RES, RGBAFormat);
+    this.texture.minFilter = this.texture.magFilter = LinearFilter;
+  }
+
+  /** Liczy światło mapy. Tekstura zostaje ta sama, więc materiały nie zauważają zmiany mapy. */
+  load(map: MapDef): void {
     const n = RES * RES;
-    const data = new Uint8Array(n * 4);
+    const { data } = this;
+    data.fill(0);
     const done = new Uint8Array(n);
     const tr = createTrace();
     const o = new Vector3();
@@ -103,10 +110,11 @@ export class LightVolume {
         data[c * 4] = encodeHeight(0);
         data[c * 4 + 1] = data[c * 4 + 2] = 255;
       }
-    this.data = data;
-    this.texture = new DataTexture(data, RES, RES, RGBAFormat);
-    this.texture.minFilter = this.texture.magFilter = LinearFilter;
     this.texture.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.texture.dispose();
   }
 
   /** Światło otoczenia 0..1 i udział lamp w punkcie — dla viewmodelu. */

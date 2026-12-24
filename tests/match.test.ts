@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
-import { BOMB_TIME, DEFUSE_KIT_TIME, DEFUSE_TIME, PLANT_TIME, ROUND_TIME, type Match } from '../src/state/Match';
-import { denyReason, lossBonus, purchase, settleRound, START_MONEY } from '../src/state/Economy';
-import { createCombatant, type Combatant } from '../src/state/Combatant';
+import { BOMB_TIME, DEFUSE_KIT_TIME, DEFUSE_TIME, PLANT_TIME, type Match } from '../src/state/Match';
+import { SHOP, denyReason, lossBonus, priceFor, purchase, settleRound, START_MONEY } from '../src/state/Economy';
+import { weaponName } from '../src/weapons/WeaponDefs';
+import { createCombatant, freshGun, type Combatant } from '../src/state/Combatant';
 import type { Team } from '../src/map/MapData';
 import { place, puppetMatch, run, runUntil } from './helpers';
 
@@ -104,7 +105,7 @@ describe('rundy', () => {
     const { m } = puppetMatch();
     run(m, 1);
     for (const c of m.combatants) c.money = 1000; // boty zdążyły zrobić zakupy
-    run(m, ROUND_TIME);
+    run(m, m.mode.roundTime);
     expect(m.lastEnd).toMatchObject({ winner: 'CT', reason: 'time' });
     expect(m.team('T')[0].money).toBe(1000);
     expect(m.team('CT')[0].money).toBe(1000 + 3250);
@@ -113,10 +114,17 @@ describe('rundy', () => {
     const { m } = puppetMatch({ teamSize: 2 });
     run(m, 0.2);
     const [a, b] = m.team('T');
-    a.arms.primary = { id: 'ak47', ammo: 3, reserve: 10 };
-    b.arms.primary = { id: 'ak47', ammo: 3, reserve: 10 };
+    a.arms.primary = { ...freshGun('ak47'), ammo: 3, reserve: 10 };
+    b.arms.primary = { ...freshGun('ak47'), ammo: 3, reserve: 10 };
     a.armor = b.armor = 80;
-    m.grenades.smokes.push({ id: 1, pos: new Vector3(), start: m.now, end: m.now + 18 });
+    for (const kind of ['smoke', 'molotov'] as const) {
+      const p = m.grenades.throw(m, a, kind, 0.3);
+      p.pos.set(kind === 'smoke' ? 0 : 30, 0.1, 8);
+      p.vel.set(0, 0, 0);
+      p.born = m.now - 10;
+    }
+    run(m, 0.1);
+    expect(m.grenades.smokes.length).toBe(1);
     kill(m, b);
     expect(m.drops.length).toBe(1);
     for (const c of m.team('CT')) kill(m, c, a);
@@ -124,7 +132,8 @@ describe('rundy', () => {
     expect(m.round).toBe(2);
     expect(m.drops.length).toBe(0);
     expect(m.grenades.smokes.length).toBe(0);
-    expect(a.arms.primary).toMatchObject({ id: 'ak47', ammo: 30, reserve: 90 });
+    expect(m.grenades.fires.length).toBe(0);
+    expect(a.arms.primary).toMatchObject({ ...freshGun('ak47'), ammo: 30, reserve: 90 });
     expect(a.armor).toBe(80);
     expect(b.arms.primary).toBeNull();
     expect(b.armor).toBe(0);
@@ -199,8 +208,41 @@ describe('ekonomia', () => {
     purchase(c, 'flash');
     purchase(c, 'flash');
     expect(denyReason(c, 'flash')).toMatch(/liczba/);
+    purchase(c, 'he');
+    purchase(c, 'smoke');
+    expect(denyReason(c, 'molotov')).toMatch(/Limit 4/);
     purchase(c, 'm4a4');
     expect(purchase(c, 'awp').replaced?.id).toBe('m4a4');
+  });
+  it('granat zapalający kosztuje T $400, a CT $500 i inaczej się nazywa', () => {
+    for (const [team, price, name] of [['T', 400, /Mołotowa/], ['CT', 500, /zapalający/]] as const) {
+      const c = createCombatant(0, 'x', team, false);
+      expect(priceFor(c, 'molotov')).toBe(price);
+      expect(weaponName('molotov', team)).toMatch(name);
+      expect(SHOP.filter((s) => s.id === 'molotov' && s.team === team)).toHaveLength(1);
+      c.money = price;
+      expect(purchase(c, 'molotov').ok).toBe(true);
+      expect(c.money).toBe(0);
+    }
+  });
+  it('CT mogą kupić M4A4 albo M4A1-S w tej samej cenie, T żadnego', () => {
+    const ct = createCombatant(0, 'x', 'CT', false);
+    ct.money = 6000;
+    expect(priceFor(ct, 'm4a4')).toBe(priceFor(ct, 'm4a1s'));
+    expect(purchase(ct, 'm4a1s').ok).toBe(true);
+    expect(purchase(ct, 'm4a4').replaced?.id).toBe('m4a1s');
+    const t = createCombatant(1, 'y', 'T', false);
+    t.money = 6000;
+    expect(denyReason(t, 'm4a1s')).toMatch(/drużyny/);
+  });
+  it('za każdego zabitego T cała drużyna CT dostaje $50', () => {
+    const { m } = puppetMatch({ teamSize: 2 });
+    run(m, 0.2);
+    const [a, b] = m.team('CT');
+    a.money = b.money = 0;
+    kill(m, m.team('T')[0], a);
+    expect(a.money).toBe(350);
+    expect(b.money).toBe(50);
   });
   it('kupować można tylko w strefie i w czasie zakupów', () => {
     const { m } = puppetMatch();

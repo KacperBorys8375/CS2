@@ -13,16 +13,27 @@ const EYE_BELOW_TOP = 0.2;
 export const STEP_HEIGHT = 0.46;
 
 const GRAVITY = 800 * U;
-const JUMP_SPEED = 300 * U;
+export const JUMP_SPEED = 302 * U;
 const FRICTION = 5.2;
 const STOP_SPEED = 80 * U;
-const ACCEL = 5.6;
+const ACCEL = 5.5;
 const AIR_ACCEL = 12;
 const AIR_CAP = 30 * U;
 const GROUND_NORMAL = 0.7;
-const DUCK_TIME = 0.16;
 export const WALK_FACTOR = 0.52;
-export const CROUCH_FACTOR = 0.36;
+export const CROUCH_FACTOR = 0.34;
+/** Tempo kucania (1/s): każde wciśnięcie je obniża, więc „pompowanie” kucaniem szybko zwalnia. */
+const DUCK_SPEED = 8;
+const DUCK_SPEED_MIN = 1.5;
+const DUCK_PENALTY = 2;
+const DUCK_REGEN = 3;
+/** Zmęczenie: koszt skoku, koszt lądowania na każdy m/s upadku, regeneracja na sekundę. */
+const STAMINA_JUMP = 0.24;
+const STAMINA_LAND = 0.0197;
+const STAMINA_MAX = 0.8;
+const STAMINA_REGEN = 0.6;
+/** Powrót do pełnej prędkości po trafieniu (1/s). */
+const TAG_REGEN = 0.4;
 
 export interface MoveCmd {
   forward: number;
@@ -40,12 +51,16 @@ export interface MoveBody {
   /** 0 = stoi, 1 = pełne kucnięcie. */
   duck: number;
   height: number;
-  /** Zmęczenie skokiem: 0..1, tłumi kolejne skoki (blokada nieskończonego bunnyhopa). */
+  /** Zmęczenie skokami 0..1: obniża kolejny skok i na chwilę zwalnia po lądowaniu. */
   stamina: number;
   /** Mnożnik prędkości po trafieniu (tagging), wraca do 1. */
   velModifier: number;
   groundMat: SurfaceMat;
   jumpHeld: boolean;
+  duckSpeed: number;
+  duckHeld: boolean;
+  /** Cichy chód (Shift) — kara celności rośnie wtedy łagodniej niż w biegu. */
+  walking: boolean;
 }
 
 export interface MoveEvents {
@@ -64,6 +79,9 @@ export function createBody(): MoveBody {
     velModifier: 1,
     groundMat: 'sand',
     jumpHeld: false,
+    duckSpeed: DUCK_SPEED,
+    duckHeld: false,
+    walking: false,
   };
 }
 
@@ -92,17 +110,21 @@ export class PlayerMovement {
 
   step(body: MoveBody, cmd: MoveCmd, maxSpeed: number, dt: number): MoveEvents {
     const events: MoveEvents = { jumped: false, landed: 0 };
+    if (cmd.crouch && !body.duckHeld) body.duckSpeed = Math.max(DUCK_SPEED_MIN, body.duckSpeed - DUCK_PENALTY);
+    else body.duckSpeed = Math.min(DUCK_SPEED, body.duckSpeed + DUCK_REGEN * dt);
+    body.duckHeld = cmd.crouch;
     this.updateDuck(body, cmd.crouch, dt);
-    body.stamina = Math.max(0, body.stamina - dt * 1.6);
-    body.velModifier = Math.min(1, body.velModifier + dt * 0.9);
+    body.stamina = Math.max(0, body.stamina - dt * STAMINA_REGEN);
+    body.velModifier = Math.min(1, body.velModifier + dt * TAG_REGEN);
+    body.walking = cmd.walk || cmd.crouch;
 
     this.categorize(body);
 
     // Skok wymaga ponownego wciśnięcia spacji — bez automatycznego bhopa.
     if (cmd.jump && !body.jumpHeld && body.onGround) {
-      body.vel.y = JUMP_SPEED * (1 - 0.32 * body.stamina);
+      body.vel.y = JUMP_SPEED * (1 - body.stamina);
       body.onGround = false;
-      body.stamina = 1;
+      body.stamina = Math.min(STAMINA_MAX, body.stamina + STAMINA_JUMP);
       const cap = maxSpeed * 1.1;
       const sp = Math.hypot(body.vel.x, body.vel.z);
       if (sp > cap) {
@@ -116,8 +138,10 @@ export class PlayerMovement {
     if (body.onGround) this.friction(body, dt);
 
     let speed = maxSpeed * body.velModifier;
-    if (body.duck > 0.5 && body.onGround) speed *= CROUCH_FACTOR;
-    else if (cmd.walk && body.onGround) speed *= WALK_FACTOR;
+    if (body.onGround) {
+      speed *= Math.min(cmd.walk ? WALK_FACTOR : 1, 1 + (CROUCH_FACTOR - 1) * body.duck);
+      speed *= (1 - body.stamina) ** 2;
+    }
 
     const sin = Math.sin(cmd.yaw);
     const cos = Math.cos(cmd.yaw);
@@ -140,6 +164,7 @@ export class PlayerMovement {
       this.categorize(body);
       if (body.onGround) {
         events.landed = Math.max(0.001, fall);
+        body.stamina = Math.min(STAMINA_MAX, body.stamina + Math.max(0, fall) * STAMINA_LAND);
         body.vel.y = 0;
       }
     }
@@ -167,7 +192,8 @@ export class PlayerMovement {
   private updateDuck(body: MoveBody, want: boolean, dt: number): void {
     const target = want ? 1 : 0;
     if (body.duck === target) return;
-    const next = want ? Math.min(1, body.duck + dt / DUCK_TIME) : Math.max(0, body.duck - dt / DUCK_TIME);
+    const step = body.duckSpeed * dt;
+    const next = want ? Math.min(1, body.duck + step) : Math.max(0, body.duck - step);
     const smooth = next * next * (3 - 2 * next);
     const newHeight = STAND_HEIGHT + (CROUCH_HEIGHT - STAND_HEIGHT) * smooth;
     const dh = newHeight - body.height;

@@ -1,3 +1,3 @@
 import { botMatch } from './bots';
 
-botMatch('normal', 12, 8);
+botMatch('normal', 12, 12);

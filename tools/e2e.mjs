@@ -3,69 +3,20 @@
  * Użycie: node tools/e2e.mjs [adres] [low|medium|high] [szerokość] [wysokość] [sekundy pomiaru]
  * Nie wymaga dodatkowych paczek: steruje Chrome/Edge przez DevTools Protocol, na tymczasowym profilu.
  */
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { launch, sleep } from './cdp.mjs';
 
 const [url = 'http://localhost:5173', quality = 'high', W = '1920', H = '1080', secs = '10'] = process.argv.slice(2);
-const exe = [
-  process.env.CHROME_PATH,
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
-  '/usr/bin/google-chrome',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-].find((p) => p && existsSync(p));
-if (!exe) throw new Error('Nie znaleziono Chrome ani Edge — ustaw CHROME_PATH.');
-
-const profile = mkdtempSync(join(tmpdir(), 'piaskowiec-e2e-'));
-const chrome = spawn(exe, [
-  '--headless=new', `--user-data-dir=${profile}`, '--remote-debugging-port=0', `--window-size=${W},${H}`,
-  // E2E_UNCAPPED=1 zdejmuje limit odświeżania: wynik to prawdziwy koszt klatki, a nie zegar przeglądarki bez okna.
-  ...(process.env.E2E_UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
-  '--no-first-run', '--no-default-browser-check', '--mute-audio', '--enable-gpu', 'about:blank',
-], { stdio: ['ignore', 'ignore', 'pipe'] });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const watchdog = setTimeout(() => { console.error('Przekroczony czas testu'); chrome.kill(); process.exit(2); }, 110000);
-
 let failed = 0;
 const check = (name, ok, extra = '') => {
   if (!ok) failed++;
   console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
 };
 
+// E2E_UNCAPPED=1 zdejmuje limit odświeżania: wynik to prawdziwy koszt klatki, a nie zegar przeglądarki bez okna.
+const browser = await launch({ width: +W, height: +H, uncapped: !!process.env.E2E_UNCAPPED });
 try {
-  const port = await new Promise((res, rej) => {
-    let buf = '';
-    chrome.stderr.on('data', (d) => {
-      buf += d;
-      const m = buf.match(/ws:\/\/127\.0\.0\.1:(\d+)\//);
-      if (m) res(m[1]);
-    });
-    chrome.on('exit', () => rej(new Error('Przeglądarka zakończyła się przed startem')));
-  });
-  const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === 'page');
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((r) => (ws.onopen = r));
-  let id = 0;
-  const wait = new Map();
-  const errors = [];
-  ws.onmessage = ({ data }) => {
-    const m = JSON.parse(data);
-    if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); }
-    if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
-    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
-  };
-  const send = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-  const js = async (expression, gesture = false) => {
-    const m = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: gesture });
-    if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description ?? 'błąd JS');
-    return m.result?.result?.value;
-  };
-  const until = async (expr, ms = 15000) => {
-    for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await js(expr)) return true;
-    return false;
-  };
+  const { send, js, until, errors } = browser;
   const key = async (code, k, down) => send('Input.dispatchKeyEvent', { type: down ? 'keyDown' : 'keyUp', code, key: k });
   const tap = async (code, k, ms = 60) => { await key(code, k, true); await sleep(ms); await key(code, k, false); };
   const mouse = (type, x, y, button = 'none', buttons = 0) => send('Input.dispatchMouseEvent', { type, x, y, button, buttons, clickCount: button === 'none' ? 0 : 1 });
@@ -76,20 +27,13 @@ try {
     await mouse('mouseReleased', p[0], p[1], 'left', 0);
   };
   const shot = async (name) => {
-    if (!process.env.E2E_SHOTS) return;
-    const m = await send('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
-    writeFileSync(join(process.env.E2E_SHOTS, `${name}.jpg`), Buffer.from(m.result.data, 'base64'));
+    if (process.env.E2E_SHOTS) await browser.shot(join(process.env.E2E_SHOTS, `${name}.jpg`), 80);
   };
 
-  await send('Runtime.enable');
-  await send('Page.enable');
-  await send('Page.bringToFront');
-  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await send('Emulation.setDeviceMetricsOverride', { width: +W, height: +H, deviceScaleFactor: 1, mobile: false });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('strefa13.settings'))localStorage.setItem('strefa13.settings',JSON.stringify({quality:'${quality}',fullscreen:false,team:'CT'}));(()=>{const o=Element.prototype.requestPointerLock;window.__lock=[];Element.prototype.requestPointerLock=function(a){const p=o.call(this,a);const t=performance.now();p?.then?.(()=>__lock.push('ok '+Math.round(performance.now()-t)),e=>__lock.push(e.name+': '+e.message));return p}})();` });
   const t0 = Date.now();
   await send('Page.navigate', { url });
-  check('menu wczytane', await until(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Graj')`, 30000), `${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  check('menu wczytane', await until(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Graj')&&!document.querySelector('.loading:not(.out)')`, 30000), `${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await shot('menu');
   const dev = await js(`typeof window.game?.play==='function'`); // bez trybu dev window.game to sam <canvas id="game">
   const gpu = await js(`(()=>{const g=document.createElement('canvas').getContext('webgl2');const e=g.getExtension('WEBGL_debug_renderer_info');return g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)})()`);
@@ -161,17 +105,11 @@ try {
   await clickText('Zakończ mecz i wróć do menu');
   check('powrót do menu', await until(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Graj'&&b.offsetParent)`, 5000));
   check('brak błędów w konsoli', errors.length === 0, errors.slice(0, 3).join(' | '));
-  ws.close();
 } catch (e) {
   failed++;
   console.error('BŁĄD', e.message);
 } finally {
-  clearTimeout(watchdog);
-  const gone = new Promise((r) => chrome.once('exit', r));
-  chrome.kill();
-  await Promise.race([gone, sleep(3000)]);
-  await sleep(300);
-  try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* profil zniknie z katalogu tymczasowego */ }
+  await browser.close();
 }
 console.log(failed ? `Nieudane: ${failed}` : 'Wszystko działa.');
 process.exit(failed ? 1 : 0);

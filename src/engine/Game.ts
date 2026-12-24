@@ -1,71 +1,105 @@
 /** Spina symulację z obrazem, dźwiękiem, interfejsem i wejściem. Jedna pętla, stały krok fizyki, interpolacja obrazu. */
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { AudioEngine } from '../audio/AudioEngine';
+import { synthesizeBank } from '../audio/bank';
 import { LightVolume } from '../map/LightVolume';
 import { MapBuilder } from '../map/MapBuilder';
-import { buildMap, type MapDef, type Team } from '../map/MapData';
+import { MAPS, buildMap, type Lineup, type MapDef, type MapId, type Team } from '../map/MapData';
+import { mapFor } from '../state/Modes';
 import { NavGrid } from '../map/NavGrid';
-import { createTextures } from '../map/Textures';
-import { SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
-import { activeGun, createCmd, type Combatant } from '../state/Combatant';
-import { Match } from '../state/Match';
+import { CollisionWorld, SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
+import { activeGun, blindness, createCmd, eyePos, shownName, type Combatant } from '../state/Combatant';
+import { rayCombatant } from '../weapons/Ballistics';
+import { Match, type Drop } from '../state/Match';
+import { NetClient, lastRoom } from '../net/NetClient';
+import { NetMatch } from '../net/NetMatch';
+import type { NetMatchInit, RosterEntry } from '../net/messages';
+import { Chat } from '../ui/Chat';
 import { BuyMenu } from '../ui/BuyMenu';
 import { el } from '../ui/dom';
 import { Hud, type HudView } from '../ui/Hud';
+import { RadioMenu } from '../ui/RadioMenu';
+import { RADIO_TEXT } from '../state/Radio';
+import { Trainer } from './Trainer';
+import { mapThumb } from '../ui/Radar';
+import { rehearse } from '../ui/Rehearsal';
+import { Inventory } from '../ui/Inventory';
 import { EndScreen, Menu } from '../ui/Menu';
 import { Scoreboard } from '../ui/Scoreboard';
 import { SettingsStore } from '../ui/Settings';
+import { FEATS, Profile } from '../state/Profile';
 import { createWeaponIcons } from '../ui/WeaponIcons';
 import { Viewmodel } from '../weapons/Viewmodel';
+import { GLOVE_LOOKS } from '../weapons/models/Gloves';
+import { loadDetail } from '../weapons/models/Materials';
+import { paintLayer, paints } from '../weapons/models/Paints';
 import { GUNS, type Slot } from '../weapons/WeaponDefs';
 import { currentInaccuracy } from '../weapons/WeaponSystem';
+import { measureRefresh } from './AdaptiveScale';
 import { CharacterRenderer } from './CharacterRenderer';
+import { ContactShadows } from './ContactShadows';
 import { Effects } from './Effects';
 import { Input } from './Input';
 import { SUN_DIR, GameRenderer } from './Renderer';
-import { DEG, clamp, damp, lerp, smoothstep, wrapAngle } from './math';
+import { DEG, clamp, damp, dirFromAngles, lerp, smoothstep, wrapAngle } from './math';
 
-export const TICK = 1 / 128;
+/** Cisza z serwera, po której mówimy graczowi o problemie z łączem (s). */
+const LINK_QUIET = 1.2;
 const MAX_FRAME = 0.1;
 /** Stopnie obrotu na jednostkę ruchu myszy przy czułości 1 — wartość z CS. */
 const M_YAW = 0.022;
 const PITCH_MAX = 89 * DEG;
 /** Jaka część odrzutu porusza kamerą; reszta to różnica między celownikiem a torem kul. */
 const VIEW_PUNCH = 0.5;
+/** Dym rysuje sama scena; płaska zasłona interfejsu tylko lekko ją domyka. */
+const SMOKE_VEIL = 0.3;
 const DEATH_CAM = 2.6;
 
 type State = 'menu' | 'playing' | 'paused' | 'ended';
 
-/** Ujęcia kamery w menu: [skąd, dokąd, na co patrzy na początku, na co na końcu] we współrzędnych planu. */
-const SHOTS: [number[], number[], number[], number[]][] = [
-  [[49, 9, 90], [49, 6.5, 66], [49, 2, 55], [49, 1.5, 30]],
-  [[90, 7.5, 58], [90, 6, 40], [84, 2, 30], [80, 3, 18]],
-  [[72, 9, 28], [88, 8, 26], [79, 2, 16], [76, 2, 14]],
-  [[8, 7, 32], [26, 6.5, 30], [16, 1, 18], [12, 1, 14]],
-  [[56, 7, 7], [42, 6, 22], [46, 1, 22], [30, 1, 21]],
-  [[63, 7.5, 27], [63, 6.5, 47], [66, 2, 40], [55, 1, 47]],
-  [[20, 60, 100], [78, 56, 96], [48, 0, 50], [48, 0, 40]],
-];
 const SHOT_TIME = 9;
+
+/** Mapa dla symulacji. Obraz ma zawsze tylko jedną, ale opis i siatka nawigacji zostają na później. */
+interface Ground {
+  map: MapDef;
+  nav: NavGrid;
+}
 
 export class Game {
   readonly store = new SettingsStore();
+  readonly profile = new Profile(localStorage);
   readonly gr: GameRenderer;
   readonly input: Input;
-  map!: MapDef;
+  /** Opis mapy, którą widać. Obiekt jest stały, a jego zawartość podmienia `stage()`. */
+  readonly map = {} as MapDef;
   match!: Match;
   state: State = 'menu';
-  private nav!: NavGrid;
-  private volume!: LightVolume;
+  private readonly grounds = new Map<MapId, Ground>();
+  private readonly solid = new CollisionWorld();
+  private readonly volume = new LightVolume();
+  /** Trwa wymiana mapy: nie rysujemy i nie liczymy klatek. */
+  private staging = false;
+  private stageQueue: Promise<void> = Promise.resolve();
+  /** Mecz sieciowy czekający na wczytanie swojej mapy. */
+  private joining: NetMatch | null = null;
+  private world!: MapBuilder;
   private chars!: CharacterRenderer;
   private fx!: Effects;
+  private contact!: ContactShadows;
   private vm!: Viewmodel;
   private audio!: AudioEngine;
   private hud!: Hud;
+  private trainer!: Trainer;
+  private radio!: RadioMenu;
+  /** Znaczniki pokazane drużynie. */
+  private readonly points: { pos: Vector3; until: number; enemy: boolean }[] = [];
   private buy!: BuyMenu;
   private board!: Scoreboard;
   private menu!: Menu;
   private end!: EndScreen;
+  readonly net = new NetClient();
+  private chat!: Chat;
+  private heardAt = 0;
 
   yaw = 0;
   pitch = 0;
@@ -77,12 +111,19 @@ export class Game {
   private deathAt = -100;
   private killer: Combatant | null = null;
   private specYaw = 0;
+  /** Bieżący kąt widzenia; płynnie zmienia się tylko przy celowniku optycznym. */
+  private fov = 90;
   private specPitch = 0;
   private targetDiedAt = -1;
   private stepOff = 0;
   private readonly camPunch = { yaw: 0, pitch: 0 };
   private flinch = 0;
   private flinchDir = 1;
+  /** Ugięcie kamery po lądowaniu (metry) i jego prędkość. */
+  private dip = 0;
+  private dipV = 0;
+  /** Broń w locie: wysokość i prędkość opadania z poprzedniej klatki, żeby usłyszeć uderzenie o ziemię. */
+  private readonly airborne = new Map<number, { y: number; fall: number }>();
   private inSun = 1;
   private sunCheck = 0;
   private menuTime = 0;
@@ -105,45 +146,88 @@ export class Game {
       progress(k, label);
       await new Promise((r) => setTimeout(r, 0));
     };
+    if (this.store.data.quality !== this.gr.getQuality()) this.gr.setQuality(this.store.data.quality);
+    const { guns, knifeSkin, gloves } = this.store.data.loadout;
+    paints.start(this.gr.renderer, this.gr.detail.size, [...[...Object.values(guns), knifeSkin].map(paintLayer), GLOVE_LOOKS[gloves]?.layer ?? -1].filter((l) => l >= 0));
+    this.gr.refreshRate = await measureRefresh();
+    // Synteza liczy się w tle przez cały czas wczytywania mapy.
+    let heard = 0;
+    const bank = synthesizeBank((k) => (heard = k));
+    const detail = loadDetail();
     await step(0.05, 'Mapa');
-    this.map = buildMap();
-    this.nav = new NavGrid(this.map);
-    await step(0.12, 'Tekstury');
-    const tex = createTextures(Math.min(8, this.gr.renderer.capabilities.getMaxAnisotropy()));
-    await step(0.42, 'Światło');
-    this.volume = new LightVolume(this.map);
-    await step(0.52, 'Budynki');
-    this.gr.scene.add(new MapBuilder(this.map, tex, this.volume).group);
+    this.show(this.ground(new URLSearchParams(location.search).get('mapa') === 'arena' ? 'arena' : 'piaskowiec').map);
+    await step(0.1, 'Budynki');
+    this.volume.load(this.map);
+    this.gr.world.uVol.value = this.volume.texture;
+    this.world = new MapBuilder(this.map);
+    this.gr.scene.add(this.world.group);
+    await this.world.bake(this.gr, (k) => step(0.14 + k * 0.42, 'Światło'));
+    this.gr.bakeSun();
     await step(0.6, 'Modele');
     this.chars = new CharacterRenderer(this.gr.scene, this.volume, this.map.collision);
+    await detail;
     this.vm = new Viewmodel(this.gr.vmScene);
     this.vm.preload();
     this.fx = new Effects(this.gr, this.map, this.volume);
+    this.contact = new ContactShadows(this.gr.scene, (x, z) => this.map.groundAt(x, z));
+    this.gr.markCasters();
     const icons = createWeaponIcons(this.gr.renderer);
     this.audio = new AudioEngine(this.map.collision, this.volume);
     await step(0.68, 'Dźwięki');
-    await this.audio.prepare((k) => progress(0.68 + k * 0.24, 'Dźwięki'));
+    const tick = window.setInterval(() => progress(0.68 + heard * 0.24, 'Dźwięki'), 60);
+    this.audio.load(await bank);
+    this.audio.prepare();
+    this.vm.knives.cue = (c) => this.audio.play(c.id, { gain: c.gain, rate: c.rate });
+    window.clearInterval(tick);
 
     this.hud = new Hud(this.map, icons, () => this.store.data);
+    this.trainer = new Trainer(this.map);
+    this.gr.scene.add(this.trainer.group);
+    this.radio = new RadioMenu(this.map);
+    this.radio.onOrder = (o) => {
+      const h = this.match.human;
+      if (this.online) this.net.order(o);
+      else if (h) this.match.order(h, o);
+    };
+    this.hud.root.append(this.trainer.panel, this.radio.root);
     this.buy = new BuyMenu(icons);
     this.board = new Scoreboard();
-    this.end = new EndScreen();
+    this.end = new EndScreen(this.profile);
     this.menu = new Menu(this.store, icons, {
       play: () => void this.play(),
       resume: () => void this.resume(),
-      quit: () => this.toMenu(),
+      quit: () => this.quit(),
       click: () => {
         this.audio.unlock();
         this.audio.ui('ui_click', 0.7);
       },
       hover: () => this.audio.ui('ui_hover', 0.5),
-    });
+      match: () => this.match,
+      online: () => this.online !== null,
+      plan: (id) => this.plan(id),
+    }, this.net, this.profile);
+    this.profile.onFeat = (id) => {
+      this.hud.feat(FEATS[id].name, FEATS[id].desc);
+      this.audio.ui('ui_ping', 0.6);
+    };
+    this.menu.gear = new Inventory(this.store, icons, this.gr, { click: () => this.audio.ui('ui_click', 0.7), hover: () => this.audio.ui('ui_hover', 0.5) }, (id) => this.profile.data.guns[id] ?? 0);
+    this.chat = new Chat(this.net, 'game');
+    this.chat.onClose = () => {
+      this.input.reset();
+      if (this.state === 'playing') this.input.active = true;
+    };
+    this.bindNet();
     this.ui.append(this.hud.root, this.board.root, this.buy.root, this.menu.root, this.end.root, this.buy.cursor);
+    this.hud.root.append(this.chat.root);
     this.buy.onBuy = (ok) => this.audio.ui(ok ? 'buy' : 'ui_deny', 0.8);
     this.buy.onHover = () => this.audio.ui('ui_hover', 0.4);
-    this.fx.onShellBounce = (p) => {
-      if (p.distanceTo(this.gr.camera.position) < 7) this.audio.play('shell', { pos: p, gain: 0.35, ref: 1.6 });
+    this.fx.litter.ejectPort = (c) => {
+      const own = this.firstPerson(c);
+      if (own && c.arms.zoom > 0) return null;
+      const at = own ? this.viewToWorld(this.vm.ejectPort(new Vector3())) : this.chars.eject(c);
+      return at.distanceToSquared(this.gr.camera.position) < 26 * 26 ? at : null;
     };
+    this.fx.litter.onLand = (pos, kind, mat, bounce) => this.audio.landed(kind, pos, mat, bounce);
 
     this.input.onKey = (c) => this.onKey(c);
     this.input.onClick = (b) => this.onClick(b);
@@ -153,15 +237,177 @@ export class Game {
     window.addEventListener('beforeunload', (e) => {
       if (this.state === 'playing' && !this.noLock) e.preventDefault();
     });
+    this.net.equip(this.store.data.loadout);
     this.store.onChange(() => this.applySettings());
     this.applySettings();
 
     await step(0.94, 'Shadery');
+    await paints.finish();
     this.toMenu();
     this.gr.drawViewmodel = true;
-    this.frame(TICK);
-    this.gr.renderer.compile(this.gr.vmScene, this.gr.vmCamera);
+    this.frame(1 / 60);
+    await this.gr.warmUp();
+    this.vm.settle();
+    await this.rehearse();
     await step(1, 'Gotowe');
+    const code = new URLSearchParams(location.search).get('pokoj')?.toUpperCase() ?? lastRoom();
+    if (/^[A-Z0-9]{4}$/.test(code)) {
+      history.replaceState(null, '', location.pathname);
+      this.net.join(code);
+      this.menu.showLobby();
+    }
+  }
+
+  /** Pierwsze pojawienie się panelu w grze nie może zaciąć obrazu, więc każdy rysujemy raz przy wczytywaniu. */
+  private async rehearse(): Promise<void> {
+    const m = this.match!;
+    const none = (): void => {};
+    const clear = this.hud.rehearse(m);
+    this.board.update(m, true);
+    this.buy.show(m, m.team('CT')[0]);
+    this.end.show(m, false, none, none, none);
+    await rehearse(this.ui);
+    clear();
+    this.board.update(null, false);
+    this.buy.hide();
+    this.end.hide();
+  }
+
+  // --- mapy ----------------------------------------------------------------------
+
+  private ground(id: MapId): Ground {
+    let g = this.grounds.get(id);
+    if (!g) {
+      const map = buildMap(id);
+      this.grounds.set(id, (g = { map, nav: new NavGrid(map) }));
+    }
+    return g;
+  }
+
+  private show(map: MapDef): void {
+    this.solid.become(map.collision);
+    Object.assign(this.map, map, { collision: this.solid });
+  }
+
+  /** Podmienia mapę na ekranie; przy tej samej nie robi nic. Wołać przed utworzeniem meczu. */
+  private stage(id: MapId): Promise<void> {
+    this.stageQueue = this.stageQueue.then(() => this.restage(id));
+    return this.stageQueue;
+  }
+
+  private async restage(id: MapId): Promise<void> {
+    if (this.map.id === id) return;
+    this.staging = true;
+    const screen = loadingScreen(this.ui);
+    const step = async (k: number, label: string): Promise<void> => {
+      screen.set(k, label);
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    try {
+      await step(0.05, MAPS[id].name);
+      this.show(this.ground(id).map);
+      this.hud.radar.redraw();
+      this.volume.load(this.map);
+      await step(0.2, 'Budynki');
+      this.gr.scene.remove(this.world.group);
+      this.world.dispose();
+      this.world = new MapBuilder(this.map);
+      this.gr.scene.add(this.world.group);
+      await this.world.bake(this.gr, (k) => step(0.3 + k * 0.6, 'Światło'));
+      this.gr.bakeSun();
+      this.fx.clear();
+      this.chars.reset();
+      await step(0.95, 'Shadery');
+      await this.gr.warmUp();
+    } finally {
+      this.staging = false;
+      this.last = performance.now();
+      screen.done();
+    }
+  }
+
+  /** Plan mapy na kartę w menu; dla niewidocznej mapy liczony przy pierwszym użyciu. */
+  private readonly plans = new Map<MapId, HTMLCanvasElement>();
+  private plan(id: MapId): HTMLCanvasElement {
+    let p = this.plans.get(id);
+    if (!p) this.plans.set(id, (p = mapThumb(this.ground(id).map)));
+    return p;
+  }
+
+  // --- sieć ----------------------------------------------------------------------
+
+  /** Mecz na serwerze albo null w grze lokalnej. */
+  private get online(): NetMatch | null {
+    return this.match instanceof NetMatch ? this.match : null;
+  }
+
+  private bindNet(): void {
+    const { net } = this;
+    net.onChange = () => {
+      this.menu.netChanged();
+      this.chat.update();
+    };
+    net.onSnapshot = (r) => {
+      this.heardAt = performance.now();
+      (this.joining ?? this.online)?.receive(r);
+    };
+    net.onBody = (id) => (this.joining ?? this.online)?.switchBody(id);
+    net.onRoster = (list) => (this.joining ?? this.online)?.setRoster(list);
+    net.onChat = (l) => {
+      this.menu.chat.add(l);
+      this.chat.add(l);
+    };
+    net.onMatch = (init, roster) => void this.joinMatch(init, roster);
+    net.onLost = () => {
+      if (!this.online && !this.joining) return;
+      this.toMenu();
+      this.menu.showLobby();
+    };
+  }
+
+  /** Serwer wpuścił nas do meczu (albo zmienił nam miejsce): zaczynamy od pustego stanu i pierwszej migawki. */
+  private async joinMatch(init: NetMatchInit, roster: RosterEntry[]): Promise<void> {
+    const { map, nav } = this.ground(init.map);
+    const m = new NetMatch(map, nav, init);
+    m.setRoster(roster);
+    m.onSend = this.net.command;
+    m.onRefund = (id) => this.net.refund(id);
+    m.onReady = () => {
+      const h = m.human;
+      this.target = null;
+      if (h?.alive) {
+        this.mode = 'play';
+        this.setTarget(h);
+        this.yaw = h.yaw;
+        this.pitch = h.pitch;
+      } else this.mode = 'spectate';
+      this.hud.refresh();
+    };
+    this.joining = m;
+    await this.stage(init.map);
+    // W trakcie wczytywania gracz mógł wyjść z pokoju albo dostać nowsze miejsce.
+    if (this.joining !== m) return;
+    this.joining = null;
+    this.heardAt = performance.now();
+    const inGame = this.state === 'playing' || this.state === 'paused';
+    this.end.hide();
+    this.board.update(null, false);
+    this.closeBuy();
+    this.adopt(m);
+    if (inGame) return;
+    // Mysz wolno przejąć tylko tuż po kliknięciu; kto czekał w lobby, dostaje przycisk „Graj”.
+    if (this.noLock || navigator.userActivation?.isActive !== false) void this.enter();
+    else {
+      this.state = 'paused';
+      this.audio.setWorldGain(0);
+      this.menu.showPause();
+    }
+  }
+
+  private watchLink(): void {
+    if (!this.online) return;
+    const quiet = (performance.now() - this.heardAt) / 1000;
+    this.hud.setLink(this.net.retrying ? 'Zerwane połączenie. Próbuję wrócić…' : quiet > LINK_QUIET ? 'Problem z połączeniem' : '');
   }
 
   run(): void {
@@ -170,7 +416,7 @@ export class Game {
       requestAnimationFrame(loop);
       const dt = Math.min(MAX_FRAME, Math.max(0, (t - this.last) / 1000));
       this.last = t;
-      if (dt <= 0 || this.hold) return;
+      if (dt <= 0 || this.hold || this.staging) return;
       this.fps = lerp(this.fps, 1 / dt, 0.05);
       const s = performance.now();
       // Przed rysowaniem: zmiana rozmiaru bufora czyści obraz.
@@ -185,39 +431,58 @@ export class Game {
   }
 
   private applySettings(): void {
+    this.net.equip(this.store.data.loadout);
     const s = this.store.data;
-    if (this.gr.getQuality() !== s.quality) this.gr.setQuality(s.quality);
+    if (this.gr.getQuality() !== s.quality) {
+      this.gr.setQuality(s.quality);
+      void this.world.setDetail(this.gr);
+    }
     this.audio.setVolume(s.volume);
     this.gr.dynamicResolution = s.dynRes;
+    this.gr.setWeaponFov(s.vmFov);
+    this.vm.place(s.vmPos);
+    this.hud.applySettings();
   }
 
   // --- przejścia między stanami ------------------------------------------------
 
   private newMatch(team: Team | null, background: boolean): void {
+    const s = this.store.data;
+    const { map, nav } = this.ground(this.map.id);
+    this.adopt(new Match(map, nav, background
+      ? { playerTeam: null, playerName: '', difficulty: 'hard', freezeTime: 1 }
+      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: s.loadout }));
+  }
+
+  private adopt(match: Match): void {
+    this.profile.close();
     if (this.match) this.match.dispose();
     this.audio.stopTimers();
     this.fx.clear();
     this.chars.reset();
     this.pools.length = 0;
-    const s = this.store.data;
-    this.match = new Match(this.map, this.nav, {
-      playerTeam: team, playerName: s.name, difficulty: background ? 'hard' : s.difficulty, freezeTime: background ? 1 : 12,
-    });
+    this.points.length = 0;
+    this.radio?.toggle(false);
+    this.match = match;
     this.acc = 0;
     this.stepOff = 0;
     this.killer = null;
     this.deathAt = -100;
     this.targetDiedAt = -1;
     this.target = this.match.human;
-    this.mode = team ? 'play' : 'spectate';
+    this.mode = match.human ? 'play' : 'spectate';
     // Nasłuchy żyją tak długo jak szyna meczu — dispose() starego meczu usuwa je wszystkie.
     this.bind(this.match);
-    this.hud.bind(this.match);
+    this.hud.bind(this.match, this.online !== null);
+    this.trainer.bind(this.match);
     this.audio.bind(this.match);
+    // Mecz w tle menu nie należy do gracza.
+    if (this.joining === match || match.human) this.profile.bind(match);
     this.match.start();
   }
 
   toMenu(): void {
+    this.joining = null;
     this.state = 'menu';
     this.input.active = false;
     this.input.unlock();
@@ -233,37 +498,56 @@ export class Game {
 
   async play(): Promise<void> {
     const t = this.store.data.team;
-    this.audio.unlock();
-    this.end.hide();
-    this.newMatch(t === 'spec' ? null : t, false);
-    await this.enter();
+    if (this.net.room) this.net.leave();
+    const { mode, map } = this.store.data;
+    await this.enter(async () => {
+      await this.stage(mapFor(mode, map));
+      this.end.hide();
+      // Na strzelnicy nie ma czego oglądać bez strzelca.
+      this.newMatch(t === 'spec' ? (mode === 'training' ? 'CT' : null) : t, false);
+    });
   }
 
   async resume(): Promise<void> {
     if (this.state === 'paused') await this.enter();
   }
 
-  /** Pełny ekran, przejęcie myszy i start sterowania. */
-  private async enter(): Promise<void> {
+  /** Wyjście z meczu; z sieciowego wracamy do listy pokoi. */
+  private quit(): void {
+    const online = this.online !== null;
+    if (online) this.net.leave();
+    this.toMenu();
+    if (online) this.menu.showLobby();
+  }
+
+  /** Pełny ekran i przejęcie myszy; przeglądarka zgadza się na nie tylko tuż po kliknięciu. */
+  private async grab(): Promise<boolean> {
+    if (this.noLock) return true;
+    if (this.store.data.fullscreen && !document.fullscreenElement) {
+      try {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        // W pełnym ekranie Chromium pozwala przechwycić Ctrl+W i inne skróty kolidujące z kucaniem.
+        const kb = (navigator as { keyboard?: { lock?: (k: string[]) => Promise<void> } }).keyboard;
+        await kb?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'ControlLeft', 'Tab']);
+      } catch {
+        // Brak zgody na pełny ekran nie blokuje gry.
+      }
+    }
+    return this.input.lock();
+  }
+
+  /** Start sterowania. `prepare` przygotowuje mecz, gdy mysz jest już nasza: wczytanie mapy trwa dłużej niż zgoda po kliknięciu. */
+  private async enter(prepare?: () => Promise<void>): Promise<void> {
     this.menu.setBusy(true);
     this.audio.unlock();
-    if (!this.noLock) {
+    const ok = await this.grab();
+    await prepare?.();
+    if (!ok || (!this.noLock && !this.input.locked)) {
       this.state = 'paused';
-      if (this.store.data.fullscreen && !document.fullscreenElement) {
-        try {
-          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-          // W pełnym ekranie Chromium pozwala przechwycić Ctrl+W i inne skróty kolidujące z kucaniem.
-          const kb = (navigator as { keyboard?: { lock?: (k: string[]) => Promise<void> } }).keyboard;
-          await kb?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'ControlLeft', 'Tab']);
-        } catch {
-          // Brak zgody na pełny ekran nie blokuje gry.
-        }
-      }
-      if (!(await this.input.lock())) {
-        this.menu.setBusy(false);
-        this.menu.showPause();
-        return;
-      }
+      this.audio.setWorldGain(0);
+      this.menu.setBusy(false);
+      this.menu.showPause();
+      return;
     }
     this.state = 'playing';
     this.input.reset();
@@ -278,6 +562,8 @@ export class Game {
     if (this.state !== 'playing') return;
     this.state = 'paused';
     this.input.active = false;
+    this.chat.close();
+    this.input.active = false;
     this.closeBuy();
     this.audio.setWorldGain(0);
     this.menu.showPause();
@@ -288,7 +574,16 @@ export class Game {
     this.input.active = false;
     this.closeBuy();
     this.input.unlock();
-    this.end.show(this.match, () => void this.play(), () => this.toMenu(), () => {
+    const online = this.online !== null;
+    const again = (): void => {
+      if (!online) {
+        void this.play();
+        return;
+      }
+      this.toMenu();
+      this.menu.showLobby();
+    };
+    this.end.show(this.match, online, again, () => this.quit(), () => {
       this.audio.unlock();
       this.audio.ui('ui_click', 0.7);
     });
@@ -302,6 +597,13 @@ export class Game {
 
   private onKey(code: string): void {
     const me = this.match.human;
+    if (this.online && (code === 'KeyY' || code === 'KeyU')) {
+      this.closeBuy();
+      this.input.active = false;
+      // Otwarcie w trakcie keydown wpisałoby „y” do pola.
+      window.setTimeout(() => this.chat.show(code === 'KeyU'), 0);
+      return;
+    }
     if (code === 'KeyB' && me) {
       if (this.buy.open) this.closeBuy();
       else if (this.match.canBuy(me)) this.buy.show(this.match, me);
@@ -312,11 +614,24 @@ export class Game {
       return;
     }
     if (this.buy.open && this.buy.key(code)) return;
+    if (this.radio.open && this.radio.key(code)) return;
+    if (code === 'KeyZ' && me?.alive && this.match.team(me.team).length > 1) {
+      this.radio.toggle();
+      return;
+    }
+    if (code === 'KeyE' && this.mode === 'spectate' && this.takeOver()) return;
+    const drill = this.trainer.key(code);
+    if (drill) {
+      if (drill !== true && me?.alive) this.standAt(me, drill);
+      return;
+    }
     const slots: Record<string, Slot> = { Digit1: 'primary', Digit2: 'secondary', Digit3: 'knife', Digit4: 'nade', Digit5: 'c4' };
     if (slots[code]) this.input.select = slots[code];
     else if (code === 'Digit6') this.input.select = 'he';
     else if (code === 'Digit7') this.input.select = 'flash';
     else if (code === 'Digit8') this.input.select = 'smoke';
+    else if (code === 'Digit9') this.input.select = 'molotov';
+    else if (code === 'Digit0') this.input.select = 'decoy';
     else if (code === 'KeyQ') this.input.select = 'last';
     else if (code === 'KeyG') this.input.drop = true;
     else if (code === 'KeyF' && this.target) this.vm.inspect();
@@ -325,10 +640,48 @@ export class Game {
   private onClick(button: number): void {
     if (this.buy.open) {
       if (button === 0) this.buy.click();
+      else if (button === 2) this.buy.refund();
+      return;
+    }
+    if (button === 1) {
+      const h = this.match.human;
+      if (this.online) this.net.point();
+      else if (h) this.match.point(h);
       return;
     }
     if (this.mode === 'spectate') this.cycleTarget(button === 2 ? -1 : 1);
     else if (this.mode === 'death' && this.match.now - this.deathAt > 0.6) this.deathAt = -100;
+  }
+
+  /** Strzelnica: ustawia gracza do rzutu z granatem w ręku. */
+  private standAt(me: Combatant, l: Lineup): void {
+    me.body.pos.copy(l.from);
+    me.prevPos.copy(l.from);
+    me.body.vel.set(0, 0, 0);
+    me.arms.nades[l.kind] = Math.max(1, me.arms.nades[l.kind]);
+    this.yaw = l.yaw;
+    this.pitch = l.pitch;
+    this.input.select = l.kind;
+  }
+
+  /** Poległy gracz wciela się w obserwowanego bota. */
+  private takeOver(): boolean {
+    const m = this.match;
+    const bot = this.target;
+    if (!m.human || !bot || !m.canTakeOver(m.human, bot)) return false;
+    if (this.online) this.net.takeOver(bot.id);
+    else if (m.takeOver(bot)) this.inhabit(bot);
+    return true;
+  }
+
+  /** Kamera i sterowanie przechodzą do ciała, które prowadzi teraz gracz. */
+  private inhabit(c: Combatant): void {
+    this.mode = 'play';
+    this.setTarget(c);
+    this.yaw = c.yaw;
+    this.pitch = c.pitch;
+    this.killer = null;
+    this.input.select = null;
   }
 
   private watchable(): Combatant[] {
@@ -377,23 +730,47 @@ export class Game {
         match.humanCmd.yaw = this.yaw;
       } else if (!this.target?.alive) this.cycleTarget(1);
     });
+    bus.on('respawn', ({ who }) => {
+      if (who !== match.human) return;
+      this.inhabit(who);
+      this.pitch = 0;
+      match.humanCmd = { ...createCmd(), yaw: this.yaw };
+    });
+    bus.on('radio', ({ who, line, place }) => {
+      if (this.state === 'menu' || (match.human && who.team !== match.human.team)) return;
+      this.chat.radio(shownName(who), who.team.toLowerCase(), RADIO_TEXT[line](place));
+      this.audio.ui('ui_radio', 0.5);
+    });
+    bus.on('point', ({ who, pos, enemy }) => {
+      if (this.state === 'menu' || (match.human && who.team !== match.human.team)) return;
+      if (this.points.length >= 4) this.points.shift();
+      this.points.push({ pos: pos.clone(), until: match.now + 5, enemy });
+      this.audio.ui('ui_ping', 0.6);
+    });
     bus.on('shot', (e) => {
       const def = GUNS[e.weapon];
       const own = this.firstPerson(e.who);
       const muzzle = own ? this.viewToWorld(this.vm.muzzle(new Vector3())) : this.chars.muzzle(e.who).clone();
       if (own && e.who.arms.zoom > 0) muzzle.copy(this.gr.camera.position).setY(this.gr.camera.position.y - 0.12);
-      this.fx.shot(muzzle, e.to, own, def.silenced ?? false, def.kind === 'sniper');
-      if (own && !def.silenced) this.gr.vmFlash.intensity = def.kind === 'sniper' ? 9 : 5;
-      const right = new Vector3(Math.cos(e.who.yaw), 0, -Math.sin(e.who.yaw));
-      if (def.kind !== 'sniper') {
-        const at = own ? this.viewToWorld(this.vm.ejectPort(new Vector3())) : this.chars.eject(e.who).clone();
-        if (at.distanceTo(this.gr.camera.position) < 22) this.fx.shell(at, right, e.who.body.vel, def.kind === 'rifle', own);
+      this.fx.shot(muzzle, e.to, own, def, e.who.arms.shots, e.pellets);
+      if (own && !def.silenced) {
+        // Przy dwóch pistoletach błyska po stronie tego, który strzela.
+        const heavy = def.kind === 'sniper' || def.kind === 'shotgun';
+        this.gr.flashViewmodel(this.vm.muzzle(new Vector3()), heavy ? 8 : 4.2, def.kind === 'taser' ? 0x7fb4ff : 0xffc27c);
       }
+      this.fx.warmBarrel(e.who, def, match.now);
+      this.fx.litter.shot(e.who, e.weapon, match.now);
+    });
+    bus.on('reload', (e) => this.fx.litter.reload(e.who, e.weapon));
+    bus.on('footstep', (e) => {
+      if (e.loud === 1 && !this.firstPerson(e.who)) this.fx.step(e.who.body.pos, e.mat, Math.hypot(e.who.body.vel.x, e.who.body.vel.z) / 5);
     });
     bus.on('impact', (e) => this.fx.impact(e.pos, e.normal, e.mat, e.exit));
     bus.on('blood', (e) => this.fx.blood(match, e.pos, e.dir, e.head));
     bus.on('hurt', (e) => {
       this.chars.hurt(e.victim, match.now);
+      if (e.weapon === 'zeus' && !this.firstPerson(e.victim)) this.fx.shock(e.victim.body.pos.clone().setY(e.victim.body.pos.y + 1.2));
+      if (e.group === 'head' && e.armorHit && !this.firstPerson(e.victim)) this.fx.helmet(eyePos(e.victim, new Vector3()).add(v1.set(0, 0.09, 0)));
       if (this.firstPerson(e.victim)) {
         this.flinch = Math.min(1, this.flinch + 0.3 + e.damage / 80);
         this.flinchDir = Math.random() < 0.5 ? -1 : 1;
@@ -412,8 +789,22 @@ export class Game {
     bus.on('explosion', (e) => this.fx.explosion(e.pos, e.big));
     bus.on('flashbang', (e) => this.fx.flashbang(e.pos));
     bus.on('smoke', (e) => this.fx.smokePop(e.pos));
-    bus.on('land', (e) => this.firstPerson(e.who) && this.vm.land(e.speed));
+    bus.on('fire', (e) => this.fx.ignite(e.pos));
+    bus.on('fireFizzle', (e) => this.fx.fizzle(e.pos));
+    bus.on('fireOut', (e) => this.fx.douse(match, e.id, e.pos, e.smothered));
+    bus.on('decoyShot', (e) => this.fx.decoyPop(e.pos));
+    bus.on('decoyEnd', (e) => {
+      for (let i = 0; i < 3; i++) this.fx.decoyPop(e.pos);
+    });
+    bus.on('fireMode', (e) => this.firstPerson(e.who) && this.vm.toggle());
+    bus.on('land', (e) => {
+      this.fx.thud(e.who.body.pos, e.mat, e.speed);
+      if (!this.firstPerson(e.who)) return;
+      this.vm.land(e.speed);
+      this.dipV -= Math.min(0.9, e.speed * 0.085);
+    });
     bus.on('jump', (e) => this.firstPerson(e.who) && this.vm.jump());
+    bus.on('knife', (e) => this.firstPerson(e.who) && this.vm.knives.hit(e.hit));
     bus.on('matchEnd', () => {
       // Koniec meczu zgłaszany jest w środku ticku; ekran pokazujemy po klatce.
       if (this.state === 'menu') window.setTimeout(() => this.state === 'menu' && this.newMatch(null, true), 0);
@@ -426,6 +817,12 @@ export class Game {
   }
 
   /** Punkt z układu viewmodelu (inny FOV) na odpowiadające mu miejsce w świecie. */
+  /** Koniec lufy w świecie; pod lunetą własnej broni nie widać. */
+  private readonly barrel = (c: Combatant): Vector3 | null => {
+    if (!this.firstPerson(c)) return this.chars.muzzle(c);
+    return c.arms.zoom > 0 ? null : this.viewToWorld(this.vm.muzzle(v3));
+  };
+
   private viewToWorld(p: Vector3): Vector3 {
     const k = Math.tan((this.gr.camera.fov * DEG) / 2) / Math.tan((this.gr.vmCamera.fov * DEG) / 2);
     p.x *= k;
@@ -441,12 +838,14 @@ export class Game {
     this.input.dx = this.input.dy = 0;
     this.look(mouse);
 
-    const running = this.state === 'playing' || this.state === 'menu' || this.state === 'ended';
+    const online = this.online;
+    const running = this.state !== 'paused' || online !== null;
     if (running) {
-      const fast = this.state === 'playing' && this.mode === 'spectate' && this.input.keys.has('Space') ? 3 : 1;
-      this.simulate(dt * fast);
+      const fast = !online && this.state === 'playing' && this.mode === 'spectate' && this.input.keys.has('Space') ? 3 : 1;
+      this.simulate(dt * fast * m.pace);
+      this.watchLink();
     }
-    const alpha = clamp(this.acc / TICK, 0, 1);
+    const alpha = clamp(this.acc / m.step, 0, 1);
 
     this.updateMode();
     const simDt = running ? dt : 0;
@@ -466,7 +865,7 @@ export class Game {
     const fp = t !== null && t.alive && this.mode !== 'death' && this.state !== 'menu';
     this.gr.drawViewmodel = fp && t.arms.zoom === 0;
     if (fp) {
-      this.vm.update(t, lerp(now - TICK, now, alpha), simDt, mouse, this.camPunch);
+      this.vm.update(t, lerp(now - m.step, now, alpha), simDt, mouse, this.camPunch, this.ownKills(t));
       this.sunCheck -= dt;
       if (this.sunCheck <= 0) {
         this.sunCheck = 0.12;
@@ -475,8 +874,11 @@ export class Game {
       }
       this.gr.lightViewmodel(this.volume, this.inSun);
     }
+    this.trainer.update(this.gr.camera.position, fp && this.state === 'playing' ? t : null);
+    this.fx.smoulder(simDt, m.now, this.barrel);
     this.fx.update(simDt, m);
     this.gr.update(simDt);
+    this.gr.adaptEyes(this.volume, dt);
     const cam = this.gr.camera;
     this.audio.setListener(cam.position, this.camYaw(), this.state === 'menu' || this.mode === 'death' ? null : t);
     this.updateUi(dt, fp);
@@ -511,8 +913,8 @@ export class Game {
     const t0 = performance.now();
     this.acc += dt;
     let guard = 0;
-    while (this.acc >= TICK) {
-      this.acc -= TICK;
+    while (this.acc >= m.step) {
+      this.acc -= m.step;
       const cmd = m.humanCmd;
       if (m.human && this.state === 'playing') {
         if (this.mode === 'play') this.input.fill(cmd, !this.buy.open);
@@ -520,9 +922,9 @@ export class Game {
         cmd.pitch = this.pitch;
       } else if (m.human) {
         cmd.forward = cmd.side = 0;
-        cmd.attack = cmd.attack2 = cmd.jump = cmd.use = false;
+        cmd.attack = cmd.attack2 = cmd.jump = cmd.use = cmd.reload = cmd.crouch = cmd.walk = false;
       }
-      m.tick(TICK);
+      m.tick(m.step);
       const c = this.target;
       if (c && c.body.onGround) {
         const dy = c.body.pos.y - c.prevPos.y;
@@ -534,6 +936,7 @@ export class Game {
         break;
       }
     }
+    m.viewAlpha = this.acc / m.step;
     this.perf.sim = lerp(this.perf.sim, performance.now() - t0, 0.05);
   }
 
@@ -554,9 +957,10 @@ export class Game {
 
   private menuCamera(dt: number): void {
     this.menuTime += dt;
-    const i = Math.floor(this.menuTime / SHOT_TIME) % SHOTS.length;
+    const { shots } = this.map;
+    const i = Math.floor(this.menuTime / SHOT_TIME) % shots.length;
     const k = smoothstep(-0.25, 1.25, (this.menuTime % SHOT_TIME) / SHOT_TIME);
-    const [a, b, la, lb] = SHOTS[i];
+    const [a, b, la, lb] = shots[i];
     const cam = this.gr.camera;
     this.gr.setFov(80);
     cam.position.set(lerp(a[0], b[0], k) - 48, lerp(a[1], b[1], k), lerp(a[2], b[2], k) - 48);
@@ -571,6 +975,8 @@ export class Game {
     const c = this.target;
     this.stepOff = damp(clamp(this.stepOff, -0.6, 0.6), 0, 13, simDt);
     this.flinch = Math.max(0, this.flinch - simDt * 4.5);
+    this.dipV += (-190 * this.dip - 21 * this.dipV) * Math.min(simDt, 0.03);
+    this.dip = clamp(this.dip + this.dipV * Math.min(simDt, 0.03), -0.09, 0.02);
 
     if (this.mode === 'death' && m.human) {
       this.deathCamera(m.human, alpha, dt);
@@ -598,10 +1004,13 @@ export class Game {
     this.camPunch.pitch = damp(this.camPunch.pitch, p.pitch * VIEW_PUNCH, 34, simDt);
     const g = activeGun(c);
     const level = c.arms.zoom > 0 && g ? (GUNS[g.id].zoom?.levels[c.arms.zoom - 1] ?? s.fov) : s.fov;
-    this.gr.setFov(level);
+    // Celownik optyczny karabinu przybliża płynnie, luneta snajperska od razu.
+    this.fov = g && GUNS[g.id].zoom?.optic === 'sight' ? damp(this.fov, level, 32, dt) : level;
+    this.gr.setFov(this.fov);
     const h = lerp(c.prevHeight, c.body.height, alpha);
     cam.position.lerpVectors(c.prevPos, c.body.pos, alpha);
-    cam.position.y += h - 0.16 - this.stepOff;
+    cam.position.y += h - 0.16 - this.stepOff + this.dip;
+    if (own) cam.position.add(m.viewOffset);
     const sh = this.fx.shake;
     const zoomK = level / 90;
     const roll = this.flinch * this.flinch * 0.035 * this.flinchDir;
@@ -636,25 +1045,42 @@ export class Game {
 
   // --- rysowanie świata --------------------------------------------------------------
 
+  /** Ile zabójstw pokazać na liczniku trzymanej broni; null, gdy to cudza sztuka (podniesiona albo podglądana). */
+  private ownKills(c: Combatant): number | null {
+    const g = activeGun(c), l = c.loadout;
+    return g && c === this.match.human && g.skin === (l.guns[g.id] ?? 0) && g.tune === l.tune[g.id] ? this.profile.data.guns[g.id] ?? 0 : null;
+  }
+
   private drawWorld(alpha: number, dt: number): void {
     const m = this.match;
     const ch = this.chars;
     ch.begin();
+    this.contact.begin();
     const hide = this.state !== 'menu' && this.mode !== 'death' ? this.target : null;
     for (const c of m.combatants) {
       if (c === hide && c.alive) continue;
       v1.lerpVectors(c.prevPos, c.body.pos, alpha);
       ch.draw(c, v1, lerp(c.prevHeight, c.body.height, alpha), m.now, dt);
+      this.shade(c, v1);
       // Znacznik nad kolegą z drużyny — łatwo odróżnić swoich od wrogów.
       if (m.human && c.team === m.human.team && c.alive && this.state !== 'menu') {
         const d = v1.distanceTo(this.gr.camera.position);
         if (d < 45) ch.putMarker(v2.copy(v1).setY(v1.y + c.body.height + 0.34), c.team === 'T' ? 0xf0b04a : 0x7fb9ee, 0);
       }
     }
+    for (let i = this.points.length - 1; i >= 0; i--) {
+      const p = this.points[i];
+      if (m.now > p.until) this.points.splice(i, 1);
+      else ch.putMarker(v1.copy(p.pos).setY(p.pos.y + 0.3), p.enemy ? 0xff5a48 : 0xffe27a, Math.abs(Math.sin(m.now * 4)) * 0.12);
+    }
     for (const d of m.drops) {
-      q1.setFromAxisAngle(UP, d.yaw);
-      q1.multiply(q2.setFromAxisAngle(FWD, Math.PI / 2));
-      ch.putWeapon(d.gun.id, m4.compose(v1.copy(d.pos).setY(d.pos.y - 0.025), q1, ONE));
+      // W locie broń koziołkuje; obrót zależy od wysokości, więc zawsze kończy na płasko.
+      const high = d.resting ? 0 : Math.max(0, d.pos.y - this.map.groundAt(d.pos.x, d.pos.z) - 0.06);
+      q1.setFromAxisAngle(UP, d.yaw + high * 1.1);
+      q1.multiply(q2.setFromAxisAngle(FWD, Math.PI / 2 + high * 2.6));
+      ch.putWeapon(d.gun.id, m4.compose(v1.copy(d.pos).setY(d.pos.y - 0.025), q1, ONE), d.gun);
+      this.hearDrop(d, dt);
+      if (high < 0.3) this.contact.add(v1.setY(d.pos.y - 0.04), 0.4, 0.4);
     }
     for (const p of m.grenades.projectiles) {
       v1.lerpVectors(p.prev, p.pos, alpha);
@@ -666,11 +1092,72 @@ export class Game {
     if (b.state === 'planted' || b.state === 'dropped' || b.state === 'defused') {
       q1.setFromAxisAngle(UP, b.pos.x * 7);
       ch.putWeapon('c4', m4.compose(v1.copy(b.pos).setY(b.pos.y + 0.045), q1, ONE));
+      this.contact.add(b.pos, 0.26, 0.55);
     }
     ch.end();
+    this.contact.end();
+  }
+
+  /** Cień pod postacią: szeroki i słaby pod tułowiem, mały i mocny pod każdą stopą. W skoku znika. */
+  private shade(c: Combatant, pos: Vector3): void {
+    const n = this.chars.touches(c, pos, soles);
+    if (!c.alive) {
+      const p = soles[0];
+      const g = this.map.groundAt(p.x, p.z);
+      p.y = p.y - g < 0.6 ? g : p.y - 0.15;
+      this.contact.add(p, 0.75, 0.42);
+      return;
+    }
+    const k = c.body.onGround ? 1 : 0;
+    this.contact.add(pos, 0.62, 0.4 * k);
+    for (let i = 0; i < n; i++) {
+      const lift = soles[i].y - pos.y - 0.1;
+      this.contact.add(soles[i].setY(pos.y), 0.21, 0.62 * k * Math.max(0, 1 - Math.abs(lift) / 0.2));
+    }
+  }
+
+  /** Broń uderzająca o ziemię: opadała, a w tej klatce się zatrzymała. */
+  private hearDrop(d: Drop, dt: number): void {
+    if (d.resting) return void this.airborne.delete(d.id);
+    const was = this.airborne.get(d.id);
+    if (!was) return void this.airborne.set(d.id, { y: d.pos.y, fall: 0 });
+    if (dt <= 0) return;
+    const fall = (was.y - d.pos.y) / dt;
+    if (was.fall > 1.4 && fall < was.fall * 0.4) this.audio.dropped(d.pos, d.gun.id);
+    // Wygładzenie: sieć i stały krok symulacji podają wysokość skokami.
+    was.fall += (fall - was.fall) * 0.5;
+    was.y = d.pos.y;
   }
 
   // --- interfejs ---------------------------------------------------------------------
+
+  private aimed: Combatant | null = null;
+  private aimAt = 0;
+  /** Kto stoi pod celownikiem. Dziesięć sprawdzeń na sekundę wystarczy do pokazania imienia. */
+  private lookFor(who: Combatant): Combatant | null {
+    const t = performance.now();
+    if (t < this.aimAt) return this.aimed;
+    this.aimAt = t + 100;
+    this.aimed = null;
+    const m = this.match;
+    if (blindness(who, m.now) > 0.3) return null;
+    const from = eyePos(who, v1);
+    const d = dirFromAngles(this.specYaw, this.specPitch, v2);
+    let best = Infinity;
+    for (const c of m.combatants) {
+      if (c === who || !c.alive) continue;
+      const hit = rayCombatant(from, d, c, 0.05);
+      if (hit && hit.t < best) {
+        best = hit.t;
+        this.aimed = c;
+      }
+    }
+    if (this.aimed) {
+      const to = v3.copy(from).addScaledVector(d, best);
+      if (best > 60 || !m.map.collision.clear(from, to, SOLID_SIGHT) || m.grenades.smokeBlocks(from, to)) this.aimed = null;
+    }
+    return this.aimed;
+  }
 
   private updateUi(dt: number, fp: boolean): void {
     const m = this.match;
@@ -680,11 +1167,13 @@ export class Game {
     if (inGame) {
       const c = this.target;
       const inacc = c ? currentInaccuracy(c) : 0;
-      const px = (Math.tan(inacc) / Math.tan((this.gr.camera.fov * DEG) / 2)) * (window.innerHeight / 2);
+      const focal = window.innerHeight / 2 / Math.tan((this.gr.camera.fov * DEG) / 2);
+      const punch = c?.arms.punch ?? this.camPunch;
       this.hud.update(
         {
+          aimed: fp && c ? this.lookFor(c) : null,
           target: c, camYaw: this.camYaw(), camX: this.gr.camera.position.x, camZ: this.gr.camera.position.z,
-          spreadPx: px, mode: this.mode, scoped: fp && c !== null && c.arms.zoom > 0, smokeInside: m.grenades.smokeDensityAt(this.gr.camera.position), fps: this.fps, buyOpen: this.buy.open,
+          spreadPx: Math.tan(inacc) * focal, recoilX: (punch.yaw - this.camPunch.yaw) * DEG * focal, recoilY: (this.camPunch.pitch - punch.pitch) * DEG * focal, mode: this.mode, scoped: fp && c !== null && c.arms.zoom > 0, smokeInside: m.grenades.smokeDensityAt(this.gr.camera.position) * SMOKE_VEIL, fps: this.fps, buyOpen: this.buy.open, board,
           covered: this.buy.open || board || this.state === 'paused',
         },
         dt,
@@ -699,6 +1188,7 @@ export class Game {
 }
 
 const v1 = new Vector3();
+const soles = [new Vector3(), new Vector3()];
 const v2 = new Vector3();
 const v3 = new Vector3();
 const v4 = new Vector3();

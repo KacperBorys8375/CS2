@@ -1,50 +1,101 @@
 /** Ustawienia gracza zapisywane w localStorage. */
 import type { Difficulty } from '../ai/Difficulty';
 import type { Quality } from '../engine/Renderer';
-import type { Team } from '../map/MapData';
+import type { MapId, Team } from '../map/MapData';
+import type { ModeId } from '../state/Modes';
+import { cleanLoadout, starterLoadout, type Loadout } from '../weapons/Skins';
+import type { ViewmodelPos } from '../weapons/Viewmodel';
 
-export type CrosshairStyle = 'cross' | 'crossdot' | 'tee' | 'dot' | 'circle';
+/** `split` = styl CS2: część wewnętrzna stoi w miejscu, zewnętrzna odjeżdża z rozrzutem. */
+export type CrosshairStyle = 'static' | 'dynamic' | 'split';
 
 export interface Settings {
+  /** Wersja domyślnych ustawień; starszy zapis dostaje nowe wartości pól, których gracz nie ruszał. */
+  rev: number;
   name: string;
   team: Team | 'spec';
   difficulty: Difficulty;
+  mode: ModeId;
+  /** Mapa w trybach, które mają wybór. */
+  map: MapId;
   sensitivity: number;
   zoomSensitivity: number;
   fov: number;
+  /** Broń na ekranie: pole widzenia (większe = mniejsza broń) i położenie, jak `viewmodel_fov` i `viewmodel_presetpos`. */
+  vmFov: number;
+  vmPos: ViewmodelPos;
   volume: number;
   quality: Quality;
   dynRes: boolean;
   fullscreen: boolean;
   showFps: boolean;
-  chStyle: CrosshairStyle;
-  chColor: string;
-  chSize: number;
-  chGap: number;
-  chThickness: number;
-  chDynamic: boolean;
-  chOutline: boolean;
+  /** Skala całego HUD-u (1 = domyślna). */
+  hudScale: number;
+  /** Przybliżenie radaru; mniejsza wartość pokazuje większy obszar. */
+  radarZoom: number;
+  radarRotate: boolean;
+  hitmarker: boolean;
+  /** Celownik: długość, odstęp, grubość i obrys w jednostkach CS (1/480 wysokości ekranu). */
+  xhStyle: CrosshairStyle;
+  xhColor: string;
+  xhAlpha: number;
+  xhLength: number;
+  xhGap: number;
+  xhThickness: number;
+  xhOutline: number;
+  xhDot: boolean;
+  xhTee: boolean;
+  xhSplit: number;
+  xhRecoil: boolean;
+  /** Malowania broni, nóż i rękawice z ekwipunku. */
+  loadout: Loadout;
+  /** Numer używanego zestawu i odłożone zestawy; używany leży w `loadout`. */
+  set: number;
+  sets: (Loadout | null)[];
+  /** Ulubione malowania i rękawice (identyfikatory, rękawice z przedrostkiem `g:`). */
+  stars: string[];
 }
 
+/** Ile zestawów wyposażenia można zapisać. */
+export const SET_COUNT = 3;
+
+const REV = 2;
 export const DEFAULTS: Settings = {
+  rev: REV,
   name: 'Gracz',
   team: 'CT',
   difficulty: 'normal',
+  mode: 'classic',
+  map: 'piaskowiec',
   sensitivity: 2,
   zoomSensitivity: 1,
   fov: 90,
+  vmFov: 55,
+  vmPos: 'desktop',
   volume: 0.7,
   quality: 'high',
   dynRes: true,
   fullscreen: true,
   showFps: false,
-  chStyle: 'cross',
-  chColor: '#35ff6b',
-  chSize: 7,
-  chGap: 3,
-  chThickness: 2,
-  chDynamic: true,
-  chOutline: true,
+  hudScale: 1,
+  radarZoom: 1,
+  radarRotate: true,
+  hitmarker: true,
+  xhStyle: 'dynamic',
+  xhColor: '#32fa6e',
+  xhAlpha: 1,
+  xhLength: 4,
+  xhGap: -2,
+  xhThickness: 1,
+  xhOutline: 0.5,
+  xhDot: false,
+  xhTee: false,
+  xhSplit: 5,
+  xhRecoil: false,
+  loadout: starterLoadout(),
+  set: 0,
+  sets: [],
+  stars: [],
 };
 
 const KEY = 'strefa13.settings';
@@ -53,8 +104,11 @@ const KEY = 'strefa13.settings';
 const CHOICES: { [K in keyof Settings]?: readonly Settings[K][] } = {
   team: ['T', 'CT', 'spec'],
   difficulty: ['easy', 'normal', 'hard', 'expert'],
+  mode: ['classic', 'wingman', 'duel', 'deathmatch', 'armsrace', 'training'],
+  map: ['piaskowiec', 'arena'],
   quality: ['low', 'medium', 'high'],
-  chStyle: ['cross', 'crossdot', 'tee', 'dot', 'circle'],
+  vmPos: ['desktop', 'couch', 'classic'],
+  xhStyle: ['static', 'dynamic', 'split'],
 };
 
 /** Zintegrowane karty startują na średniej jakości; zawsze można ją zmienić w ustawieniach. */
@@ -87,6 +141,18 @@ export class SettingsStore {
         if (allowed && !allowed.includes(v)) continue;
         if (typeof v === typeof DEFAULTS[k] && (typeof v !== 'number' || Number.isFinite(v))) (this.data as unknown as Record<string, unknown>)[k] = v;
       }
+      // Do wersji 1 celownik był domyślnie nieruchomy, a znacznik trafienia wyłączony.
+      if (raw.rev !== REV) {
+        this.data.rev = REV;
+        if (raw.xhStyle === 'static') this.data.xhStyle = DEFAULTS.xhStyle;
+        if (raw.xhLength === 3) this.data.xhLength = DEFAULTS.xhLength;
+        this.data.hitmarker = DEFAULTS.hitmarker;
+      }
+      if (raw.loadout) this.data.loadout = cleanLoadout(raw.loadout);
+      const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+      this.data.sets = list(raw.sets).slice(0, SET_COUNT).map((v) => (v ? cleanLoadout(v) : null));
+      this.data.stars = list(raw.stars).filter((v) => typeof v === 'string');
+      if (![...Array(SET_COUNT).keys()].includes(this.data.set)) this.data.set = 0;
       if (raw.quality !== this.data.quality) this.data.quality = defaultQuality();
     } catch {
       // Brak dostępu do localStorage albo zły JSON — zostają domyślne.

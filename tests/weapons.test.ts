@@ -69,6 +69,58 @@ describe('obrażenia', () => {
   });
 });
 
+describe('strzelba', () => {
+  it('wypuszcza 9 śrucin: z bliska zabija, z daleka ledwie drapie, a zdarzenie strzału jest jedno', () => {
+    const blast = (dist: number): { dmg: number; shots: number; pellets: number } => {
+      const d = duel(dist);
+      arm(d.m, d.t, 'nova');
+      let shots = 0;
+      let pellets = 0;
+      d.m.bus.on('shot', (e) => {
+        shots++;
+        pellets = e.pellets?.length ?? 0;
+      });
+      d.script.set(d.t.id, { ...aimAt(d.t, d.ct, 'chest'), attack: true });
+      d.m.tick(1 / 64);
+      return { dmg: 100 - d.ct.hp, shots, pellets };
+    };
+    const near = blast(2);
+    expect(near).toMatchObject({ shots: 1, pellets: 9 });
+    expect(near.dmg).toBeGreaterThan(70);
+    expect(blast(17).dmg).toBeLessThan(40);
+  });
+  it('ładuje po jednym naboju i można to przerwać strzałem', () => {
+    const d = duel();
+    arm(d.m, d.t, 'nova');
+    const g = d.t.arms.primary!;
+    g.ammo = 2;
+    let shells = 0;
+    d.m.bus.on('reload', () => shells++);
+    d.script.set(d.t.id, { yaw: 1.2, reload: true });
+    run(d.m, 0.1);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, GUNS.nova.reload * 2.5 - 0.1);
+    expect(g).toMatchObject({ ammo: 4, reserve: 30 });
+    expect(d.t.arms.reloadEnd - d.t.arms.reloadStart).toBeCloseTo(GUNS.nova.reload, 5);
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    d.m.tick(1 / 64);
+    expect(d.t.arms.shots).toBe(1);
+    expect(g.ammo).toBe(3);
+    expect(d.t.arms.reloadEnd).toBe(0);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, 1);
+    expect(g.ammo).toBe(3);
+    shells = 0;
+    d.script.set(d.t.id, { yaw: 1.2, reload: true });
+    run(d.m, 0.1);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, 5);
+    expect(g).toMatchObject({ ammo: 8, reserve: 25 });
+    expect(shells).toBe(5);
+    expect(d.t.arms.reloadEnd).toBe(0);
+  });
+});
+
 describe('odrzut i celność', () => {
   it('ogień ciągły podnosi lufę, a puszczenie spustu zeruje wzorzec', () => {
     const d = duel();
@@ -101,6 +153,48 @@ describe('odrzut i celność', () => {
     d.script.set(d.t.id, { jump: true });
     run(d.m, 0.15);
     expect(currentInaccuracy(d.t)).toBeGreaterThan(running);
+  });
+  it('lądowanie i świeży strzał rozchwiewają celownik, który potem się uspokaja', () => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    run(d.m, 0.5);
+    const still = currentInaccuracy(d.t);
+    d.script.set(d.t.id, { jump: true });
+    expect(runUntil(d.m, 0.2, () => !d.t.body.onGround)).toBe(true);
+    expect(runUntil(d.m, 1.2, () => d.t.body.onGround)).toBe(true);
+    d.m.tick(1 / 64);
+    expect(currentInaccuracy(d.t)).toBeGreaterThan(still * 5);
+    run(d.m, 1);
+    expect(currentInaccuracy(d.t)).toBeLessThan(still * 1.1);
+  });
+  it('chód jest celniejszy od biegu, a SSG 08 strzela celnie w szczycie skoku', () => {
+    const d = duel();
+    arm(d.m, d.t, 'mac10');
+    const at = (cmd: object): number => {
+      place(d.t, 49.5, 40, 0);
+      d.script.set(d.t.id, cmd);
+      run(d.m, 0.6);
+      return currentInaccuracy(d.t);
+    };
+    expect(at({ side: 1, walk: true })).toBeLessThan(at({ side: 1 }));
+    const apex = (g: GunId): number => {
+      arm(d.m, d.t, g);
+      if (GUNS[g].zoom) d.t.arms.zoom = 1;
+      d.script.set(d.t.id, {});
+      run(d.m, 1);
+      d.script.set(d.t.id, { jump: true });
+      runUntil(d.m, 1, () => !d.t.body.onGround && d.t.body.vel.y < 0.3);
+      return currentInaccuracy(d.t);
+    };
+    expect(apex('ssg08')).toBeLessThan(0.012);
+    expect(apex('awp')).toBeGreaterThan(0.06);
+  });
+  it('trafienie spowalnia, a prędkość wraca po chwili', () => {
+    const d = duel();
+    shootOnce(d, 'ak47', 'chest');
+    expect(d.ct.body.velModifier).toBeLessThan(0.55);
+    run(d.m, 1.6);
+    expect(d.ct.body.velModifier).toBe(1);
   });
   it('AWP bez lunety jest bezużyteczna, a luneta spowalnia', () => {
     const d = duel();

@@ -1,0 +1,78 @@
+/* Tabela wyników, oś rund i ekran końca meczu. */
+.board { position: absolute; inset: 0; display: none; place-items: center; }
+.board.on { display: grid; }
+.board-panel { width: 60em; background: var(--panel); border-radius: 0.25em; overflow: hidden; }
+.board-panel > header { display: flex; align-items: baseline; gap: 1em; height: 2.75em; padding: 0 1.25em; line-height: 2.75em; background: rgba(255, 255, 255, 0.05); color: var(--dim); white-space: nowrap; }
+.board-panel > header b { font-size: 1.1875em; color: var(--text); }
+.board-panel > header .right { margin-left: auto; }
+.side { display: grid; grid-template-columns: 6.5em 1fr; }
+.side-score { display: grid; place-content: center; justify-items: center; gap: 0.25em; color: #fff; }
+.side.ct .side-score { background: linear-gradient(135deg, #2f6cab, #1f4670); }
+.side.t .side-score { background: linear-gradient(135deg, #b98a26, #6f5015); }
+.side-score .emblem { width: 3em; height: 3em; color: rgba(255, 255, 255, 0.4); }
+.side-score .emblem.ct, .side-score .emblem.t { color: rgba(255, 255, 255, 0.4); }
+.side-score b { font-size: 3em; line-height: 1; }
+
+.team-table { width: 100%; border-collapse: collapse; }
+.team-table th { height: 2em; padding: 0 0.5em; font-size: max(0.875em, 11px); font-weight: 600; color: var(--dim); text-align: center; }
+.team-table th.name { padding-left: 0.875em; font-size: 1em; color: inherit; text-align: left; white-space: nowrap; }
+.team-table th small { margin-left: 0.75em; font-weight: 500; color: var(--dim); }
+.team-table td { width: 3.75em; height: 2.125em; padding: 0 0.5em; text-align: center; color: var(--text); white-space: nowrap; }
+.team-table td.name { width: auto; padding: 0 0 0 0.375em; text-align: left; }
+.team-table td.name > div { display: flex; align-items: center; gap: 0.5em; }
+.team-table .av { width: 1.75em; height: 1.75em; }
+#ui .team-table .av b { font-size: 0.75em; }
+.team-table .nick { font-weight: 600; }
+.team-table .name .ico { width: 1.125em; height: 1.125em; color: var(--dim); }
+.team-table .name .c4 { color: #ffb03a; }
+.team-table .cash { width: 5em; color: var(--green); }
+.team-table .k { font-weight: 600; }
+.team-table .mvp { color: var(--t); }
+.team-table .ping { color: var(--dim); }
+.team-table .ping.bot { color: #7d848b; }
+.team-table .mvp .ico { width: 0.9375em; height: 0.9375em; margin-right: 0.25em; vertical-align: -0.0625em; }
+.team-table tbody tr { background: rgba(255, 255, 255, 0.035); box-shadow: inset 0.1875em 0 0 var(--pc, transparent); }
+.team-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.065); }
+.team-table tbody tr.me { background: rgba(255, 255, 255, 0.19); }
+.team-table tr.dead td > *, .team-table tr.dead td { color: #7d848b; }
+.team-table tr.dead .av { filter: grayscale(1) brightness(0.55); }
+.team-table tr.dead .mvp .ico { color: inherit; }
+
+.board-gap { height: 0.375em; }
+.history { display: flex; align-items: stretch; justify-content: center; gap: 0.125em; padding: 0.625em 0.75em; background: rgba(0, 0, 0, 0.32); }
+.r { flex: 1 1 0; max-width: 2.375em; min-width: 0; display: grid; grid-template-rows: 1.375em 1.125em 1.375em; justify-items: center; align-items: center; }
+.r .ico { width: 1.25em; height: 1.25em; }
+.r small { width: 100%; text-align: center; line-height: 1.385; color: #7d848b; background: rgba(255, 255, 255, 0.06); }
+.r i { width: 0.25em; height: 0.25em; border-radius: 50%; }
+.r i.lost { background: rgba(255, 255, 255, 0.22); }
+.r.now small { background: var(--text); color: var(--ink); font-weight: 600; }
+.history .half { width: 0.125em; margin: 0 0.5em; background: rgba(255, 255, 255, 0.3); }
+
+/* --- koniec meczu --- */
+.end { position: absolute; inset: 0; display: none; place-items: center; pointer-events: auto; overflow: auto; padding: 1em; background: rgba(8, 10, 13, 0.72); }
+.end.on { display: grid; }
+.end-panel { width: 66em; max-width: 100%; }
+.end-head { display: flex; align-items: center; justify-content: space-between; height: 6em; padding: 0 2em; border-radius: 0.25em 0.25em 0 0; color: #fff; }
+.end-panel.win-ct .end-head { background: linear-gradient(90deg, #2f6cab, #1f4670); }
+.end-panel.win-draw .end-head { background: linear-gradient(90deg, #56616d, #2c333b); }
+.end-panel.win-t .end-head { background: linear-gradient(90deg, #b98a26, #6f5015); }
+.end-head h1 { margin: 0; font-size: 3em; line-height: 1; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; }
+.end-head span { opacity: 0.9; }
+.end-score { display: flex; gap: 0.25em; font-size: 3.5em; line-height: 1; }
+.end-score b { color: #fff; }
+.end-score i { font-style: normal; opacity: 0.6; }
+.awards { display: flex; gap: 0.25em; padding: 0.25em 0; }
+.award { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 0.75em; height: 4.75em; padding: 0 0.75em; background: var(--panel); }
+.award.first { flex-grow: 1.15; box-shadow: inset 0 0.1875em 0 var(--t); }
+.award .av { width: 3em; height: 3em; }
+.award div { min-width: 0; white-space: nowrap; }
+.award small { display: flex; align-items: center; gap: 0.375em; color: var(--dim); }
+.award small .ico { width: 1em; height: 1em; }
+.award b { display: block; font-size: 1.125em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; }
+.award div > span { display: block; font-size: max(0.875em, 11px); }
+.end-panel .board-panel { width: 100%; border-radius: 0; }
+.end-panel footer { display: flex; justify-content: flex-end; align-items: center; gap: 0.75em; padding: 0.75em 0 0; }
+
+/* Postęp poziomu na ekranie końca meczu */
+.end-xp { display: flex; align-items: center; gap: 0.75em; margin-right: auto; }
+.end-xp .xp-bar { width: 14em; }

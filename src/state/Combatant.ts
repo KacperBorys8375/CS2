@@ -2,7 +2,8 @@
 import { Vector3 } from 'three';
 import type { Team } from '../map/MapData';
 import { createBody, eyeHeight, STAND_HEIGHT, type MoveBody, type MoveCmd } from '../physics/PlayerMovement';
-import { GUNS, NADE_ORDER, startPistol, type GunId, type NadeId, type Slot, type WeaponId } from '../weapons/WeaponDefs';
+import { DEFAULT_LOADOUT, type Loadout } from '../weapons/Skins';
+import { GUNS, GUN_SLOTS, NADE_ORDER, startPistol, type GunId, type NadeId, type Slot, type WeaponId } from '../weapons/WeaponDefs';
 
 export interface UserCmd extends MoveCmd {
   pitch: number;
@@ -26,11 +27,18 @@ export interface GunState {
   id: GunId;
   ammo: number;
   reserve: number;
+  /** Numer malowania z `SKINS`; idzie razem z bronią, także po podniesieniu z ziemi. */
+  skin: number;
+  /** Stan, ułożenie wzoru i licznik tej sztuki — jak `Loadout.tune`. */
+  tune: number;
+  /** Tryb serii (Glock, FAMAS). */
+  burst: boolean;
 }
 
 export interface Arms {
   primary: GunState | null;
   secondary: GunState | null;
+  taser: GunState | null;
   nades: Record<NadeId, number>;
   c4: boolean;
   active: WeaponId;
@@ -48,6 +56,12 @@ export interface Arms {
   shots: number;
   zoom: number;
   zoomResume: number;
+  /** Ile strzałów zostało z rozpoczętej serii. */
+  burstLeft: number;
+  /** Kiedy zaczęto ściągać spust rewolweru; 0 = nie jest ściągany. */
+  cockAt: number;
+  /** Kiedy paralizator znów będzie naładowany. */
+  taserAt: number;
   triggerHeld: boolean;
   trigger2Held: boolean;
   reloadHeld: boolean;
@@ -74,6 +88,8 @@ export interface Stats {
 export interface Combatant {
   readonly id: number;
   name: string;
+  /** Opóźnienie gracza sieciowego w ms; brak = bot albo gra lokalna. */
+  ping?: number;
   team: Team;
   human: boolean;
   body: MoveBody;
@@ -85,7 +101,10 @@ export interface Combatant {
   armor: number;
   helmet: boolean;
   kit: boolean;
+  loadout: Loadout;
   money: number;
+  /** Zakupy tej rundy, które można jeszcze oddać. */
+  receipts: Receipt[];
   alive: boolean;
   arms: Arms;
   stats: Stats;
@@ -103,14 +122,26 @@ export interface Combatant {
   spottedUntil: number;
   spottedPos: Vector3;
   diedAt: number;
+  /** Tryby z odradzaniem: kiedy zawodnik wraca do gry; 0 = nie czeka. */
+  respawnAt: number;
+  /** Wyścig zbrojeń: poziom broni. */
+  level: number;
+  /** Deathmatch: broń wybrana w sklepie, wraca po każdym odrodzeniu. */
+  wish: { primary: GunId | null; secondary: GunId | null };
+  /** Ciało bota prowadzone przez poległego gracza: jego własny zawodnik. */
+  pilot: Combatant | null;
 }
 
-export function createArms(team: Team): Arms {
+/** Imię w komunikatach: bot prowadzony przez poległego gracza gra pod jego nazwą. */
+export const shownName = (c: Combatant): string => c.pilot?.name ?? c.name;
+
+export function createArms(team: Team, loadout: Loadout = DEFAULT_LOADOUT): Arms {
   const pistol = startPistol(team);
   return {
     primary: null,
-    secondary: freshGun(pistol),
-    nades: { he: 0, flash: 0, smoke: 0 },
+    secondary: freshGun(pistol, loadout),
+    taser: null,
+    nades: { he: 0, flash: 0, smoke: 0, molotov: 0, decoy: 0 },
     c4: false,
     active: pistol,
     last: 'knife',
@@ -126,6 +157,9 @@ export function createArms(team: Team): Arms {
     shots: 0,
     zoom: 0,
     zoomResume: 0,
+    burstLeft: 0,
+    cockAt: 0,
+    taserAt: 0,
     triggerHeld: false,
     trigger2Held: false,
     reloadHeld: false,
@@ -138,11 +172,19 @@ export function createArms(team: Team): Arms {
   };
 }
 
-export function freshGun(id: GunId): GunState {
-  return { id, ammo: GUNS[id].mag, reserve: GUNS[id].reserve };
+/** Paragon: ile zapłacono i jaki pancerz był przed zakupem. */
+export interface Receipt {
+  id: string;
+  price: number;
+  armor: number;
+  helmet: boolean;
 }
 
-export function createCombatant(id: number, name: string, team: Team, human: boolean): Combatant {
+export function freshGun(id: GunId, loadout: Loadout = DEFAULT_LOADOUT): GunState {
+  return { id, ammo: GUNS[id].mag, reserve: GUNS[id].reserve, skin: loadout.guns[id] ?? 0, tune: loadout.tune[id] ?? 0, burst: false };
+}
+
+export function createCombatant(id: number, name: string, team: Team, human: boolean, loadout: Loadout = DEFAULT_LOADOUT): Combatant {
   return {
     id,
     name,
@@ -157,11 +199,13 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     armor: 0,
     helmet: false,
     kit: false,
+    loadout,
     money: 800,
     alive: true,
-    arms: createArms(team),
+    arms: createArms(team, loadout),
     stats: { kills: 0, deaths: 0, assists: 0, damage: 0, headshots: 0, mvps: 0, plants: 0, defuses: 0 },
     damageFrom: new Map(),
+    receipts: [],
     roundKills: 0,
     roundDamage: 0,
     flashUntil: 0,
@@ -173,6 +217,10 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     spottedUntil: 0,
     spottedPos: new Vector3(),
     diedAt: 0,
+    respawnAt: 0,
+    level: 0,
+    wish: { primary: null, secondary: null },
+    pilot: null,
   };
 }
 
@@ -181,9 +229,11 @@ export function eyePos(c: Combatant, out: Vector3): Vector3 {
 }
 
 export function activeGun(c: Combatant): GunState | null {
-  const a = c.arms;
-  if (a.primary && a.active === a.primary.id) return a.primary;
-  if (a.secondary && a.active === a.secondary.id) return a.secondary;
+  return heldGun(c.arms, c.arms.active);
+}
+
+export function heldGun(a: Arms, id: WeaponId): GunState | null {
+  for (const s of GUN_SLOTS) if (a[s]?.id === id) return a[s];
   return null;
 }
 
@@ -193,6 +243,7 @@ export function ownedWeapons(a: Arms): WeaponId[] {
   if (a.primary) out.push(a.primary.id);
   if (a.secondary) out.push(a.secondary.id);
   out.push('knife');
+  if (a.taser) out.push(a.taser.id);
   for (const n of NADE_ORDER) if (a.nades[n] > 0) out.push(n);
   if (a.c4) out.push('c4');
   return out;

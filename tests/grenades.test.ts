@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { blindness, createCmd } from '../src/state/Combatant';
-import { SMOKE_TIME } from '../src/weapons/Grenades';
+import { SMOKE_CELL, SMOKE_CELLS, SMOKE_NX, SMOKE_NY, SMOKE_TIME, SmokeVolume } from '../src/weapons/SmokeVolume';
+import { FIRE_RADIUS, FIRE_TIME } from '../src/weapons/Fire';
 import type { NadeId } from '../src/weapons/WeaponDefs';
 import type { Match } from '../src/state/Match';
-import { arm, place, puppetMatch, run } from './helpers';
+import { SOLID_ALL, SOLID_SIGHT, createTrace } from '../src/physics/CollisionWorld';
+import { arm, map, place, puppetMatch, run } from './helpers';
 
-/** Granat gotowy do wybuchu dokładnie w podanym miejscu. */
+/** Granat gotowy do wybuchu dokładnie w podanym miejscu; `y` liczone od podłogi. */
 function drop(m: Match, kind: NadeId, x: number, z: number, y = 0.1): void {
   const p = m.grenades.throw(m, m.team('T')[0], kind, 0.3);
-  p.pos.set(x - 48, y, z - 48);
+  p.pos.set(x - 48, map.groundAt(x - 48, z - 48) + y, z - 48);
   p.vel.set(0, 0, 0);
   p.born = m.now - 10;
   m.tick(1 / 64);
@@ -104,5 +106,212 @@ describe('granaty', () => {
     run(m, 1);
     expect(me.arms.active).toBe('glock');
     expect(me.arms.nades.flash).toBe(1);
+  });
+});
+
+/** Współrzędne autorskie → świat. */
+const at = (x: number, y: number, z: number): Vector3 => new Vector3(x - 48, y, z - 48);
+
+describe('dym wolumetryczny', () => {
+  const grown = (x: number, z: number, y = 0.1): { m: Match; s: SmokeVolume } => {
+    const { m } = puppetMatch();
+    run(m, 0.2);
+    drop(m, 'smoke', x, z, y);
+    run(m, 1.5);
+    return { m, s: m.grenades.smokes[0] };
+  };
+  /** Rozpiętość dymu w metrach wzdłuż osi x, y, z. */
+  const span = (s: SmokeVolume): number[] => s.hi.map((h, k) => (h - s.lo[k] + 1) * SMOKE_CELL);
+
+  it('zajmuje zawsze tę samą objętość: na placu kopuła, w tunelu wydłużony wał', () => {
+    const open = grown(49.5, 40);
+    const tunnel = grown(12, 54);
+    expect(open.s.count).toBe(SMOKE_CELLS);
+    expect(tunnel.s.count).toBe(SMOKE_CELLS);
+    const [ox, , oz] = span(open.s);
+    const [tx, , tz] = span(tunnel.s);
+    expect(Math.max(ox, oz)).toBeLessThan(9.6);
+    expect(Math.max(tx, tz)).toBeGreaterThan(Math.max(ox, oz));
+  });
+  it('nie przecieka przez ściany: każda komórka łączy się z sąsiadem wolną drogą', () => {
+    for (const [x, z, y] of [[49.5, 40, 0.1], [12, 54, 0.1], [38, 22.5, 0.1], [78, 18, 0.1]] as const) {
+      const { s } = grown(x, z, y);
+      const inside = new Set([...s.filled.subarray(0, s.count)]);
+      const a = new Vector3();
+      const b = new Vector3();
+      for (let n = 1; n < s.count; n++) {
+        const i = s.filled[n];
+        s.centerOf(i, a);
+        const linked = [1, -1, SMOKE_NX, -SMOKE_NX, SMOKE_NX * SMOKE_NY, -SMOKE_NX * SMOKE_NY].some(
+          (d) => inside.has(i + d) && map.collision.clear(s.centerOf(i + d, b), a, SOLID_SIGHT),
+        );
+        expect(linked, `${x},${z} komórka ${n}`).toBe(true);
+      }
+    }
+  });
+  it('kula wierci tunel, przez który przez chwilę widać', () => {
+    const { m } = grown(49.5, 51);
+    const [a, b] = [at(49.5, 1.6, 58), at(49.5, 1.6, 44)];
+    expect(m.grenades.smokeBlocks(a, b)).toBe(true);
+    m.grenades.pierceSmoke(m.now, a, b);
+    m.tick(1 / 64);
+    expect(m.grenades.smokeBlocks(a, b)).toBe(false);
+    expect(m.grenades.smokeBlocks(at(48.6, 1.6, 58), at(48.6, 1.6, 44))).toBe(true);
+    run(m, 0.7);
+    expect(m.grenades.smokeBlocks(a, b)).toBe(true);
+    expect(m.grenades.holes.length).toBe(0);
+  });
+  it('strzał w dym sam otwiera tunel', () => {
+    const { m, script } = scene();
+    const t = m.team('T')[0];
+    place(m.team('CT')[0], 20, 56);
+    drop(m, 'smoke', 49.5, 51);
+    run(m, 1.2);
+    arm(m, t, 'ak47');
+    script.set(t.id, { attack: true });
+    run(m, 0.05);
+    expect(m.grenades.holes.length).toBe(1);
+  });
+  it('HE rozwiewa dym, który potem zarasta', () => {
+    const { m } = grown(49.5, 51);
+    const [a, b] = [at(49.5, 1.6, 58), at(49.5, 1.6, 44)];
+    drop(m, 'he', 49.5, 51, 0.6);
+    run(m, 0.2);
+    expect(m.grenades.smokeBlocks(a, b)).toBe(false);
+    run(m, 3);
+    expect(m.grenades.smokeBlocks(a, b)).toBe(true);
+  });
+});
+
+describe('ogień', () => {
+  const lit = (x: number, z: number, y = 0.1): { m: Match; script: ReturnType<typeof puppetMatch>['script'] } => {
+    const p = puppetMatch();
+    run(p.m, 0.2);
+    drop(p.m, 'molotov', x, z, y);
+    return p;
+  };
+  it('rozlewa się po podłodze w promieniu 3,6 m i gaśnie po 7 s', () => {
+    const { m } = lit(49.5, 40);
+    let out = 0;
+    m.bus.on('fireOut', (e) => out += e.smothered ? 100 : 1);
+    run(m, 0.2);
+    const early = m.grenades.fires[0].cells.length;
+    run(m, 1.3);
+    const f = m.grenades.fires[0];
+    expect(f.cells.length).toBeGreaterThan(early * 1.5);
+    for (const c of f.cells) {
+      expect(Math.hypot(c.x - f.pos.x, c.z - f.pos.z)).toBeLessThanOrEqual(FIRE_RADIUS + 0.4);
+      expect(c.y).toBeCloseTo(map.groundAt(c.x, c.z), 1);
+      expect(map.isOpen(c.x, c.z)).toBe(true);
+    }
+    run(m, FIRE_TIME);
+    expect(m.grenades.fires.length).toBe(0);
+    expect(out).toBe(1);
+  });
+  it('nie przechodzi przez ścianę', () => {
+    // Korytarz tunelu ma ściany grubsze niż zasięg jednej komórki.
+    const { m } = lit(12, 54);
+    run(m, 1.5);
+    const f = m.grenades.fires[0];
+    expect(f.cells.length).toBeGreaterThan(20);
+    for (const c of f.cells) expect(map.isOpen(c.x, c.z)).toBe(true);
+  });
+  it('parzy wroga i rzucającego do ok. 40 HP/s, ale nie kolegów', () => {
+    const { m } = puppetMatch({ teamSize: 2 });
+    run(m, 0.2);
+    const [thrower, mate] = m.team('T');
+    const [foe, other] = m.team('CT');
+    place(thrower, 49.5, 40);
+    place(mate, 50.6, 40);
+    place(foe, 49.5, 38.8);
+    place(other, 20, 56);
+    foe.armor = 100;
+    drop(m, 'molotov', 49.5, 40);
+    run(m, 1);
+    const first = 100 - foe.hp;
+    expect(first).toBeGreaterThan(12);
+    expect(first).toBeLessThan(36);
+    run(m, 1);
+    const second = 100 - foe.hp - first;
+    expect(second).toBeGreaterThan(30);
+    expect(second).toBeLessThanOrEqual(42);
+    expect(foe.armor).toBe(100);
+    expect(thrower.hp).toBeLessThan(50);
+    expect(mate.hp).toBe(100);
+    let by = '';
+    m.bus.on('kill', (e) => (by = e.victim === foe ? `${e.weapon}/${e.attacker?.name}` : by));
+    foe.hp = 5;
+    run(m, 0.3);
+    expect(by).toBe(`molotov/${thrower.name}`);
+  });
+  it('dym rzucony w ogień wybucha od razu i go gasi, a butelka w dymie się nie zapala', () => {
+    const { m } = lit(49.5, 40);
+    run(m, 1.5);
+    let smothered = false;
+    let fizzled = 0;
+    m.bus.on('fireOut', (e) => (smothered = e.smothered));
+    m.bus.on('fireFizzle', () => fizzled++);
+    const p = m.grenades.throw(m, m.team('T')[0], 'smoke', 0.3);
+    p.pos.copy(at(49.5, 0.2, 40));
+    p.vel.set(0, 0, 0);
+    p.born = m.now - 0.3;
+    m.tick(1 / 64);
+    expect(m.grenades.smokes.length).toBe(1);
+    run(m, 1.2);
+    expect(m.grenades.fires.length).toBe(0);
+    expect(smothered).toBe(true);
+    drop(m, 'molotov', 49.5, 40);
+    expect(m.grenades.fires.length).toBe(0);
+    expect(fizzled).toBe(1);
+  });
+  it('butelka pęka przy pierwszym kontakcie z ziemią, a w powietrzu po 2 s', () => {
+    const { m } = puppetMatch();
+    run(m, 0.2);
+    const seen: string[] = [];
+    m.bus.on('fire', () => seen.push('fire'));
+    m.bus.on('fireFizzle', () => seen.push('fizzle'));
+    const p = m.grenades.throw(m, m.team('T')[0], 'molotov', 1);
+    p.pos.copy(at(49.5, 3, 40));
+    p.vel.set(2, 1, 0);
+    run(m, 1.4);
+    expect(seen).toEqual(['fire']);
+    const q = m.grenades.throw(m, m.team('T')[0], 'molotov', 1);
+    q.pos.copy(at(49.5, 5, 40));
+    q.vel.set(0, 9, 0);
+    run(m, 2.1);
+    expect(seen).toEqual(['fire', 'fizzle']);
+  });
+});
+
+describe('granaty przy ścianach', () => {
+  it('dym i ogień rozlewają się także wtedy, gdy granat padnie tuż przy murze lub skrzyni', () => {
+    const { m } = puppetMatch();
+    run(m, 0.2);
+    m.phaseEnd = Infinity;
+    const bad: string[] = [];
+    for (const spot of map.spots) {
+      // Dosuwamy granat do najbliższej ściany w czterech kierunkach.
+      for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) {
+        const p = m.grenades.throw(m, m.team('T')[0], 'smoke', 0.3);
+        const tr = map.collision.traceBox(
+          spot.pos.clone().setY(spot.pos.y + 0.1), spot.pos.clone().add(new Vector3(dx, 0.1, dz)), new Vector3(0.06, 0.06, 0.06), SOLID_ALL, createTrace(),
+        );
+        p.pos.copy(tr.end);
+        p.vel.set(0, 0, 0);
+        p.born = m.now - 10;
+        m.tick(1 / 64);
+        run(m, 1.1);
+        const n = m.grenades.smokes[0].count;
+        m.grenades.clear();
+        const f = m.grenades.throw(m, m.team('T')[0], 'molotov', 0.3);
+        f.pos.copy(tr.end);
+        f.vel.set(0, 0, 0);
+        run(m, 1.3);
+        const c = m.grenades.fires[0]?.cells.length ?? 0;
+        m.grenades.clear();
+        if (n < 400 || c < 12) bad.push(`${spot.id}[${dx},${dz}] dym ${n} ogień ${c}`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });

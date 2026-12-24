@@ -3,10 +3,15 @@ import { Vector3 } from 'three';
 import type { LightVolume } from '../map/LightVolume';
 import { SOLID_SIGHT, type CollisionWorld, type SurfaceMat } from '../physics/CollisionWorld';
 import type { Combatant } from '../state/Combatant';
-import { eyePos } from '../state/Combatant';
+import { activeGun, eyePos } from '../state/Combatant';
 import type { Match } from '../state/Match';
-import { GUNS, isGun } from '../weapons/WeaponDefs';
-import { SR, impulse, recipes, type SoundId } from './Synth';
+import { GUNS, isGun, type GunId } from '../weapons/WeaponDefs';
+import type { LitterKind } from '../engine/Litter';
+import { smoothstep } from '../engine/math';
+import { SR, impulse, type SoundId } from './Synth';
+import type { SoundBank } from './bank';
+import { KNIFE_DRAW } from './knives';
+import { RELOAD_FOLEY, type FoleyStep } from './foley';
 
 interface PlayOpts {
   pos?: Vector3;
@@ -19,14 +24,37 @@ interface PlayOpts {
   wet?: number;
 }
 
-const STEP: Record<SurfaceMat, string> = { sand: 'sand', concrete: 'stone', brick: 'stone', plaster: 'stone', wood: 'wood', metal: 'metal', tile: 'stone', cloth: 'sand' };
+const STEP: Record<SurfaceMat, string> = { sand: 'sand', concrete: 'stone', brick: 'stone', plaster: 'stone', wood: 'wood', metal: 'metal', tile: 'tile', cloth: 'sand' };
+/** W tym zakresie odległości bliski trzask przechodzi w daleki huk. */
+const FAR_FROM = 14;
+const FAR_TO = 46;
+
+interface Loop {
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+  filter: BiquadFilterNode;
+  pos: Vector3;
+  level: number;
+}
+/** Daleki huk jest wspólny dla klasy broni — te różnią się wysokością. */
+const PITCH: Partial<Record<GunId, number>> = { ak47: 0.94, galil: 1, m4a4: 1.08, famas: 1.13, ssg08: 1.14, awp: 0.95, deagle: 0.82, ump45: 0.85, p90: 1.12,
+  p2000: 1.05, dualies: 1.12, cz75: 0.96, r8: 0.76, mp7: 1.16, bizon: 0.92,
+  negev: 0.93, m249: 1.05, sg553: 1.03, aug: 1.1, g3sg1: 1.08, scar20: 1.2, xm1014: 1.1, mag7: 1.04, sawedoff: 0.88 };
+/** Kroki przeładowania karabinu maszynowego, zgrane z animacją w `BeltReload.ts`. */
+const BELT_STEPS: readonly FoleyStep[] = [[0.075, 'coverup'], [0.25, 'boxout'], [0.532, 'boxin'], [0.62, 'belt'], [0.775, 'covershut'], [0.882, 'mgrack']];
 const MAX_VOICES = 44;
+/** Wysokość, z której niosą się udawane strzały granatu pozorującego — jak broń stojącego człowieka. */
+const DECOY_UP = 1.3;
 const SPEED_OF_SOUND = 340;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
-  private readonly data = new Map<SoundId, Float32Array<ArrayBuffer>>();
+  /** Pogłos otwartej przestrzeni i tunelu. */
+  private echo: { outdoor: AudioBuffer; tunnel: AudioBuffer } | null = null;
   private readonly buffers = new Map<SoundId, AudioBuffer>();
+  private birdAt = 0;
+  /** Chwila ostatniego wystrzału: huk płoszy ptaki. */
+  private gunAt = -10;
   private master!: GainNode;
   private muffle!: BiquadFilterNode;
   private outdoor!: GainNode;
@@ -40,33 +68,43 @@ export class AudioEngine {
   private readonly ear = new Vector3();
   private local: Combatant | null = null;
   private reloadTimers: number[] = [];
+  /** Czy paralizator słuchacza był naładowany przy ostatnim sprawdzeniu. */
+  private charged = true;
+  /** Pętle ognisk: klucz to id ognia. */
+  private readonly loops = new Map<number, Loop>();
+  private loopCheck = 0;
+  /** Ile razy dana grupa dźwięków zagrała w bieżącej chwili — 9 śrucin nie może zabrzmieć dziewięć razy. */
+  private readonly crowd = new Map<string, { at: number; n: number }>();
 
   constructor(
     private readonly collision: CollisionWorld,
     private readonly vol: LightVolume,
   ) {}
 
-  /** Generuje próbki po trochu; `onProgress` 0..1. */
-  async prepare(onProgress: (k: number) => void): Promise<void> {
-    const list = recipes();
-    let t = performance.now();
-    for (let i = 0; i < list.length; i++) {
-      this.data.set(list[i][0], list[i][1]() as Float32Array<ArrayBuffer>);
-      if (performance.now() - t > 24) {
-        onProgress(i / list.length);
-        await new Promise((r) => setTimeout(r));
-        t = performance.now();
-      }
-    }
-    onProgress(1);
+  /**
+   * Gotowe próbki z `synthesizeBank`. Bufory i pogłosy powstają już tutaj, bo kontekst dźwięku można otworzyć dopiero
+   * po kliknięciu, a liczone wtedy zatrzymywały start meczu na ćwierć sekundy.
+   */
+  load(bank: SoundBank): void {
+    if (typeof AudioBuffer === 'undefined') return;
+    const make = (...channels: Float32Array[]): AudioBuffer => {
+      const b = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate: SR });
+      channels.forEach((d, i) => b.copyToChannel(d as Float32Array<ArrayBuffer>, i));
+      return b;
+    };
+    for (const [id, d] of bank) this.buffers.set(id, make(d));
+    this.echo = { outdoor: make(...impulse(1.3, 0.26, 3600, 700, 0.03)), tunnel: make(...impulse(1.9, 0.42, 5200, 900, 0.006)) };
   }
 
   /** Wołane z gestu użytkownika — przeglądarki blokują dźwięk przed pierwszym kliknięciem. */
   unlock(): void {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume();
-      return;
-    }
+    this.prepare();
+    if (this.ctx?.state === 'suspended') void this.ctx.resume();
+  }
+
+  /** Buduje uśpiony tor dźwięku już przy wczytywaniu: trwa to ok. 250 ms i zacinało kliknięcie „Graj”. */
+  prepare(): void {
+    if (this.ctx || typeof AudioContext === 'undefined') return;
     try {
       this.build();
     } catch (e) {
@@ -95,10 +133,7 @@ export class AudioEngine {
     this.world.gain.value = this.worldGain;
     this.world.connect(this.muffle).connect(this.master);
     this.master.connect(limiter).connect(ctx.destination);
-    const reverb = (ir: [Float32Array, Float32Array], gain: number): GainNode => {
-      const b = ctx.createBuffer(2, ir[0].length, SR);
-      b.copyToChannel(ir[0] as Float32Array<ArrayBuffer>, 0);
-      b.copyToChannel(ir[1] as Float32Array<ArrayBuffer>, 1);
+    const reverb = (b: AudioBuffer | null, gain: number): GainNode => {
       const c = ctx.createConvolver();
       c.normalize = false;
       c.buffer = b;
@@ -108,13 +143,8 @@ export class AudioEngine {
       g.connect(c).connect(o).connect(this.world!);
       return g;
     };
-    this.outdoor = reverb(impulse(1.3, 0.26, 3600, 700, 0.03), 0.32);
-    this.tunnel = reverb(impulse(1.9, 0.42, 5200, 900, 0.006), 0.6);
-    for (const [id, d] of this.data) {
-      const b = ctx.createBuffer(1, d.length, SR);
-      b.copyToChannel(d, 0);
-      this.buffers.set(id, b);
-    }
+    this.outdoor = reverb(this.echo?.outdoor ?? null, 0.32);
+    this.tunnel = reverb(this.echo?.tunnel ?? null, 0.6);
     this.wind = ctx.createGain();
     this.wind.gain.value = 0.1;
     const w = ctx.createBufferSource();
@@ -140,6 +170,9 @@ export class AudioEngine {
   setListener(pos: Vector3, yaw: number, local: Combatant | null): void {
     this.ear.copy(pos);
     this.local = local;
+    const taser = local?.arms.taser;
+    if (taser && taser.ammo > 0 && !this.charged) this.play('taser_ready', { gain: 0.6 });
+    this.charged = !taser || taser.ammo > 0;
     if (!this.ctx) return;
     const l = this.ctx.listener;
     const t = this.ctx.currentTime;
@@ -160,6 +193,71 @@ export class AudioEngine {
       l.setOrientation(fx, 0, fz, 0, 1, 0);
     }
     this.wind?.gain.setTargetAtTime(0.03 + 0.09 * this.vol.sample(pos.x, pos.z).sky, t, 0.4);
+    this.birds(t);
+    if (this.loops.size && t > this.loopCheck) {
+      this.loopCheck = t + 0.2;
+      for (const s of this.loops.values()) this.occlude(s, t);
+    }
+  }
+
+  private occlude(s: Loop, t: number): void {
+    const open = this.collision.clear(this.ear, tmp.copy(s.pos).setY(s.pos.y + 0.6), SOLID_SIGHT);
+    s.filter.frequency.setTargetAtTime(open ? 14000 : 1500, t, 0.1);
+    s.gain.gain.setTargetAtTime(s.level * (open ? 1 : 0.6), t, 0.1);
+  }
+
+  /** Dźwięk ciągły w miejscu; gra do `stopLoop`. */
+  private startLoop(key: number, id: SoundId, pos: Vector3, level: number, ref: number): void {
+    const ctx = this.ctx;
+    const b = this.buffers.get(id);
+    if (!ctx || !b || this.loops.has(key)) return;
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    const p = ctx.createPanner();
+    p.panningModel = 'HRTF';
+    p.distanceModel = 'inverse';
+    p.refDistance = ref;
+    p.rolloffFactor = 1.4;
+    p.positionX.value = pos.x;
+    p.positionY.value = pos.y + 0.5;
+    p.positionZ.value = pos.z;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(filter).connect(p).connect(gain).connect(this.world!);
+    src.onended = () => gain.disconnect();
+    src.start(ctx.currentTime, Math.random() * b.duration);
+    const s = { src, gain, filter, pos: pos.clone(), level };
+    this.loops.set(key, s);
+    this.occlude(s, ctx.currentTime);
+  }
+
+  private stopLoop(key: number, fade: number): void {
+    const s = this.loops.get(key);
+    if (!s || !this.ctx) return;
+    this.loops.delete(key);
+    const t = this.ctx.currentTime;
+    s.gain.gain.cancelScheduledValues(t);
+    s.gain.gain.setTargetAtTime(0, t, fade / 3);
+    s.src.stop(t + fade * 1.5);
+  }
+
+  private stopLoops(): void {
+    for (const k of [...this.loops.keys()]) this.stopLoop(k, 0.1);
+  }
+
+  /** Czy grupa `key` może jeszcze zagrać w tej samej chwili (najwyżej `max` razy). */
+  private room(key: string, max: number): boolean {
+    const now = performance.now();
+    let c = this.crowd.get(key);
+    if (!c) this.crowd.set(key, (c = { at: 0, n: 0 }));
+    if (now - c.at > 25) {
+      c.at = now;
+      c.n = 0;
+    }
+    return ++c.n <= max;
   }
 
   play(id: SoundId, o: PlayOpts = {}): void {
@@ -247,6 +345,30 @@ export class AudioEngine {
     this.ui('ring', 0.42 * amount);
   }
 
+  /** Łuska albo magazynek uderza o podłoże. */
+  landed(kind: LitterKind, pos: Vector3, mat: SurfaceMat, bounce: number): void {
+    const max = kind === 'mag' ? 14 : 7;
+    if (bounce > (kind === 'mag' ? 0 : 1) || pos.distanceTo(this.ear) > max || !this.room(kind, 2)) return;
+    const soft = mat === 'sand' || mat === 'cloth';
+    const id = kind === 'mag' ? (soft ? 'mag_soft' : 'mag_hard') : kind === 'hull' ? 'hull' : soft ? 'shell_soft' : `shell_${Math.floor(Math.random() * 3)}`;
+    this.play(id, { pos: pos.clone(), gain: kind === 'mag' ? 0.5 : bounce ? 0.16 : 0.34, ref: kind === 'mag' ? 2.4 : 1.6, wet: 0.08 });
+  }
+
+  /** Upuszczona broń uderza o ziemię. */
+  dropped(pos: Vector3, gun: GunId): void {
+    const small = GUNS[gun].slot !== 'primary';
+    this.play('gun_drop', { pos: pos.clone(), gain: small ? 0.4 : 0.62, ref: 3, rate: small ? 1.35 : 1, wet: 0.12 });
+  }
+
+  /** Co kilka–kilkanaście sekund gdzieś na dachu odzywa się ptak; pod dachem i w huku walki cisza. */
+  private birds(now: number): void {
+    if (now < this.birdAt) return;
+    this.birdAt = now + 4 + Math.random() * 11;
+    if (now - this.gunAt < 6 || this.vol.sample(this.ear.x, this.ear.z).sky < 0.5) return;
+    const a = Math.random() * 6.283, d = 14 + Math.random() * 16;
+    this.play(`bird_${Math.floor(Math.random() * 4)}`, { pos: new Vector3(this.ear.x + Math.cos(a) * d, this.ear.y + 7, this.ear.z + Math.sin(a) * d), gain: 0.3, ref: 8, wet: 0.35 });
+  }
+
   // --- zdarzenia meczu --------------------------------------------------------
 
   /** Podpina dźwięki pod mecz. Subskrypcje giną razem z `match.dispose()`. */
@@ -259,12 +381,25 @@ export class AudioEngine {
     bus.on('shot', (e) => {
       const def = GUNS[e.weapon];
       const own = e.who === this.local;
-      this.play(`shot_${e.weapon}`, { pos: at(e.who), gain: own ? 0.82 : def.silenced ? 0.7 : 1.15, ref: def.silenced ? 3.2 : def.kind === 'sniper' ? 26 : 15, wet: def.silenced ? 0.2 : 0.55 });
-      if (def.kind === 'sniper' && near(e.who)) this.play('boltup', { pos: at(e.who), gain: 0.55, delay: 0.42, ref: 2.5 });
-      if (!own && this.local && this.local.team !== e.who.team) this.crackle(e.from, e.to);
+      this.gunfire(e.weapon, e.from, at(e.who));
+      if (near(e.who)) {
+        if (def.kind === 'sniper' && !def.auto) this.play('boltup', { pos: at(e.who), gain: 0.55, delay: e.weapon === 'ssg08' ? 0.3 : 0.42, ref: 2.5, rate: e.weapon === 'ssg08' ? 1.18 : 1 });
+        else if (def.kind === 'shotgun' && !def.auto) this.play('pump', { pos: at(e.who), gain: 0.7, delay: 0.34, ref: 2.8 });
+      }
+      if (def.kind === 'taser') {
+        if (own) this.play('taser_charge', { gain: 0.6, delay: 0.55 });
+      } else if (!own && this.local && this.local.team !== e.who.team) this.crackle(e.from, e.to);
     });
+    bus.on('decoyEnd', (e) => this.play('flashbang', { pos: e.pos.clone(), gain: 0.32, rate: 1.5, ref: 3 }));
+    bus.on('decoyShot', (e) => {
+      const pos = e.pos.clone().setY(e.pos.y + DECOY_UP);
+      this.gunfire(e.weapon, pos, pos);
+    });
+    bus.on('cock', (e) => near(e.who) && this.play('cock', { pos: at(e.who), gain: 0.65, ref: 2 }));
+    bus.on('fireMode', (e) => near(e.who) && this.play('mode', { pos: at(e.who), gain: 0.7, ref: 1.5, rate: e.burst ? 1.08 : 0.94 }));
     bus.on('impact', (e) => {
-      const m = STEP[e.mat] === 'stone' ? 'stone' : STEP[e.mat];
+      const m = STEP[e.mat] === 'tile' ? 'stone' : STEP[e.mat];
+      if (!this.room('hit', 3)) return;
       this.play(`hit_${m}_${pick(3)}`, { pos: e.pos, gain: 0.55, ref: 3 });
       if ((m === 'metal' || m === 'stone') && Math.random() < (m === 'metal' ? 0.3 : 0.12)) this.play(`rico_${pick(3)}`, { pos: e.pos, gain: 0.35, ref: 4, wet: 0.3 });
     });
@@ -273,6 +408,12 @@ export class AudioEngine {
       const mine = e.attacker === this.local && this.local !== null;
       const me = e.victim === this.local;
       const pos = me ? undefined : eyePos(e.victim, new Vector3());
+      if (e.weapon === 'molotov') {
+        // Przypalanie: cichy syk zamiast trafienia kulą.
+        if (me || mine) this.play('flesh', { pos, gain: me ? 0.45 : 0.25, ref: 4, rate: 1.5 });
+        return;
+      }
+      if (!this.room(e.group === 'head' ? 'head' : 'body', 2)) return;
       if (e.group === 'head' && e.weapon !== 'he' && e.weapon !== 'bomb') {
         const id = e.armorHit ? 'dink' : 'headshot';
         // Własny headshot musi być słychać wyraźnie z każdej odległości.
@@ -288,27 +429,44 @@ export class AudioEngine {
     });
     bus.on('knife', (e) => {
       if (!near(e.who)) return;
-      this.play('swing', { pos: at(e.who), gain: 0.6, ref: 2 });
-      if (e.hit === 'flesh') this.play('stab', { pos: at(e.who), gain: 0.9, delay: 0.04, ref: 4 });
-      else if (e.hit === 'wall') this.play('hit_stone_0', { pos: at(e.who), gain: 0.6, delay: 0.04, ref: 3 });
+      this.play(e.stab ? 'thrust' : 'swing', { pos: at(e.who), gain: 0.6, ref: 2, delay: e.stab ? 0.08 : 0.03, rate: 0.93 + Math.random() * 0.16 });
+      if (e.hit === 'flesh') this.play('stab', { pos: at(e.who), gain: 0.9, delay: 0.1, ref: 4, rate: e.stab ? 0.88 : 1.08 });
+      else if (e.hit === 'wall') {
+        this.play('hit_stone_0', { pos: at(e.who), gain: 0.45, delay: 0.1, ref: 3 });
+        this.play('knifewall', { pos: at(e.who), gain: 0.55, delay: 0.1, ref: 3, rate: 0.92 + Math.random() * 0.16 });
+      }
     });
     bus.on('dryFire', (e) => near(e.who) && this.play('dry', { pos: at(e.who), gain: 0.7, ref: 1.5 }));
     bus.on('zoom', (e) => near(e.who) && this.play('zoom', { pos: at(e.who), gain: 0.5, ref: 1.5 }));
     bus.on('draw', (e) => {
       if (!near(e.who) || match.phase === 'matchEnd') return;
-      const id = e.weapon === 'knife' ? 'knifedraw' : 'draw';
-      this.play(id, { pos: at(e.who), gain: e.who === this.local ? 0.6 : 0.4, ref: 1.8 });
+      const gain = e.who === this.local ? 0.6 : 0.4;
+      if (e.weapon === 'zeus' && e.who.arms.taser?.ammo) this.play('taser_on', { pos: at(e.who), gain: 0.7, delay: 0.16, ref: 1.8 });
+      if (e.weapon === 'knife') for (const [id, delay, g, rate] of KNIFE_DRAW[e.who.loadout.knife]) this.play(id, { pos: at(e.who), gain: gain * g, delay, rate, ref: 1.8 });
+      else this.play('draw', { pos: at(e.who), gain, ref: 1.8 });
     });
     bus.on('reload', (e) => {
       if (!near(e.who)) return;
       const c = e.who;
       const start = c.arms.reloadStart;
       const len = c.arms.reloadEnd - start;
-      for (const [k, id] of [[0.2, 'magout'], [0.58, 'magin'], [0.8, 'bolt']] as [number, string][]) {
+      const def = GUNS[e.weapon];
+      const g = activeGun(c);
+      // Strzelba: jeden nabój na zdarzenie, a po ostatnim przeładowanie zamka.
+      const last = def.shellReload && g !== null && (g.ammo + 1 >= def.mag || g.reserve <= 1);
+      const steps: readonly FoleyStep[] = RELOAD_FOLEY[e.weapon] ?? (def.shellReload
+        ? def.auto ? g?.ammo === 0 ? [[0.45, 'shellin'], [0.94, 'slide']] : [[0.45, 'shellin']]
+        : last ? [[0.45, 'shellin'], [1.15, 'pump']] : [[0.45, 'shellin']]
+        : def.kind === 'mg' ? BELT_STEPS
+        : def.kind === 'shotgun' ? [[0.2, 'magout'], [0.58, 'magin'], [0.79, 'pump']]
+        : [[0.2, 'magout'], [0.58, 'magin'], [0.8, def.kind === 'pistol' ? 'slide' : def.kind === 'sniper' && !def.auto ? 'boltup' : 'bolt']]);
+      const rate = def.kind === 'pistol' ? 1.14 : def.kind === 'smg' ? 1.06 : def.kind === 'sniper' ? 0.94 : 1;
+      for (const [k, id, pace = rate, level = 1] of steps) {
         const h = window.setTimeout(() => {
           this.reloadTimers.splice(this.reloadTimers.indexOf(h), 1);
           // Przerwane przeładowanie (zmiana broni, śmierć) nie może grać dalej.
-          if (c.alive && c.arms.reloadStart === start && c.arms.reloadEnd > 0) this.play(id, { pos: at(c), gain: c === this.local ? 0.75 : 0.6, ref: 2.6 });
+          const live = c.alive && (k > 1 ? activeGun(c)?.id === e.weapon : c.arms.reloadStart === start && c.arms.reloadEnd > 0);
+          if (live) this.play(id, { pos: at(c), gain: (c === this.local ? 0.75 : 0.6) * level, ref: 2.6, rate: pace });
         }, k * len * 1000);
         this.reloadTimers.push(h);
       }
@@ -320,19 +478,32 @@ export class AudioEngine {
       const g = (own ? 0.3 : mate ? 0.42 : 0.95) * (e.loud === 1 ? 1 : 0.13);
       if (e.loud < 1 && !own && e.who.body.pos.distanceTo(this.ear) > 5) return;
       this.play(`step_${STEP[e.mat]}_${pick(5)}`, { pos: own ? undefined : e.who.body.pos.clone(), gain: g, ref: 4.2, wet: own ? 0.06 : 0.2 });
+      // Oporządzenie szeleści co drugi krok i tylko w biegu; nie niesie się dalej niż sam krok.
+      if (e.loud === 1 && Math.random() < 0.5) this.play(`gear_${pick(3)}`, { pos: own ? undefined : e.who.body.pos.clone().setY(e.who.body.pos.y + 1), gain: g * 0.4, ref: 2.6 });
     });
     bus.on('jump', (e) => this.play('jump', { pos: at(e.who), gain: 0.5, ref: 2.5 }));
     bus.on('land', (e) => this.play('land', { pos: at(e.who), gain: Math.min(1, 0.3 + e.speed * 0.07), ref: 4 }));
 
     bus.on('nadePin', (e) => near(e.who) && this.play('pin', { pos: at(e.who), gain: 0.7, ref: 2.4 }));
     bus.on('nadeThrow', (e) => this.play('throw', { pos: at(e.who), gain: 0.7, ref: 3 }));
-    bus.on('nadeBounce', (e) => this.play('bounce', { pos: e.pos, gain: 0.8, ref: 3.5, wet: 0.15 }));
+    bus.on('nadeBounce', (e) => this.play('bounce', { pos: e.pos, gain: 0.8, ref: 3.5, wet: 0.15, rate: e.nade === 'molotov' ? 1.4 : 1 }));
     bus.on('explosion', (e) => this.play(e.big ? 'bomb' : 'explosion', { pos: e.pos, gain: e.big ? 2.2 : 1.6, ref: e.big ? 60 : 20, wet: 0.6 }));
     bus.on('flashbang', (e) => this.play('flashbang', { pos: e.pos, gain: 1.35, ref: 16, wet: 0.5 }));
     bus.on('flashed', (e) => {
       if (e.who === this.local) this.deafen(e.amount);
     });
     bus.on('smoke', (e) => this.play('smoke', { pos: e.pos, gain: 0.95, ref: 5, wet: 0.2 }));
+    bus.on('fire', (e) => {
+      this.play('glass', { pos: e.pos, gain: 0.95, ref: 6, wet: 0.25 });
+      this.play('ignite', { pos: e.pos, gain: 1.1, ref: 8, wet: 0.25, delay: 0.03 });
+      this.startLoop(e.id, 'fire', e.pos, 1.1, 3.6);
+    });
+    bus.on('fireFizzle', (e) => this.play('glass', { pos: e.pos, gain: 0.85, ref: 6, wet: 0.2 }));
+    bus.on('fireOut', (e) => {
+      this.stopLoop(e.id, e.smothered ? 0.35 : 0.8);
+      if (e.smothered) this.play('smoke', { pos: e.pos, gain: 0.5, ref: 4, rate: 1.5 });
+    });
+    bus.on('roundStart', () => this.stopLoops());
 
     bus.on('plantStart', (e) => {
       for (let i = 0; i < 7; i++) {
@@ -363,6 +534,20 @@ export class AudioEngine {
     bus.on('matchEnd', (e) => this.play(match.human && e.winner !== match.human.team ? 'lose' : 'matchwin', { gain: 0.65 }));
   }
 
+  /** Huk wystrzału: własny (bez miejsca) albo z punktu w świecie. Tą samą drogą gra granat pozorujący, więc nie zdradza go barwa. */
+  private gunfire(id: GunId, from: Vector3, pos: Vector3 | undefined): void {
+    const def = GUNS[id];
+    const own = !pos;
+    const quiet = def.silenced || def.kind === 'taser';
+    this.gunAt = this.ctx?.currentTime ?? 0;
+    const heavy = def.kind === 'sniper' || def.kind === 'shotgun';
+    const ref = quiet ? 3.2 : heavy ? 26 : 15;
+    // Z daleka znika trzask, a zostaje przytłumiony huk z długim echem.
+    const far = own || quiet ? 0 : smoothstep(FAR_FROM, FAR_TO, from.distanceTo(this.ear));
+    if (far < 0.95) this.play(`shot_${id}`, { pos, gain: (own ? 0.82 : def.silenced ? 0.7 : 1.15) * Math.sqrt(1 - far), ref, wet: quiet ? 0.2 : 0.55 });
+    if (far > 0.05) this.play(`far_${def.kind}`, { pos, gain: 1.25 * Math.sqrt(far), ref: ref * 1.25, wet: 0.35, rate: PITCH[id] ?? 1 });
+  }
+
   /** Świst wrogiej kuli przelatującej blisko głowy. */
   private crackle(from: Vector3, to: Vector3): void {
     tmp2.copy(to).sub(from);
@@ -373,13 +558,15 @@ export class AudioEngine {
     if (t < 3 || t > len + 0.5) return;
     const p = new Vector3().copy(from).addScaledVector(tmp2, t);
     const d = p.distanceTo(this.ear);
-    if (d < 2.6) this.play(`whizz_${Math.floor(Math.random() * 3)}`, { pos: p, gain: 0.9 - d * 0.22, ref: 3 });
+    // Im bliżej głowy, tym wyższy i głośniejszy świst.
+    if (d < 4 && this.room('whizz', 2)) this.play(`whizz_${Math.floor(Math.random() * 3)}`, { pos: p, gain: 1.05 * (1 - d / 4) ** 1.3 + 0.08, ref: 3, rate: 1.15 - d * 0.09 });
   }
 
   /** Kasuje zaplanowane odgłosy przy zmianie meczu. */
   stopTimers(): void {
     for (const h of this.reloadTimers) clearTimeout(h);
     this.reloadTimers.length = 0;
+    this.stopLoops();
   }
 
   weaponReady(id: string): boolean {

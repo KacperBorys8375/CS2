@@ -24,6 +24,8 @@ export class Input {
   constructor(private readonly canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
       if (!this.active) return;
+      // Otwarte pole czatu ma pierwszeństwo.
+      if (e.target instanceof HTMLInputElement) return;
       // Ctrl to kucanie, więc skróty przeglądarki (Ctrl+S, Ctrl+D…) muszą być zablokowane.
       if (BLOCKED.has(e.code) || e.ctrlKey || e.altKey) e.preventDefault();
       if (e.repeat) return;

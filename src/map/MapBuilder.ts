@@ -1,120 +1,85 @@
-/** Zamienia opis mapy na scalone siatki (jedna na teksturę) — kilkanaście draw calli na cały poziom. */
+/** Zamienia opis mapy na jedną siatkę ze wspólnym materiałem, wypieczonym światłem i podziałem na kawałki do odrzucania. */
 import {
-  BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide, Euler, FrontSide, Group,
-  Matrix3, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace,
-  SphereGeometry, Vector2, Vector3,
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, ExtrudeGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, Path,
+  MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Shape, SphereGeometry, Vector3, type ShaderMaterial,
 } from 'three';
-import { Rng } from '../engine/math';
-import type { LightVolume } from './LightVolume';
-import { MAP_SIZE, type MapDef, type TexName, type VisBox, type VisProp, type VisRamp } from './MapData';
-import { createSignTexture, type TexSet } from './Textures';
+import { SUN_COLOR, SUN_DIR, skyRadiance } from '../engine/Atmosphere';
+import type { GameRenderer } from '../engine/Renderer';
+import { Rng, clamp } from '../engine/math';
+import { drawBackdrop } from './Backdrop';
+import { dress } from './Dressing';
+import { LightBaker } from './LightBaker';
+import type { MapDef, Sign, TexName, VisBox, VisProp, VisRamp } from './MapData';
+import { SITE_PAINT } from './MapKit';
+import { Leaves, buildProp, clothSheet } from './PropMeshes';
+import { buildSignAtlas } from './SignAtlas';
+import { SURFACES, bakeSurfaces, type SurfaceArrays, type SurfaceName } from './SurfaceBaker';
+import { WIND_GLSL, createDepthMaterial, createWorldMaterial, useSurfaces } from './WorldMaterial';
+import { WorldMesh } from './WorldMesh';
 
-class Batch {
-  pos: number[] = [];
-  nor: number[] = [];
-  uv: number[] = [];
-  col: number[] = [];
-  idx: number[] = [];
+/** Rozjaśnienie lakierowanych materiałów: tekstura lakieru ma ok. 60% jasności. */
+const LIFT: Partial<Record<TexName, number>> = { metal: 1.55, container: 2, planks: 1.5 };
 
-  quad(p: Vector3[], n: Vector3, uv: number[], c: Color): void {
-    const b = this.pos.length / 3;
-    for (let i = 0; i < 4; i++) {
-      this.pos.push(p[i].x, p[i].y, p[i].z);
-      this.nor.push(n.x, n.y, n.z);
-      this.uv.push(uv[i * 2], uv[i * 2 + 1]);
-      this.col.push(c.r, c.g, c.b);
-    }
-    this.idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
-  }
+type Quad = [Vector3, Vector3, Vector3, Vector3];
+type UvBox = [number, number, number, number];
+const WHOLE: UvBox = [0, 0, 1, 1];
+/** Jaśniejszy niż biel, więc świetlówka dostaje poświatę. */
+const BULB = new MeshBasicMaterial({ color: new Color(7, 5, 2.9) });
 
-  /** Dokłada dowolną geometrię three.js; `uvBox` mapuje jej UV do prostokąta tekstury. */
-  add(geo: BufferGeometry, m: Matrix4, c: Color, uvBox: [number, number, number, number] = [0, 0, 1, 1]): void {
-    const b = this.pos.length / 3;
-    const p = geo.getAttribute('position');
-    const n = geo.getAttribute('normal');
-    const u = geo.getAttribute('uv');
-    const v = new Vector3();
-    const nm = new Matrix3().getNormalMatrix(m);
-    for (let i = 0; i < p.count; i++) {
-      v.fromBufferAttribute(p, i).applyMatrix4(m);
-      this.pos.push(v.x, v.y, v.z);
-      v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
-      this.nor.push(v.x, v.y, v.z);
-      this.uv.push(uvBox[0] + (u ? u.getX(i) : 0) * uvBox[2], uvBox[1] + (u ? u.getY(i) : 0) * uvBox[3]);
-      this.col.push(c.r, c.g, c.b);
-    }
-    const ix = geo.getIndex();
-    if (ix) for (let i = 0; i < ix.count; i++) this.idx.push(b + ix.getX(i));
-    else for (let i = 0; i < p.count; i++) this.idx.push(b + i);
-    geo.dispose();
-  }
+/** Teksele światła na metr: wnętrze mapy, wysokie partie i dachy, miasto w tle. */
+const DENSE = 9;
+const ROOF = 2.5;
+const FAR = 0.25;
+const ATLAS = 2048;
+const SKY_RAYS = 112;
 
-  build(): BufferGeometry {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
-    g.setIndex(this.idx);
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
-/** Rozjaśnienie lakierowanych materiałów — ciemne odcienie ginęły po przemnożeniu przez teksturę. */
-const LIFT: Partial<Record<TexName, number>> = { metal: 1.9, container: 1.9, planks: 1.6, glass: 1.5 };
-
-/** Fragment tekstury „metal” bez nitów i ramek — lakierowana blacha pojazdów. */
-const PAINT_UV: [number, number, number, number] = [0.15, 0.12, 0.3, 0.3];
+/** Tekstury materiałów nie zależą od mapy, więc następna mapa dostaje gotowe. */
+let painted: { surf: SurfaceArrays; size: number } | null = null;
 
 export class MapBuilder {
   readonly group = new Group();
-  private readonly batches = new Map<string, Batch>();
-  private readonly rng = new Rng(77);
-  private readonly leaves = new Batch();
+  readonly world = new WorldMesh();
+  readonly rng = new Rng(77);
+  readonly leaves = new Leaves();
+  private readonly bulbs: BufferGeometry[] = [];
+  private decals: { index: number[]; texture: CanvasTexture } | null = null;
+  /** Wszystko, co zwalnia `dispose` poza siatkami z `group`. */
+  private readonly owned: { dispose(): void }[] = [];
+  private readonly materials: ShaderMaterial[] = [];
+  private painting: Promise<void> = Promise.resolve();
+  private far = false;
 
-  constructor(
-    private readonly map: MapDef,
-    private readonly tex: Record<TexName, TexSet>,
-    private readonly volume: LightVolume,
-  ) {
+  constructor(private readonly map: MapDef) {
     for (const b of map.boxes) this.box(b);
     for (const r of map.ramps) this.ramp(r);
     for (const c of map.cylinders) {
-      const col = new Color(c.tint).multiplyScalar(1.8);
-      const g = new CylinderGeometry(c.radius, c.radius, c.height, 18, 1);
-      const m = new Matrix4().makeTranslation(c.base.x, c.base.y + c.height / 2, c.base.z);
-      this.batch(c.tex, true).add(g, m, col, [0.12, 0.12, 0.3, 0.3]);
-      for (const y of [0.05, c.height * 0.36, c.height * 0.66, c.height - 0.03]) {
-        const ring = new CylinderGeometry(c.radius + 0.018, c.radius + 0.018, 0.04, 18, 1);
-        this.batch(c.tex, true).add(ring, new Matrix4().makeTranslation(c.base.x, c.base.y + y, c.base.z), col.clone().multiplyScalar(0.8), PAINT_UV);
-      }
+      const col = new Color(c.tint).multiplyScalar(1.5);
+      const at = (y: number): Matrix4 => new Matrix4().makeTranslation(c.base.x, c.base.y + y, c.base.z);
+      this.world.add(new CylinderGeometry(c.radius, c.radius, c.height, 24, 1), at(c.height / 2), col, 'paint', [0, 0, 2, 1]);
+      for (const y of [0.03, c.height * 0.34, c.height * 0.67, c.height - 0.03])
+        this.world.add(new CylinderGeometry(c.radius + 0.016, c.radius + 0.016, 0.035, 24, 1), at(y), col.clone().multiplyScalar(0.85), 'paint', [0, 0, 2, 0.05]);
+      this.world.add(new CylinderGeometry(c.radius - 0.03, c.radius - 0.03, 0.012, 24, 1), at(c.height - 0.004), col.clone().multiplyScalar(0.6), 'paint');
+      this.world.add(new CylinderGeometry(0.035, 0.035, 0.02, 10, 1), new Matrix4().makeTranslation(c.base.x + c.radius * 0.6, c.base.y + c.height + 0.008, c.base.z), new Color(0.5, 0.48, 0.44), 'paint');
     }
     for (const p of map.props) this.prop(p);
-    this.siteLines();
-    this.surroundings();
-    this.finish();
-    this.signs();
-  }
-
-  private batch(tex: TexName, cast: boolean): Batch {
-    const k = `${tex}|${cast ? 1 : 0}`;
-    let b = this.batches.get(k);
-    if (!b) this.batches.set(k, (b = new Batch()));
-    return b;
+    this.signs(dress(map, this.world, this.leaves, new Rng(31)));
+    this.far = true;
+    drawBackdrop(map, this.world, this.rng, (b) => this.box(b));
+    this.far = false;
+    this.group.userData.world = true;
   }
 
   private box(b: VisBox): void {
-    const out = this.batch(b.tex, b.castShadow !== false);
     const c = new Color(b.tint).multiplyScalar(this.rng.range(0.96, 1.03) * (LIFT[b.tex] ?? 1));
-    const scale = this.tex[b.tex].scale;
+    const { scale } = SURFACES[b.tex];
     const cos = Math.cos(b.yaw);
     const sin = Math.sin(b.yaw);
     const { half: h, center: o } = b;
     const pt = (x: number, y: number, z: number): Vector3 =>
       new Vector3(o.x + x * cos + z * sin, o.y + y, o.z - x * sin + z * cos);
     const dir = (x: number, y: number, z: number): Vector3 => new Vector3(x * cos + z * sin, y, -x * sin + z * cos);
-    const face = (n: [number, number, number], u: [number, number, number], v: [number, number, number]): void => {
+    const face = (n: [number, number, number], u: [number, number, number], v: [number, number, number], bit: number): void => {
+      if ((b.hide ?? 0) & bit) return;
       const corner = (su: number, sv: number): [number, number, number] => [
         n[0] * h.x + u[0] * su * h.x + v[0] * sv * h.x,
         n[1] * h.y + u[1] * su * h.y + v[1] * sv * h.y,
@@ -132,34 +97,61 @@ export class MapBuilder {
           uv.push((u[0] * wx + u[1] * wy + u[2] * wz) / scale, (v[0] * wx + v[1] * wy + v[2] * wz) / scale);
         }
       }
-      out.quad(cs.map((k) => pt(...k)), dir(...n), uv, c);
+      const p = cs.map((k) => pt(...k)) as [Vector3, Vector3, Vector3, Vector3];
+      const high = Math.min(p[0].y, p[2].y) > 6.2 || (n[1] > 0 && o.y + h.y > 6.2);
+      this.world.quad(p, dir(...n), uv, c, b.tex, this.far ? FAR : high ? ROOF : DENSE);
     };
-    face([1, 0, 0], [0, 0, -1], [0, 1, 0]);
-    face([-1, 0, 0], [0, 0, 1], [0, 1, 0]);
-    face([0, 0, 1], [1, 0, 0], [0, 1, 0]);
-    face([0, 0, -1], [-1, 0, 0], [0, 1, 0]);
-    face([0, 1, 0], [1, 0, 0], [0, 0, -1]);
-    if (o.y - h.y > 0.05) face([0, -1, 0], [1, 0, 0], [0, 0, 1]);
+    face([1, 0, 0], [0, 0, -1], [0, 1, 0], 1);
+    face([-1, 0, 0], [0, 0, 1], [0, 1, 0], 2);
+    face([0, 0, 1], [1, 0, 0], [0, 1, 0], 4);
+    face([0, 0, -1], [-1, 0, 0], [0, 1, 0], 8);
+    face([0, 1, 0], [1, 0, 0], [0, 0, -1], 16);
+    if (o.y - h.y > 0.05) face([0, -1, 0], [1, 0, 0], [0, 0, 1], 32);
+    if (b.tex === 'container') this.containerFrame(b);
+  }
+
+  /** Narożne słupki i belki kontenera. */
+  private containerFrame(b: VisBox): void {
+    const { center: o, half: h } = b;
+    const c = new Color(b.tint).multiplyScalar(1.35);
+    const beam = (x: number, y: number, z: number, sx: number, sy: number, sz: number): void =>
+      this.world.add(new BoxGeometry(), new Matrix4().compose(new Vector3(o.x + x, o.y + y, o.z + z), new Quaternion(), new Vector3(sx, sy, sz)), c, 'paint');
+    const w = 0.13;
+    for (const x of [-1, 1]) for (const z of [-1, 1]) beam(x * (h.x - w / 2 + 0.02), 0, z * (h.z - w / 2 + 0.02), w, h.y * 2 + 0.02, w);
+    for (const y of [-1, 1]) {
+      for (const z of [-1, 1]) beam(0, y * (h.y - w / 2 + 0.02), z * (h.z - w / 2 + 0.02), h.x * 2, w, w);
+      for (const x of [-1, 1]) beam(x * (h.x - w / 2 + 0.02), y * (h.y - w / 2 + 0.02), 0, w, w, h.z * 2);
+    }
+    // Wrota na jednym końcu: zawiasy i drągi ryglujące.
+    const long = h.x > h.z;
+    for (const k of [-0.62, -0.22, 0.22, 0.62]) {
+      if (long) beam(h.x + 0.04, 0, k * h.z, 0.045, h.y * 1.86, 0.045);
+      else beam(k * h.x, 0, h.z + 0.04, 0.045, h.y * 1.86, 0.045);
+    }
   }
 
   private ramp(r: VisRamp): void {
-    const out = this.batch(r.tex, true);
+    if (r.tex === 'sand' && r.max.y - r.min.y < 0.1) {
+      this.drift(r);
+      return;
+    }
     const c = new Color(r.tint);
-    const s = this.tex[r.tex].scale;
+    const s = SURFACES[r.tex].scale;
     const { min, max } = r;
     const y = (x: number, z: number): number => {
       const t = r.dir[1] === 'x' ? (x - min.x) / (max.x - min.x) : (z - min.z) / (max.z - min.z);
       return min.y + (max.y - min.y) * (r.dir[0] === '+' ? t : 1 - t);
     };
     const P = (x: number, z: number, yy = y(x, z)): Vector3 => new Vector3(x, yy, z);
-    const top = [P(min.x, max.z), P(max.x, max.z), P(max.x, min.z), P(min.x, min.z)];
+    const top: Quad = [P(min.x, max.z), P(max.x, max.z), P(max.x, min.z), P(min.x, min.z)];
     const n = new Vector3().crossVectors(top[1].clone().sub(top[0]), top[3].clone().sub(top[0])).normalize();
-    out.quad(top, n, top.flatMap((p) => [p.x / s, -p.z / s]), c);
+    this.world.quad(top, n, top.flatMap((p) => [p.x / s, -p.z / s]), c, r.tex, DENSE);
     const side = (a: Vector3, b: Vector3, nn: Vector3): void => {
       const a0 = a.clone().setY(min.y - 0.01);
       const b0 = b.clone().setY(min.y - 0.01);
       const u = (p: Vector3): number => (Math.abs(nn.x) > 0.5 ? p.z : p.x) / s;
-      out.quad([a0, b0, b, a], nn, [a0, b0, b, a].flatMap((p) => [u(p), p.y / s]), c);
+      const q: Quad = [a0, b0, b, a];
+      this.world.quad(q, nn, q.flatMap((p) => [u(p), p.y / s]), c, r.tex, DENSE);
     };
     side(top[0], top[1], new Vector3(0, 0, 1));
     side(top[2], top[3], new Vector3(0, 0, -1));
@@ -167,25 +159,47 @@ export class MapBuilder {
     side(top[3], top[0], new Vector3(-1, 0, 0));
   }
 
+  /** Piasek nawiany pod ścianę: niski wał, który schodzi do zera po bokach i ku ulicy. */
+  private drift(r: VisRamp): void {
+    const { min, max } = r;
+    const w = max.x - min.x, d = max.z - min.z, h = (max.y - min.y) * 1.5;
+    const alongX = r.dir[1] === 'z';
+    const { scale } = SURFACES.sand;
+    const g = new PlaneGeometry(w, d, alongX ? 8 : 3, alongX ? 3 : 8).rotateX(-Math.PI / 2).translate((min.x + max.x) / 2, 0, (min.z + max.z) / 2);
+    const p = g.getAttribute('position'), uv = g.getAttribute('uv');
+    const phase = this.rng.range(0, 6);
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i);
+      const tx = clamp((x - min.x) / w, 0, 1), tz = clamp((z - min.z) / d, 0, 1);
+      // up: 1 przy ścianie, 0 od strony ulicy; side: przebieg wzdłuż ściany.
+      const t = alongX ? tz : tx, side = alongX ? tx : tz, up = r.dir[0] === '+' ? t : 1 - t;
+      const end = Math.max(0, Math.sin(Math.PI * side)) ** 0.7 * (0.8 + 0.2 * Math.sin(side * 9 + phase));
+      p.setY(i, min.y + 0.002 + h * end * up ** 1.6);
+      uv.setXY(i, x / scale, -z / scale);
+    }
+    g.computeVertexNormals();
+    this.world.add(g, new Matrix4(), new Color(r.tint), 'sand', WHOLE);
+  }
+
   private prop(p: VisProp): void {
     const base = new Matrix4().compose(p.pos, new Quaternion().setFromEuler(new Euler(0, p.yaw, 0)), new Vector3(1, 1, 1));
     const at = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): Matrix4 =>
       base.clone().multiply(new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(rx, ry, rz)), new Vector3(sx, sy, sz)));
     const tint = new Color(p.tint);
+    const { world } = this;
+    if (buildProp(this, p, at)) return;
     switch (p.kind) {
       case 'sandbags': {
-        const out = this.batch('cloth', true);
         const n = Math.round(p.size.x / 0.55);
         const w = p.size.x / n;
         for (let row = 0; row < 4; row++) {
           for (let i = 0; i < n - (row % 2); i++) {
             for (const dz of [-0.16, 0.16]) {
               const x = -p.size.x / 2 + (i + 0.5 + (row % 2) * 0.5) * w;
-              const g = bagGeo();
-              out.add(
-                g,
+              world.add(
+                bagGeo(row === 3 ? 0 : Math.sign(dz), row === 0 || (i > 0 && i < n - 1 - (row % 2))),
                 at(x, 0.13 + row * 0.235, dz * (1 - row * 0.08), 0, this.rng.range(-0.12, 0.12), this.rng.range(-0.05, 0.05), w * 1.06, 0.27, 0.42),
-                tint.clone().multiplyScalar(this.rng.range(0.82, 1.08)),
+                tint.clone().multiplyScalar(this.rng.range(1.2, 1.6)), 'cloth', [this.rng.next(), this.rng.next(), 1.2, 0.8],
               );
             }
           }
@@ -193,48 +207,36 @@ export class MapBuilder {
         return;
       }
       case 'truck': {
-        tint.multiplyScalar(1.9);
-        const m = this.batch('metal', true);
-        const g = this.batch('glass', true);
-        const dark = new Color(0x2a2826);
-        const bx = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: Color, out = m, uv = PAINT_UV): void =>
-          out.add(boxGeo(), at(x, y, z, 0, 0, 0, sx, sy, sz), c, uv);
-        bx(0, 0.55, 0, 5.1, 0.22, 1.7, dark);
-        // skrzynia ładunkowa
-        bx(-1.25, 0.78, 0, 2.6, 0.12, 1.96, tint);
-        for (const z of [-0.95, 0.95]) bx(-1.25, 1.03, z, 2.6, 0.44, 0.08, tint);
-        bx(-2.52, 1.03, 0, 0.08, 0.44, 1.96, tint);
-        bx(-1.7, 1.05, 0.2, 0.8, 0.5, 0.8, new Color(0xb58a52), this.batch('wood', true), [0, 0, 1, 1]);
-        // kabina
-        bx(0.85, 0.98, 0, 1.5, 0.75, 1.98, tint);
-        bx(0.8, 1.68, 0, 1.25, 0.62, 1.8, tint);
-        bx(0.8, 2.0, 0, 1.36, 0.07, 1.88, tint.clone().multiplyScalar(0.85));
-        const pane = new Color(0x39444a);
-        bx(1.44, 1.66, 0, 0.04, 0.5, 1.6, pane, g, [0.2, 0.55, 0.2, 0.2]);
-        bx(0.16, 1.68, 0, 0.04, 0.42, 1.4, pane, g, [0.2, 0.55, 0.2, 0.2]);
-        for (const z of [-0.91, 0.91]) bx(0.82, 1.68, z, 0.9, 0.44, 0.03, pane, g, [0.2, 0.55, 0.2, 0.2]);
-        // maska
-        bx(2.08, 0.95, 0, 1.02, 0.58, 1.86, tint);
-        bx(2.6, 0.92, 0, 0.05, 0.36, 1.3, dark);
-        bx(2.66, 0.6, 0, 0.12, 0.2, 2.0, new Color(0x77736a));
-        for (const z of [-0.74, 0.74])
-          this.batch('metal', true).add(new CylinderGeometry(0.13, 0.13, 0.06, 14), at(2.61, 1.0, z, 0, 0, Math.PI / 2), new Color(0xfff4d8), PAINT_UV);
-        for (const [x, z] of [[-1.55, -0.86], [-1.55, 0.86], [1.85, -0.86], [1.85, 0.86]]) {
-          m.add(new CylinderGeometry(0.42, 0.42, 0.28, 20), at(x, 0.42, z, Math.PI / 2), new Color(0x201e1d), PAINT_UV);
-          m.add(new CylinderGeometry(0.2, 0.2, 0.3, 12), at(x, 0.42, z, Math.PI / 2), new Color(0x8c8678), PAINT_UV);
-          bx(x, 0.86, z, 1.02, 0.08, 0.34, tint.clone().multiplyScalar(0.8));
+        this.truck(at, tint.multiplyScalar(1.5));
+        return;
+      }
+      case 'arch': {
+        const { x: w, y: r, z: d } = p.size;
+        const tex = p.tex ?? 'plaster';
+        const k = 1 / SURFACES[tex].scale;
+        for (const s of [-1, 1]) {
+          const shape = new Shape();
+          const X = (t: number): number => s * (-w / 2 + t);
+          shape.moveTo(X(0), 0);
+          const n = 12;
+          const pts = Array.from({ length: n + 1 }, (_, i) => {
+            const a = (i / n) * (Math.PI / 2);
+            return [X(r - r * Math.sin(a)), -r + r * Math.cos(a)];
+          });
+          for (const [x, y] of pts) shape.lineTo(x, y);
+          shape.closePath();
+          world.add(new ExtrudeGeometry(shape, { depth: d - 0.02, bevelEnabled: false, curveSegments: 1 }), at(0, 0, -d / 2 + 0.01), tint, tex, [0, 0, k, k]);
         }
         return;
       }
       case 'palm': {
-        const out = this.batch('cloth', true);
         const h = p.size.y;
         const seg = 9;
         const bend = (t: number): number => t * t * 0.7;
         for (let i = 0; i < seg; i++) {
           const t = i / seg;
           const r = 0.19 - t * 0.07;
-          out.add(new CylinderGeometry(r * 0.92, r * 1.14, h / seg + 0.05, 9, 1), at(bend(t + 0.5 / seg), (t + 0.5 / seg) * h, 0, 0, i, -0.12 * t), tint.clone().multiplyScalar(0.8 + (i % 2) * 0.22));
+          world.add(new CylinderGeometry(r * 0.94, r * 1.1, h / seg + 0.05, 14, 1), at(bend(t + 0.5 / seg), (t + 0.5 / seg) * h, 0, 0, i, -0.12 * t), tint.clone().multiplyScalar(1.15 + (i % 2) * 0.12), 'bark', [0, 0, 2, 1]);
         }
         const n = 22;
         for (let i = 0; i < n; i++) {
@@ -242,7 +244,7 @@ export class MapBuilder {
           const len = this.rng.range(2.1, 2.9);
           const droop = this.rng.range(0.7, 1.9);
           const lift = this.rng.range(0.1, 1.0);
-          const g = new PlaneGeometry(len, 1.15, 7, 2);
+          const g = new PlaneGeometry(len, 1.15, 8, 2);
           const pa = g.getAttribute('position');
           for (let k = 0; k < pa.count; k++) {
             const t = pa.getX(k) / len + 0.5;
@@ -250,38 +252,42 @@ export class MapBuilder {
             pa.setXYZ(k, t * len, lift * t * 2 - droop * t * t * 1.5 - Math.abs(w) * 0.45, w);
           }
           g.computeVertexNormals();
-          this.leaves.add(g, at(bend(1), h, 0, 0, a, 0), new Color(0.75, 0.9, 0.5).multiplyScalar(this.rng.range(0.75, 1.1)));
+          // Dolne, stare liście są zżółkłe.
+          this.leaves.add(g, at(bend(1), h, 0, 0, a, 0), new Color().lerpColors(new Color(0.95, 1, 0.8), new Color(1.25, 1, 0.62), Math.max(0, droop - 1.1)), len * 0.11);
         }
         return;
       }
       case 'awning': {
-        const out = this.batch('cloth', true);
+        const { rng } = this;
         const w = p.size.x;
         const d = p.size.z;
         const n = Math.round(w / 0.5);
-        const pale = new Color(0xe9dfc8);
+        const pale = 0xd9cfba;
         const ang = Math.atan2(p.size.y, d);
         for (let i = 0; i < n; i++) {
           const x = -w / 2 + ((i + 0.5) * w) / n;
-          const c = i % 2 ? pale : tint;
-          out.add(boxGeo(), at(x, -p.size.y / 2, d / 2, ang, 0, 0, w / n, 0.03, Math.hypot(d, p.size.y)), c);
-          out.add(boxGeo(), at(x, -p.size.y - 0.13, d, 0, 0, 0, w / n, 0.26, 0.03), c);
+          const c = i % 2 ? new Color(pale) : tint.clone();
+          c.multiplyScalar(i % 2 ? 1.2 : 1);
+          const span = Math.hypot(d, p.size.y);
+          const roof = new BoxGeometry(w / n, 0.012, span, 1, 1, 7);
+          const q = roof.getAttribute('position');
+          // Płótno zwisa między ramą a ścianą i wydyma się w podmuchach.
+          for (let k = 0; k < q.count; k++) q.setY(k, q.getY(k) - 0.07 * Math.cos((q.getZ(k) / span) * Math.PI));
+          roof.computeVertexNormals();
+          const top = p.pos.y;
+          world.add(roof, at(x, -p.size.y / 2, d / 2, ang), c, 'cloth', [rng.next(), 0, 0.8, 3], (v) => 0.05 * Math.sin(Math.PI * Math.min(1, Math.max(0, (top - v.y) / p.size.y))));
+          world.add(clothSheet(w / n, 0.26, rng, 0.008), at(x, -p.size.y, d), c, 'cloth', [rng.next(), 0, 0.8, 0.45], (v) => 0.2 * Math.max(0, top - p.size.y - v.y));
         }
-        const wood = this.batch('wood', true);
         for (const x of [-w / 2 + 0.1, w / 2 - 0.1])
-          wood.add(boxGeo(), at(x, -p.size.y * 0.55 - 0.05, d / 2, ang, 0, 0, 0.06, 0.06, Math.hypot(d, p.size.y)), new Color(0x7a5a3a), [0.2, 0.3, 0.1, 0.1]);
+          world.add(new BoxGeometry(), at(x, -p.size.y * 0.55 - 0.05, d / 2, ang, 0, 0, 0.06, 0.06, Math.hypot(d, p.size.y)), new Color(0x7a5a3a), 'wood', [0.2, 0.3, 0.1, 0.1]);
         return;
       }
       case 'lamp': {
-        const m = this.batch('metal', false);
-        m.add(boxGeo(), at(0, 0.02, 0, 0, 0, 0, 0.8, 0.08, 0.26), new Color(0x55524a), PAINT_UV);
-        const bulb = new Mesh(boxGeo(), new MeshBasicMaterial({ color: 0xffe2b0 }));
-        bulb.applyMatrix4(at(0, -0.04, 0, 0, 0, 0, 0.7, 0.06, 0.16));
-        this.group.add(bulb);
+        world.add(new BoxGeometry(), at(0, 0.02, 0, 0, 0, 0, 0.8, 0.08, 0.26), new Color(0x55524a), 'paint');
+        this.bulbs.push(new BoxGeometry().applyMatrix4(at(0, -0.04, 0, 0, 0, 0, 0.7, 0.06, 0.16)));
         return;
       }
       case 'wire': {
-        const out = this.batch('cloth', true);
         const a = p.pos;
         const b = new Vector3(a.x + p.size.x, a.y, a.z + p.size.z);
         const n = 14;
@@ -290,14 +296,20 @@ export class MapBuilder {
           return a.clone().lerp(b, t).setY(a.y - Math.sin(t * Math.PI) * p.size.y);
         });
         const dark = new Color(0x26221e);
+        const line = (v: Vector3): number => 0.1 * Math.sin(Math.PI * Math.min(1, Math.max(0, ((v.x - a.x) * p.size.x + (v.z - a.z) * p.size.z) / (p.size.x ** 2 + p.size.z ** 2))));
+        const yaw = Math.atan2(-p.size.z, p.size.x);
         for (let i = 0; i < n; i++) {
           const d = pts[i + 1].clone().sub(pts[i]);
           const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize());
-          out.add(new CylinderGeometry(0.018, 0.018, d.length(), 4, 1), new Matrix4().compose(pts[i].clone().addScaledVector(d, 0.5), q, new Vector3(1, 1, 1)), dark);
-          if (i % 2 === 1 && i < n - 1) {
-            const c = new Color(this.rng.pick([0xb5492f, 0xe4d3a6, 0x3f7396, 0xc48a2c]));
-            const cone = new ConeGeometry(0.17, 0.36, 3, 1);
-            out.add(cone, new Matrix4().compose(pts[i].clone().add(new Vector3(0, -0.2, 0)), new Quaternion().setFromEuler(new Euler(Math.PI, i, 0)), new Vector3(1, 1, 0.12)), c);
+          world.add(new CylinderGeometry(0.009, 0.009, d.length(), 5, 1), new Matrix4().compose(pts[i].clone().addScaledVector(d, 0.5), q, new Vector3(1, 1, 1)), dark, 'cloth', WHOLE, line);
+          for (const t of [0.25, 0.75]) {
+            // Trójkątna chorągiewka z płótna, zwężona ku dołowi.
+            const o = pts[i].clone().addScaledVector(d, t);
+            const g = clothSheet(0.24, 0.34, this.rng, 0.012);
+            const v = g.getAttribute('position');
+            for (let k = 0; k < v.count; k++) v.setX(k, v.getX(k) * Math.max(0.04, 1 + v.getY(k) / 0.34));
+            const c = new Color(this.rng.pick([0xa8513c, 0xcfc2a0, 0x54788e, 0xb98d43, 0x6f8262]));
+            world.add(g, new Matrix4().makeRotationY(yaw).setPosition(o), c.multiplyScalar(1.35), 'cloth', [this.rng.next(), 0, 0.4, 0.5], (k) => line(k) + 0.3 * Math.max(0, o.y - k.y));
           }
         }
         return;
@@ -305,158 +317,229 @@ export class MapBuilder {
     }
   }
 
-  private siteLines(): void {
-    const red = new Color(0xc2442c);
-    const out = this.batch('concrete', false);
-    for (const [id, r] of Object.entries(this.map.sites)) {
-      const y = id === 'A' ? 2 : 0;
-      const cx = (r.x0 + r.x1) / 2;
-      const cz = (r.z0 + r.z1) / 2;
-      const w = r.x1 - r.x0;
-      const d = r.z1 - r.z0;
-      const line = (x: number, z: number, sx: number, sz: number): void =>
-        out.add(boxGeo(), new Matrix4().compose(new Vector3(x, y + 0.004, z), new Quaternion(), new Vector3(sx, 0.012, sz)), red, [0.1, 0.1, 0.3, 0.3]);
-      line(cx, r.z0, w, 0.14);
-      line(cx, r.z1, w, 0.14);
-      line(r.x0, cz, 0.14, d);
-      line(r.x1, cz, 0.14, d);
+  /** Pikap: profile boczne wytłaczane z fazą, osobno nadwozie, kabina, szyby i koła. */
+  private truck(at: (x: number, y: number, z: number, rx?: number, ry?: number, rz?: number, sx?: number, sy?: number, sz?: number) => Matrix4, tint: Color): void {
+    const { world } = this;
+    const dark = new Color(0x26231f);
+    const chrome = new Color(0x9b978c);
+    const slab = (pts: [number, number][], width: number, z: number, c: Color, bevel = 0.045, surf: SurfaceName = 'paint', holes: [number, number, number][] = []): void => {
+      const sh = new Shape();
+      sh.moveTo(...pts[0]);
+      for (const p of pts.slice(1)) sh.lineTo(...p);
+      sh.closePath();
+      for (const [x, y, r] of holes) sh.holes.push(new Path().absarc(x, y, r, 0, Math.PI * 2, true) as Path);
+      const g = new ExtrudeGeometry(sh, { depth: Math.max(0.005, width - bevel * 2), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments: 16 });
+      world.add(g, at(0, 0, z - width / 2 + bevel), c, surf, [0, 0, 0.6, 0.6]);
+    };
+    const box = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: Color, surf: SurfaceName = 'paint', uv = WHOLE): void =>
+      world.add(new BoxGeometry(), at(x, y, z, 0, 0, 0, sx, sy, sz), c, surf, uv);
+    const arch = (x: number): [number, number][] => Array.from({ length: 11 }, (_, i) => {
+      const a = Math.PI * (1 - i / 10);
+      return [x + Math.cos(a) * 0.52, 0.42 + Math.sin(a) * 0.52] as [number, number];
+    });
+    // Nadwozie z wyciętymi nadkolami: paka, próg i maska jednym profilem.
+    const body: [number, number][] = [
+      [-2.55, 0.5], ...arch(-1.55), [-0.9, 0.42], [1.2, 0.42], ...arch(1.85), [2.6, 0.5], [2.66, 0.62], [2.62, 1.0], [2.5, 1.12], [1.5, 1.22], [0.1, 1.24], [-2.55, 1.24],
+    ];
+    slab(body, 0.12, 0.92, tint);
+    slab(body, 0.12, -0.92, tint);
+    slab([[1.42, 0.62], [2.56, 0.62], [2.6, 0.98], [2.48, 1.13], [1.42, 1.235]], 1.78, 0, tint, 0.05);
+    slab([[-0.05, 0.42], [1.5, 0.42], [1.5, 1.22], [-0.05, 1.22]], 1.76, 0, tint.clone().multiplyScalar(0.8), 0.02);
+    box(-1.3, 0.74, 0, 2.5, 0.08, 1.76, tint.clone().multiplyScalar(0.55));
+    box(-2.52, 0.98, 0, 0.09, 0.52, 1.76, tint);
+    // Kabina zwężająca się ku górze i ciemne szyby.
+    slab([[0.0, 1.22], [1.62, 1.2], [1.16, 1.83], [0.98, 1.9], [0.12, 1.9], [0.02, 1.8]], 1.66, 0, tint, 0.07);
+    const glass = new Color(1, 1, 1);
+    const pane: UvBox = [0.16, 0.74, 0.02, 0.02];
+    const panel = (pts: [number, number][], z: number): void => {
+      const sh = new Shape();
+      sh.moveTo(...pts[0]);
+      for (const p of pts.slice(1)) sh.lineTo(...p);
+      world.add(new ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: false }), at(0, 0, z - 0.006), glass, 'glass', pane);
+    };
+    for (const z of [-0.832, 0.832]) panel([[0.14, 1.3], [1.4, 1.29], [1.1, 1.78], [0.16, 1.8]], z);
+    world.add(new BoxGeometry(), at(1.4, 1.52, 0, 0, 0, 0.63, 0.02, 0.62, 1.44), glass, 'glass', pane);
+    box(0.0, 1.53, 0, 0.03, 0.42, 1.3, glass, 'glass', pane);
+    // Przód: atrapa, reflektory, zderzaki.
+    box(2.61, 0.86, 0, 0.05, 0.24, 1.12, dark);
+    for (const y of [0.79, 0.86, 0.93]) box(2.635, y, 0, 0.03, 0.022, 1.1, chrome);
+    for (const z of [-0.72, 0.72]) {
+      world.add(new CylinderGeometry(0.135, 0.135, 0.06, 20), at(2.6, 0.87, z, 0, 0, Math.PI / 2), chrome, 'paint');
+      world.add(new CylinderGeometry(0.11, 0.11, 0.07, 20), at(2.605, 0.87, z, 0, 0, Math.PI / 2), new Color(1.5, 1.45, 1.3), 'paint');
+      box(-2.575, 0.86, z * 1.12, 0.03, 0.2, 0.12, new Color(0x9c1f16));
     }
+    box(2.72, 0.56, 0, 0.12, 0.17, 1.96, chrome);
+    box(-2.64, 0.54, 0, 0.1, 0.15, 1.9, chrome);
+    box(0, 0.44, 0, 4.9, 0.16, 1.2, dark);
+    for (const z of [-1.03, 1.03]) box(1.22, 1.32, z, 0.1, 0.15, 0.16, dark);
+    for (const x of [-1.55, 1.85])
+      for (const z of [-0.84, 0.84]) {
+        world.add(new CylinderGeometry(0.4, 0.4, 0.24, 30), at(x, 0.41, z, Math.PI / 2), new Color(0x2c2927), 'cloth', [0, 0, 3, 1]);
+        world.add(new CylinderGeometry(0.23, 0.2, 0.26, 20), at(x, 0.41, z, Math.PI / 2), chrome, 'paint');
+      }
+    world.add(new BoxGeometry(), at(-1.7, 1.08, 0.2, 0, 0.12, 0, 0.8, 0.62, 0.8), new Color(1, 1, 1), 'wood');
   }
 
-  /** Teren poza mapą, panorama miasta i detale na dachach. */
-  private surroundings(): void {
-    const rng = this.rng;
-    const O = MAP_SIZE / 2;
-    const ground = new PlaneGeometry(700, 700, 1, 1);
-    ground.rotateX(-Math.PI / 2);
-    this.batch('sand', false).add(ground, new Matrix4().makeTranslation(0, -0.6, 0), new Color(0xe9d8b2), [0, 0, 140, 140]);
-    const block = (x: number, z: number, w: number, h: number, d: number, tint: number, tex: TexName): void => {
-      this.box({ center: new Vector3(x, h / 2 - 0.6, z), half: new Vector3(w / 2, h / 2, d / 2), yaw: 0, tex, tint, castShadow: false });
-      this.box({ center: new Vector3(x, h - 0.45, z), half: new Vector3(w / 2 + 0.15, 0.2, d / 2 + 0.15), yaw: 0, tex: 'sandstone', tint, castShadow: false });
-      for (let k = 0; k < w * h * 0.03; k++) {
-        const side = rng.pick([-1, 1]);
-        const along = rng.range(-w / 2 + 1, w / 2 - 1);
-        const y = rng.range(3, h - 2);
-        this.box({ center: new Vector3(x + along, y, z + (d / 2 + 0.02) * side), half: new Vector3(0.5, 0.7, 0.03), yaw: 0, tex: 'glass', tint: 0x2c3a42, fit: true, castShadow: false });
-        this.box({ center: new Vector3(x + (w / 2 + 0.02) * side, y, z + rng.range(-d / 2 + 1, d / 2 - 1)), half: new Vector3(0.03, 0.7, 0.5), yaw: 0, tex: 'glass', tint: 0x2c3a42, fit: true, castShadow: false });
-      }
-    };
-    const tints = [0xe3cb9c, 0xd9b78a, 0xead9b8, 0xcfae84, 0xdcc6a0];
-    for (let i = 0; i < 64; i++) {
-      const a = (i / 64) * Math.PI * 2 + rng.range(-0.04, 0.04);
-      const r = O * 1.28 + rng.range(6, 70);
-      const x = Math.cos(a) * r * 1.15;
-      const z = Math.sin(a) * r * 1.15;
-      const w = rng.range(7, 16);
-      const d = rng.range(7, 16);
-      if (Math.abs(x) - w / 2 < O + 1 && Math.abs(z) - d / 2 < O + 1) continue;
-      block(x, z, w, rng.range(6, 17), d, rng.pick(tints), rng.pick(['sandstone', 'plaster', 'brick'] as TexName[]));
-    }
-    // Charakterystyczne punkty orientacyjne.
-    const stone = this.batch('sandstone', false);
-    const tower = (x: number, z: number, h: number, r: number, c: number): void => {
-      stone.add(new CylinderGeometry(r * 0.86, r, h, 16, 1), new Matrix4().makeTranslation(x, h / 2, z), new Color(c), [0, 0, 3, h / 4]);
-      stone.add(new CylinderGeometry(r * 1.3, r * 0.9, 1.2, 16, 1), new Matrix4().makeTranslation(x, h + 0.5, z), new Color(c), [0, 0, 3, 0.4]);
-      stone.add(new CylinderGeometry(r * 0.7, r * 0.7, 3, 16, 1), new Matrix4().makeTranslation(x, h + 2.4, z), new Color(c), [0, 0, 2, 0.8]);
-      this.batch('plaster', false).add(new SphereGeometry(r * 0.95, 18, 12, 0, 7, 0, Math.PI / 2), new Matrix4().makeTranslation(x, h + 3.8, z), new Color(0x4f8f8a), [0, 0, 1, 1]);
-    };
-    tower(62, -20, 24, 2.2, 0xead6ac);
-    tower(-60, 22, 20, 2, 0xe0c494);
-    tower(-24, -62, 22, 2.1, 0xead6ac);
-    tower(20, 64, 21, 2, 0xe6cd9e);
-    // Dachy budynków na mapie.
-    for (const b of [...this.map.boxes]) {
-      if (b.castShadow === false || b.half.x * b.half.z < 10 || b.center.y + b.half.y < 6.5 || b.yaw) continue;
-      const top = b.center.y + b.half.y;
-      const n = Math.floor((b.half.x * b.half.z) / 16);
-      for (let i = 0; i < Math.min(5, n); i++) {
-        const x = b.center.x + rng.range(-0.75, 0.75) * b.half.x;
-        const z = b.center.z + rng.range(-0.75, 0.75) * b.half.z;
-        const s = rng.range(0.8, 1.7);
-        const kind = rng.next();
-        if (kind < 0.5) this.box({ center: new Vector3(x, top + s * 0.4, z), half: new Vector3(s * 0.6, s * 0.4, s * 0.5), yaw: rng.range(0, 3), tex: 'metal', tint: 0xb9b5a6, fit: true });
-        else if (kind < 0.8) this.box({ center: new Vector3(x, top + 0.8, z), half: new Vector3(1.4, 0.8, 1.1), yaw: 0, tex: 'plaster', tint: 0xe3cda2 });
-        else {
-          const c = this.batch('metal', true);
-          c.add(new CylinderGeometry(0.03, 0.03, 3, 5), new Matrix4().makeTranslation(x, top + 1.5, z), new Color(0x77736a), PAINT_UV);
-          for (const y of [1.9, 2.3, 2.7]) c.add(boxGeo(), new Matrix4().compose(new Vector3(x, top + y, z), new Quaternion(), new Vector3(1.1 - y * 0.2, 0.03, 0.03)), new Color(0x77736a), PAINT_UV);
+  /** Obrys strefy podkładania bomby: malowana ramka z grubymi narożnikami. */
+  private siteMarks(): Sign[] {
+    const out: Sign[] = [];
+    for (const id of this.map.siteIds) {
+      const r = this.map.sites[id];
+      const y = this.map.groundAt((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2);
+      const line = (x: number, z: number, len: number, t: number, alongX: boolean, up: number): void =>
+        void out.push({ text: '', pos: new Vector3(x, y + up, z), yaw: alongX ? 0 : Math.PI / 2, width: len, height: t, flat: true, style: 'line', color: SITE_PAINT });
+      const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+      const CORNER = 1.5, FAT = 0.3;
+      for (const z of [r.z0, r.z1]) line(cx, z, r.x1 - r.x0 - CORNER * 2, 0.13, true, 0.012);
+      for (const x of [r.x0, r.x1]) line(x, cz, r.z1 - r.z0 - CORNER * 2, 0.13, false, 0.012);
+      for (const [x, i] of [[r.x0, 1], [r.x1, -1]])
+        for (const [z, j] of [[r.z0, 1], [r.z1, -1]]) {
+          line(x + (i * CORNER) / 2, z + (j * FAT) / 2 - j * 0.06, CORNER, FAT, true, 0.012);
+          line(x + (i * FAT) / 2 - i * 0.06, z + j * (FAT + (CORNER - FAT) / 2) - j * 0.06, CORNER - FAT, FAT, false, 0.012);
         }
-      }
     }
+    return out;
   }
 
-  private finish(): void {
-    for (const [key, b] of this.batches) {
-      if (!b.idx.length) continue;
-      const [name, cast] = key.split('|');
-      const t = this.tex[name as TexName];
-      const mat = new MeshStandardMaterial({
-        map: t.map, normalMap: t.normal, normalScale: new Vector2(t.normalScale, t.normalScale),
-        roughness: t.roughness, metalness: t.metalness, vertexColors: true, shadowSide: FrontSide,
-      });
-      this.volume.patch(mat);
-      const mesh = new Mesh(b.build(), mat);
-      mesh.castShadow = cast === '1';
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      this.group.add(mesh);
+  private signs(grime: Sign[]): void {
+    const white = new Color(1, 1, 1);
+    const list = [...grime, ...this.siteMarks(), ...this.map.signs];
+    const { texture, uv } = buildSignAtlas(list);
+    const index: number[] = [];
+    list.forEach((s, i) => {
+      const m = new Matrix4().makeRotationFromEuler(s.flat ? new Euler(-Math.PI / 2, 0, s.yaw) : new Euler(0, s.yaw, 0)).setPosition(s.pos);
+      const w = s.width / 2, h = s.height / 2;
+      const p = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => new Vector3(x, y, 0).applyMatrix4(m)) as Quad;
+      const n = new Vector3(0, 0, 1).transformDirection(m);
+      const [u0, v0, u1, v1] = uv[i];
+      index.push(...this.world.quad(p, n, [u0, v0, u1, v0, u1, v1, u0, v1], white, 'plaster', 5, false));
+    });
+    this.decals = { index, texture };
+  }
+
+  /** Tekstury, wypieczenie światła i siatki. Wymaga karty graficznej, dlatego osobno od budowania geometrii. */
+  async bake(gr: GameRenderer, progress: (k: number) => Promise<void>): Promise<void> {
+    const r = gr.renderer;
+    await this.setDetail(gr);
+    await progress(0.15);
+    const fit = this.world.pack(ATLAS);
+    if (fit < 0.8) console.warn(`Atlas światła: gęstość zmniejszona do ${Math.round(fit * 100)}%`);
+    const parts = this.world.build();
+    const baker = new LightBaker(r, this.world, parts.whole, ATLAS);
+    const light = await baker.bake(this.map, { sunDir: SUN_DIR, sunColor: SUN_COLOR, skyColor: skyRadiance }, SKY_RAYS, (k) => progress(0.2 + k * 0.75));
+    gr.world.uLight.value = light.texture;
+    this.owned.push(light, parts.whole);
+
+    const depth = createDepthMaterial(gr.world);
+    const mat = createWorldMaterial(gr.world, painted!.surf, gr.detail.tier);
+    this.materials.push(mat);
+    this.owned.push(depth);
+    for (const g of parts.chunks) {
+      const pre = new Mesh(g, depth);
+      pre.renderOrder = -10;
+      const m = new Mesh(g, mat);
+      m.castShadow = true;
+      this.group.add(pre, m);
     }
-    if (this.leaves.idx.length) {
-      const mat = new MeshStandardMaterial({ map: leafTexture(), alphaTest: 0.45, side: DoubleSide, vertexColors: true, roughness: 0.8 });
-      const mesh = new Mesh(this.leaves.build(), mat);
+    const d = this.decals;
+    if (d?.index.length) {
+      const dm = createWorldMaterial(gr.world, painted!.surf, gr.detail.tier, d.texture);
+      this.materials.push(dm);
+      this.owned.push(d.texture);
+      const m = new Mesh(this.world.part(d.index), dm);
+      m.renderOrder = 1;
+      this.group.add(m);
+    }
+    if (this.bulbs.length) this.group.add(new Mesh(merge(this.bulbs, ['position', 'normal', 'uv']), BULB));
+    if (this.leaves.list.length) {
+      const map = leafTexture();
+      const green = new MeshStandardMaterial({ map, alphaTest: 0.45, side: DoubleSide, roughness: 0.75, vertexColors: true });
+      green.onBeforeCompile = (sh) => {
+        sh.uniforms.uTime = gr.world.uTime;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', `#include <common>\nattribute float sway;\n${WIND_GLSL}`)
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += wind(position, sway);');
+      };
+      this.owned.push(map, green);
+      const mesh = new Mesh(merge(this.leaves.list, ['position', 'normal', 'uv', 'color', 'sway']), green);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.group.add(mesh);
     }
+    for (const o of this.group.children) if (o.matrixAutoUpdate) {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    }
   }
 
-  private signs(): void {
-    for (const s of this.map.signs) {
-      const mat = new MeshStandardMaterial({
-        map: createSignTexture(s.text, s.width, s.height, !!s.flat), transparent: true, depthWrite: false,
-        roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      });
-      this.volume.patch(mat);
-      const m = new Mesh(new PlaneGeometry(s.width, s.height), mat);
-      m.position.copy(s.pos);
-      if (s.flat) m.rotation.set(-Math.PI / 2, 0, s.yaw);
-      else m.rotation.y = s.yaw;
-      m.receiveShadow = true;
-      this.group.add(m);
-    }
+  /** Rozdzielczość tekstur i bogactwo materiału zależą od jakości. Tekstury malujemy od nowa tylko wtedy, gdy zmienia się ich rozmiar. */
+  setDetail(gr: GameRenderer): Promise<void> {
+    // Kolejka: szybkie przełączanie jakości nie może malować dwóch kompletów naraz.
+    this.painting = this.painting.then(() => this.paintSurfaces(gr));
+    return this.painting;
+  }
+
+  private async paintSurfaces(gr: GameRenderer): Promise<void> {
+    const { size, aniso, tier } = gr.detail;
+    const old = painted;
+    if (size !== old?.size) painted = { surf: await bakeSurfaces(gr.renderer, size, aniso), size };
+    for (const m of this.materials) useSurfaces(m, painted!.surf, tier);
+    if (old !== painted) old?.surf.dispose();
+  }
+
+  /** Zwalnia siatki, materiały i atlas światła. Najpierw zdejmij `group` ze sceny; tekstury materiałów zostają dla następnej mapy. */
+  dispose(): void {
+    for (const o of this.group.children) (o as Mesh).geometry.dispose();
+    for (const m of this.materials) m.dispose();
+    for (const o of this.owned) o.dispose();
+    this.group.clear();
+    this.materials.length = this.owned.length = 0;
   }
 }
 
-/** Worek z piaskiem: kula „ukwadratowiona”, żeby warstwy przylegały bez prześwitów. */
-function bagGeo(): BufferGeometry {
-  const g = new SphereGeometry(0.5, 12, 8);
+/** Skleja siatki o tych samych atrybutach w jedną. */
+function merge(list: BufferGeometry[], names: string[]): BufferGeometry {
+  const out = new BufferGeometry();
+  for (const name of names) {
+    const src = list.map((g) => g.getAttribute(name));
+    const data = new Float32Array(src.reduce((n, a) => n + a.array.length, 0));
+    let o = 0;
+    for (const a of src) {
+      data.set(a.array, o);
+      o += a.array.length;
+    }
+    out.setAttribute(name, new BufferAttribute(data, src[0].itemSize));
+  }
+  const idx: number[] = [];
+  let b = 0;
+  for (const g of list) {
+    const ix = g.getIndex()!;
+    for (let i = 0; i < ix.count; i++) idx.push(b + ix.getX(i));
+    b += g.getAttribute('position').count;
+    g.dispose();
+  }
+  out.setIndex(idx);
+  return out;
+}
+
+/**
+ * Worek z piaskiem: kula „ukwadratowiona”, żeby warstwy przylegały bez prześwitów. Worek przykryty z góry nie ma ścianki
+ * od środka stosu (`out` to strona widoczna z zewnątrz), a otoczony innymi (`inner`) także spodu: worków są setki i te trójkąty były trzecią częścią całej mapy.
+ */
+function bagGeo(out: number, inner: boolean): BufferGeometry {
+  const g = new SphereGeometry(0.5, 14, 9);
   const p = g.getAttribute('position');
   const q = (v: number, e: number): number => Math.sign(v) * Math.pow(Math.abs(v * 2), e) * 0.5;
   for (let i = 0; i < p.count; i++) p.setXYZ(i, q(p.getX(i), 0.6), q(p.getY(i), 0.75), q(p.getZ(i), 0.6));
   g.computeVertexNormals();
-  return g;
-}
-
-let unitBox: BufferGeometry | null = null;
-/** Świeża kopia jednostkowego sześcianu (Batch.add zwalnia geometrię po użyciu). */
-function boxGeo(): BufferGeometry {
-  if (!unitBox) {
-    const f = new Batch();
-    const w = new Color(1, 1, 1);
-    const faces: [number, number, number][][] = [
-      [[1, 0, 0], [0, 0, -1], [0, 1, 0]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]],
-      [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]],
-      [[0, 1, 0], [1, 0, 0], [0, 0, -1]], [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
-    ];
-    for (const [n, u, v] of faces) {
-      const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(
-        ([a, b]) => new Vector3((n[0] + u[0] * a + v[0] * b) / 2, (n[1] + u[1] * a + v[1] * b) / 2, (n[2] + u[2] * a + v[2] * b) / 2),
-      );
-      f.quad(p, new Vector3(...n), [0, 0, 1, 0, 1, 1, 0, 1], w);
-    }
-    unitBox = f.build();
+  const ix = g.getIndex()!, kept: number[] = [];
+  for (let i = 0; i < ix.count; i += 3) {
+    const t = [ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)];
+    const y = (p.getY(t[0]) + p.getY(t[1]) + p.getY(t[2])) / 3, z = (p.getZ(t[0]) + p.getZ(t[1]) + p.getZ(t[2])) / 3;
+    if ((!inner || y > -0.4) && z * out > -0.4) kept.push(...t);
   }
-  return unitBox.clone();
+  g.setIndex(kept);
+  return g;
 }
 
 function leafTexture(): CanvasTexture {

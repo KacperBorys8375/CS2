@@ -1,0 +1,72 @@
+/** Koniec meczu: wynik, wyróżnienia i pełna tabela. */
+import type { Combatant } from '../state/Combatant';
+import type { Match } from '../state/Match';
+import type { Profile } from '../state/Profile';
+import { TEAM_NAME, avatar } from './Avatar';
+import { ICON, el, plural, svg } from './dom';
+import { levelBadge, xpBar } from './ProfilePage';
+import { adr, boardBody, hsRate, rankOf, roundsPlayed } from './Scoreboard';
+
+export class EndScreen {
+  readonly root = el('div', 'end');
+
+  constructor(private readonly profile: Profile) {}
+
+  show(match: Match, online: boolean, again: () => void, menu: () => void, click: () => void): void {
+    const w = match.winner;
+    const rounds = match.mode.respawn === 0;
+    const my = match.human?.team;
+    const btn = (t: string, cls: string, fn: () => void): HTMLElement => {
+      const b = el('button', `btn ${cls}`, t);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        click();
+        fn();
+      });
+      return b;
+    };
+    this.root.replaceChildren(
+      el('div', `end-panel win-${w?.toLowerCase() ?? 'draw'}`,
+        el('header', 'end-head',
+          el('div', '', el('h1', '', !w ? 'Remis' : my ? (w === my ? 'Zwycięstwo' : 'Porażka') : `${TEAM_NAME[w]} wygrywają`), el('span', '', rounds ? `${match.map.name} · ${match.history.length} ${plural(match.history.length, 'runda', 'rundy', 'rund')}` : `${match.map.name} · ${match.mode.name}`)),
+          el('div', 'end-score', el('b', 'ct', String(match.score.CT)), el('i', '', ':'), el('b', 't', String(match.score.T)))),
+        el('div', 'awards', ...awards(match)),
+        el('div', 'board-panel', boardBody(match, true)),
+        el('footer', '', this.progress(), btn(online ? 'Wyjdź z pokoju' : 'Menu główne', '', menu), btn(online ? 'Wróć do pokoju' : 'Zagraj ponownie', 'go', again))),
+    );
+    this.root.classList.add('on');
+  }
+
+  /** Doświadczenie z tego meczu i postęp poziomu. */
+  private progress(): HTMLElement | false {
+    if (!this.profile.gained) return false;
+    const r = this.profile.rank;
+    return el('div', 'end-xp', levelBadge(r.level), el('b', '', `+${this.profile.gained} PD`), xpBar(r.have, r.need));
+  }
+
+  hide(): void {
+    this.root.classList.remove('on');
+  }
+}
+
+/** Do pięciu wyróżnień, każde dla innego zawodnika. */
+function awards(match: Match): HTMLElement[] {
+  const rounds = roundsPlayed(match);
+  // Bez rund średnia na rundę nic nie mówi, więc podajemy sumę obrażeń.
+  const dealt = (c: Combatant): string => (match.mode.respawn ? `${Math.round(c.stats.damage)} obrażeń` : `ADR ${adr(c, rounds)}`);
+  const taken = new Set<Combatant>();
+  const out: HTMLElement[] = [];
+  const give = (title: string, icon: string, score: (c: Combatant) => number, text: (c: Combatant) => string, min = 1): void => {
+    const best = rankOf(match.combatants).filter((c) => !taken.has(c)).reduce<Combatant | null>((a, c) => (score(c) >= min && (!a || score(c) > score(a)) ? c : a), null);
+    if (!best) return;
+    taken.add(best);
+    out.push(el('div', `award${out.length ? '' : ' first'}`, avatar(best), el('div', '', el('small', '', svg(icon), title), el('b', best.team.toLowerCase(), best.name), el('span', '', text(best)))));
+  };
+  const count = (n: number, one: string, few: string, many: string): string => `${n} ${plural(n, one, few, many)}`;
+  give('Gracz meczu', ICON.star, (c) => c.stats.kills * 100 + c.stats.damage / 100, (c) => `${count(c.stats.kills, 'zabójstwo', 'zabójstwa', 'zabójstw')}, ${dealt(c)}`);
+  give('Najwięcej obrażeń', ICON.blast, (c) => c.stats.damage, dealt);
+  give('Najcelniejszy', ICON.head, (c) => (c.stats.kills >= 5 ? c.stats.headshots / c.stats.kills : 0), (c) => `${hsRate(c)} headshotów`, 0.01);
+  give('Najlepsze wsparcie', ICON.person, (c) => c.stats.assists, (c) => count(c.stats.assists, 'asysta', 'asysty', 'asyst'));
+  give('Specjalista od bomby', ICON.bomb, (c) => c.stats.plants + c.stats.defuses, (c) => [c.stats.plants && `podłożone: ${c.stats.plants}`, c.stats.defuses && `rozbrojone: ${c.stats.defuses}`].filter(Boolean).join(', '));
+  return out;
+}

@@ -1,19 +1,35 @@
-/** HUD w stylu CS: wynik, czas, radar, zdrowie, amunicja, killfeed, komunikaty i nakładki (flash, luneta, trafienia). */
+/** HUD w stylu CS2: składa pasek górny, radar, zdrowie, broń, listę zabójstw, komunikaty i nakładki ekranu. */
+import { Vector3 } from 'three';
 import { calloutAt, type MapDef, type Team } from '../map/MapData';
-import { activeGun, blindness, ownedWeapons, type Combatant } from '../state/Combatant';
+import { activeGun, blindness, shownName, type Combatant } from '../state/Combatant';
+import { LADDER, raceWeapon } from '../state/Race';
 import type { GameEvents, RoundEndReason } from '../state/Events';
-import { BOMB_TIME, HALF, PLANT_TIME, type Match } from '../state/Match';
-import { GUNS, NADES, isGun, isNade, slotOf, weaponName, type WeaponId } from '../weapons/WeaponDefs';
+import { BOMB_TIME, PLANT_TIME, type Match } from '../state/Match';
+import { GUNS, weaponName } from '../weapons/WeaponDefs';
+import { TEAM_NAME, avatar, emblem } from './Avatar';
 import { Crosshair } from './Crosshair';
-import { ICON, el, setClass, setStyle, setText, svg } from './dom';
+import { DamageLog } from './DamageLog';
+import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
+import { KillFeed } from './KillFeed';
 import { Radar } from './Radar';
+import { ScopeOverlay } from './ScopeOverlay';
 import type { Settings } from './Settings';
+import { TopBar } from './TopBar';
+import { KNIVES, modelOf } from '../weapons/Skins';
+import { causeIcon, weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
+import { WeaponPanel } from './WeaponPanel';
 
-export const TEAM_NAME: Record<Team, string> = { T: 'Terroryści', CT: 'Antyterroryści' };
 export const REASON: Record<RoundEndReason, string> = {
   elimination: 'Przeciwnicy wyeliminowani', bomb: 'Bomba wybuchła', defuse: 'Bomba rozbrojona', time: 'Czas minął',
 };
+export const REASON_ICON: Record<RoundEndReason, string> = {
+  elimination: ICON.skull, bomb: ICON.blast, defuse: ICON.kit, time: ICON.clock,
+};
+
+/** Ile sekund po śmierci zostaje karta z podsumowaniem obrażeń. */
+const DEATH_CARD_TIME = 6;
+const HIT_DIR_MS = 1300;
 
 export interface HudView {
   /** Kogo oglądamy (gracz albo obserwowany bot). */
@@ -23,20 +39,20 @@ export interface HudView {
   camZ: number;
   /** Promień rozrzutu w pikselach CSS. */
   spreadPx: number;
+  /** Różnica między torem kul a środkiem ekranu w pikselach CSS. */
+  recoilX: number;
+  recoilY: number;
+  /** Zawodnik pod celownikiem, jeśli naprawdę go widać. */
+  aimed: Combatant | null;
   mode: 'play' | 'death' | 'spectate';
   scoped: boolean;
   smokeInside: number;
   fps: number;
   buyOpen: boolean;
+  /** Otwarta tabela wyników: radar pokazuje całą mapę. */
+  board: boolean;
   /** Na wierzchu jest sklep, tabela albo pauza — komunikaty na środku by się z nimi nakładały. */
   covered: boolean;
-}
-
-interface Pip {
-  root: HTMLElement;
-  bar: HTMLElement;
-  name: HTMLElement;
-  bomb: HTMLElement;
 }
 
 interface HitDir {
@@ -49,240 +65,313 @@ export class Hud {
   readonly root = el('div', 'hud');
   readonly radar: Radar;
   private readonly crosshair = new Crosshair();
-  private readonly settings: () => Settings;
+  private readonly topBar = new TopBar();
+  private readonly feed: KillFeed;
+  private readonly arms: WeaponPanel;
+  private readonly log = new DamageLog();
 
-  private readonly scoreT = el('b');
-  private readonly scoreCT = el('b');
-  private readonly timer = el('div', 'timer');
-  private readonly timerSub = el('div', 'timer-sub');
-  private readonly pipsBox = { T: el('div', 'pips t'), CT: el('div', 'pips ct') };
-  private pips: Pip[] = [];
-  private readonly place = el('div', 'place');
-  private readonly money = el('div', 'money');
-  private readonly moneyDelta = el('div', 'money-delta');
-  private readonly buyHint = el('div', 'buy-hint');
+  private readonly place = el('span');
+  private readonly money = el('b');
+  private readonly moneyDelta = el('span', 'delta');
+  private readonly buyTime = el('span');
+  private readonly buyZone = el('span', 'zone', svg(ICON.cart), this.buyTime);
+  private lastMoney = -1;
+  private moneyOf = -1;
+
   private readonly hp = el('b');
   private readonly hpBar = el('i');
   private readonly hpBox = el('div', 'stat hp', svg(ICON.health), this.hp, el('div', 'bar', this.hpBar));
   private readonly armor = el('b');
+  private readonly armorBar = el('i');
   private readonly armorIco = el('span', 'swap', svg(ICON.armor, 'ico a'), svg(ICON.helmet, 'ico h'));
-  private readonly armorBox = el('div', 'stat armor', this.armorIco, this.armor);
-  private readonly kitIco = svg(ICON.kit, 'ico kit');
-  private readonly ammoMag = el('b');
-  private readonly ammoRes = el('span');
-  private readonly ammoBox = el('div', 'ammo', this.ammoMag, this.ammoRes);
-  private readonly weaponLabel = el('div', 'weapon-name');
-  private readonly inv = el('div', 'inv');
-  private invKey = '';
-  private readonly feed = el('div', 'feed');
-  private readonly notice = el('div', 'notice');
+  private readonly armorBox = el('div', 'stat armor', this.armorIco, this.armor, el('div', 'bar', this.armorBar));
+
+  private readonly phaseTitle = el('b');
+  private readonly phaseText = el('span');
+  private readonly phaseBuyTime = el('span');
+  private readonly phaseBuy = el('span', 'phase-buy', el('kbd', '', 'B'), 'Sklep', this.phaseBuyTime);
+  private readonly phase = el('div', 'phase', this.phaseTitle, this.phaseText, this.phaseBuy);
+  private readonly noticeIco = svg('', 'ico');
+  private readonly noticeTitle = el('b');
+  private readonly noticeSub = el('span');
+  private readonly notice = el('div', 'notice', this.noticeIco, el('div', '', this.noticeTitle, this.noticeSub));
   private noticeUntil = 0;
   private readonly banner = el('div', 'banner');
-  private readonly hint = el('div', 'hint');
+
+  private readonly hintKey = el('kbd', '', 'E');
+  private readonly hintText = el('span');
+  private readonly hint = el('div', 'hint', this.hintKey, this.hintText);
   private readonly progress = el('i');
+  private readonly progressIco = el('span', 'swap', svg(ICON.bomb, 'ico a'), svg(ICON.kit, 'ico h'));
   private readonly progressLabel = el('span');
-  private readonly progressBox = el('div', 'progress', this.progressLabel, el('div', 'bar', this.progress));
+  private readonly progressTime = el('b');
+  private readonly progressBox = el('div', 'progress', el('div', 'p-top', this.progressIco, this.progressLabel, this.progressTime), el('div', 'bar', this.progress));
+  private readonly kills = el('div', 'kills');
+
   private readonly flash = el('div', 'flash');
-  private readonly scope = el('div', 'scope', el('div', 'lens'), el('div', 'line h'), el('div', 'line v'));
+  private readonly scope = new ScopeOverlay();
   private readonly smokeVeil = el('div', 'smoke-veil');
   private readonly hurtVeil = el('div', 'hurt-veil');
   private hurtLevel = 0;
+  private readonly feats = el('div', 'feat-toast');
+  private readonly aimName = el('div', 'aim-name');
+  private aimKey = '';
   private readonly hitmark = el('div', 'hitmark', el('i'), el('i'), el('i'), el('i'));
   private readonly dirs: HitDir[] = [];
-  private readonly spec = el('div', 'spec');
-  private readonly fps = el('div', 'fps');
+
+  private readonly specWho = el('div', 'spec-who');
+  private readonly specHp = el('b');
+  private readonly specBar = el('i');
+  private readonly specHpBox = el('div', 'spec-hp', this.specHp, el('div', 'bar', this.specBar));
+  private readonly specGun = el('div', 'spec-gun');
+  private readonly specTake = el('span', 'take', el('kbd', '', 'E'), 'przejmij bota');
+  private readonly specFast = el('span', '', el('kbd', '', 'Spacja'), 'przyspiesz ×3');
+  /** Brak wieści z serwera w meczu sieciowym. */
+  private readonly link = el('div', 'net-lost');
+  private readonly spec = el('div', 'spec', el('div', 'spec-card', this.specWho, this.specGun, this.specHpBox),
+    el('div', 'spec-keys', el('kbd', '', 'LPM'), 'następny', el('kbd', '', 'PPM'), 'poprzedni', this.specTake, this.specFast));
+  /** Odliczanie do powrotu w trybach z odradzaniem. */
+  private readonly reborn = el('div', 'reborn');
+  /** Wyścig zbrojeń: poziom i następna broń. */
+  private readonly race = el('div', 'race');
+  private raceKey = '';
+  private specKey = '';
   private readonly deathCard = el('div', 'death-card');
-  private lastMoney = -1;
+  private diedAt = -100;
+  private readonly fps = el('div', 'fps');
+
   private match: Match | null = null;
-  private local: Combatant | null = null;
+  /** Zawodnik, którym teraz steruje gracz (własny albo przejęty bot). */
+  private get local(): Combatant | null {
+    return this.match?.human ?? null;
+  }
   private view: HudView | null = null;
 
   constructor(
     private readonly map: MapDef,
     private readonly icons: WeaponIcons,
-    settings: () => Settings,
+    private readonly settings: () => Settings,
   ) {
-    this.settings = settings;
     this.radar = new Radar(map);
-    for (let i = 0; i < 5; i++) {
-      const e = el('div', 'hitdir');
-      this.dirs.push({ el: e, yaw: 0, until: 0 });
-    }
+    this.feed = new KillFeed(icons);
+    this.arms = new WeaponPanel(icons);
+    for (let i = 0; i < 4; i++) this.dirs.push({ el: el('div', 'hitdir'), yaw: 0, until: 0 });
     this.root.append(
-      this.smokeVeil, this.flash, this.scope, this.hurtVeil, this.crosshair.canvas, this.hitmark,
+      this.smokeVeil, this.flash, ...this.scope.nodes, this.hurtVeil, this.crosshair.canvas, this.feats, this.aimName, this.hitmark,
       ...this.dirs.map((d) => d.el),
-      el('div', 'top', this.pipsBox.T, el('div', 'score t', this.scoreT), el('div', 'clock', this.timer, this.timerSub), el('div', 'score ct', this.scoreCT), this.pipsBox.CT),
-      el('div', 'left-top', this.radar.canvas, this.place, el('div', 'money-row', this.money, this.moneyDelta), this.buyHint),
-      this.feed,
-      this.banner, this.notice, this.hint, this.progressBox, this.deathCard, this.spec,
-      el('div', 'left-bottom', this.hpBox, this.armorBox, this.kitIco),
-      el('div', 'right-bottom', this.inv, this.weaponLabel, this.ammoBox),
+      this.topBar.root,
+      el('div', 'left-top', el('div', 'place', svg(ICON.pin), this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
+      this.feed.root,
+      this.phase, this.notice, this.banner,
+      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.link,
+      el('div', 'vitals', this.hpBox, this.armorBox),
+      this.arms.root,
       this.fps,
     );
+    this.applySettings();
+  }
+
+  applySettings(): void {
+    const s = this.settings();
+    // Na korzeniu dokumentu, bo sklep leży poza HUD-em, a odsuwa się od górnego paska.
+    document.documentElement.style.setProperty('--hud', String(s.hudScale));
+    this.crosshair.invalidate();
   }
 
   // --- zdarzenia ------------------------------------------------------------
 
-  bind(match: Match): void {
+  /** Komunikat o łączu; pusty go chowa. */
+  setLink(text: string): void {
+    setText(this.link, text);
+    setClass(this.link, 'on', text !== '');
+  }
+
+  bind(match: Match, online = false): void {
+    setClass(this.specFast, 'none', online);
+    this.setLink('');
     this.match = match;
-    this.local = match.human;
-    this.feed.replaceChildren();
-    this.banner.className = 'banner';
-    this.notice.className = 'notice';
-    this.deathCard.className = 'death-card';
-    this.invKey = '';
+    this.feed.clear();
+    this.arms.reset();
+    this.radar.bind(match);
     this.lastMoney = -1;
-    this.hurtLevel = 0;
-    this.buildPips(match);
+    this.specKey = '';
+    this.newRound(match);
     const bus = match.bus;
     bus.on('kill', (e) => this.onKill(e));
     bus.on('hurt', (e) => this.onHurt(e));
-    bus.on('halfTime', () => this.buildPips(match));
-    bus.on('roundStart', (e) => {
-      this.buildPips(match);
-      this.banner.className = 'banner';
-      this.deathCard.className = 'death-card';
-      this.hurtLevel = 0;
-      const max = Math.max(match.score.T, match.score.CT);
-      const last = e.round === HALF ? 'Ostatnia runda połowy' : max === match.roundsToWin - 1 ? 'Punkt meczowy' : `Runda ${e.round}`;
-      const role = match.human?.arms.c4 ? 'Masz bombę — podłóż ją na A lub B' : match.human ? (match.human.team === 'T' ? 'Eskortuj bombę na bombsite' : 'Broń bombsite\'ów A i B') : 'Tryb obserwatora';
-      this.say(last, role, 4.5, '');
-    });
-    bus.on('bombPlanted', (e) => this.say('Bomba podłożona', `Bombsite ${e.site} · ${BOMB_TIME} s do wybuchu`, 3.6, 'alert'));
-    bus.on('bombPicked', (e) => e.who === this.local && this.say('Masz bombę', 'Podłóż ją na bombsite A lub B', 2.6, ''));
-    bus.on('bombDropped', () => this.local?.team === 'T' && this.local.alive && this.say('Bomba upuszczona', 'Podnieś ją, wchodząc na nią', 2.4, ''));
-    bus.on('roundEnd', (e) => this.onRoundEnd(e));
-    bus.on('kill', (e) => {
+    bus.on('roundStart', () => this.newRound(match));
+    bus.on('bombBeep', () => this.topBar.beep());
+    bus.on('bombPlanted', (e) => this.say('Bomba podłożona', `Bombsite ${e.site} · ${BOMB_TIME} s do wybuchu`, 3.6, 'alert', ICON.bomb));
+    bus.on('bombPicked', (e) => e.who === this.local && this.say('Masz bombę', this.map.siteIds.length > 1 ? 'Podłóż ją na bombsite A lub B' : 'Podłóż ją na bombsite A', 2.6, '', ICON.bomb));
+    bus.on('bombDropped', (e) => {
       const me = this.local;
-      if (!me?.alive || e.victim.team !== me.team || match.phase !== 'live') return;
-      const foes = match.aliveCount(me.team === 'T' ? 'CT' : 'T');
-      if (match.aliveCount(me.team) === 1 && foes > 0) this.say(`1 na ${foes}`, 'Zostałeś sam', 2.6, 'alert');
+      if (me?.team === 'T' && me.alive) this.say('Bomba upuszczona', calloutAt(this.map, e.pos.x, e.pos.z), 2.4, '', ICON.bomb);
     });
+    bus.on('roundEnd', (e) => this.onRoundEnd(e));
+    bus.on('takeOver', ({ who, bot }) => {
+      if (bot === this.local || who === this.match?.me) this.say(`Grasz jako ${bot.name}`, 'Do końca rundy prowadzisz tego bota', 3, '', ICON.person);
+    });
+    bus.on('level', ({ who, level, up }) => {
+      if (who !== this.local) return;
+      const next = raceWeapon(level);
+      this.say(up ? `Poziom ${level + 1}` : 'Spadasz o poziom', next === 'knife' ? 'Ostatni poziom: dobij kogoś nożem' : GUNS[next].name, 1.8, up ? '' : 'alert', up ? ICON.star : ICON.skull);
+    });
+  }
+
+  /** Stan meczu przyszedł z serwera już po podpięciu: przelicz napisy i karty zawodników. */
+  refresh(): void {
+    if (this.match) this.newRound(this.match);
   }
 
   unbind(): void {
     this.match = null;
-    this.local = null;
   }
 
-  private buildPips(match: Match): void {
-    this.pips = [];
-    for (const t of ['T', 'CT'] as Team[]) {
-      const box = this.pipsBox[t];
-      box.replaceChildren();
-      const list = match.team(t);
-      if (t === 'T') list.reverse();
-      for (const c of list) {
-        const name = el('span', '', c.name.slice(0, 2).toUpperCase());
-        const bar = el('i');
-        const bomb = svg(ICON.bomb, 'ico c4');
-        const root = el('div', c.human ? 'pip me' : 'pip', name, el('div', 'bar', bar), bomb);
-        root.title = c.name;
-        box.append(root);
-        this.pips[c.id] = { root, bar, name, bomb };
-      }
+  /** Wypełnia panele, które normalnie powstają dopiero w trakcie meczu, i zwraca funkcję, która je czyści. */
+  rehearse(match: Match): () => void {
+    const [attacker] = match.team('CT');
+    const [victim] = match.team('T');
+    const was = this.match;
+    this.match = match;
+    const kill = { victim, attacker, assist: match.team('CT')[1] ?? null, weapon: 'ak47', headshot: true, wallbang: true, throughSmoke: true, blind: true, dir: new Vector3(1, 0, 0) } as const;
+    this.topBar.build(match);
+    this.feed.add(kill, victim);
+    this.showDeath(kill);
+    this.kills.append(el('span', 'token hs', svg(ICON.head)));
+    this.onRoundEnd({ winner: 'CT', reason: 'elimination', mvp: attacker });
+    this.feat('', '');
+    return () => {
+      setClass(this.banner, 'on', false);
+      this.feats.replaceChildren();
+      this.feed.clear();
+      this.kills.replaceChildren();
+      this.deathCard.replaceChildren();
+      this.diedAt = -100;
+      this.match = was;
+    };
+  }
+
+  private newRound(match: Match): void {
+    this.topBar.build(match);
+    this.log.clear();
+    this.kills.replaceChildren();
+    this.diedAt = -100;
+    this.hurtLevel = 0;
+    this.noticeUntil = 0;
+    setClass(this.banner, 'on', false);
+    setClass(this.race, 'on', match.mode.id === 'armsrace');
+    setClass(this.root, 'no-money', match.mode.freeBuy || match.mode.id === 'armsrace');
+    if (match.mode.respawn > 0) {
+      setText(this.phaseTitle, match.mode.name);
+      setText(this.phaseText, match.mode.id === 'deathmatch' ? `Pierwsza drużyna z ${match.mode.target} zabójstwami wygrywa. Broń zmienisz w sklepie`
+        : match.mode.id === 'armsrace' ? `Każde zabójstwo daje następną broń. Wygrywa ten, kto pierwszy zabije nożem na poziomie ${LADDER.length}` : 'Ćwicz odrzut i rzuty. Amunicja się nie kończy');
+      return;
     }
-  }
-
-  private weaponIcon(id: WeaponId, cls: string): HTMLElement {
-    const i = this.icons[id];
-    const e = el('span', cls);
-    e.style.setProperty('--m', `url(${i.mask})`);
-    e.style.aspectRatio = String(i.ratio);
-    return e;
+    const left = match.roundsToWin - Math.max(match.score.T, match.score.CT);
+    const title = left === 1 ? 'Punkt meczowy' : match.round === match.mode.half ? 'Ostatnia runda połowy' : match.round === match.mode.half + 1 ? 'Zmiana stron' : `Runda ${match.round}`;
+    const me = match.human;
+    setText(this.phaseTitle, title);
+    const two = match.map.siteIds.length > 1;
+    const alone = match.mode.teamSize === 1;
+    setText(this.phaseText, !me ? 'Tryb obserwatora'
+      : me.arms.c4 ? `Masz bombę — podłóż ją na ${two ? 'A lub B' : 'A'}${alone ? ' albo zabij rywala' : ''}`
+      : me.team === 'T' ? `Eskortuj bombę na bombsite ${two ? 'A lub B' : 'A'}` : two ? 'Broń bombsite\'ów A i B' : 'Broń bombsite\'u A');
   }
 
   private onKill(e: GameEvents['kill']): void {
-    const row = el('div', 'kill');
-    const nm = (c: Combatant): HTMLElement => el('span', `n ${c.team.toLowerCase()}`, c.name);
-    if (e.blind) row.append(svg(ICON.blind));
-    if (e.attacker && e.attacker !== e.victim) {
-      row.append(nm(e.attacker));
-      if (e.assist) row.append(el('span', 'plus', '+'), nm(e.assist));
-    }
-    const w = e.weapon;
-    if (w === 'bomb') row.append(svg(ICON.bomb));
-    else if (w === 'fall') row.append(svg(ICON.fall));
-    else row.append(this.weaponIcon(w, 'wico'));
-    if (e.throughSmoke) row.append(svg(ICON.smoke));
-    if (e.wallbang) row.append(svg(ICON.wall));
-    if (e.headshot) row.append(svg(ICON.head, 'ico hs'));
-    row.append(nm(e.victim));
+    this.feed.add(e, this.local);
     const me = this.local;
-    if (me && (e.attacker === me || e.assist === me)) row.classList.add('mine');
-    if (me && e.victim === me) row.classList.add('lost');
-    this.feed.append(row);
-    while (this.feed.children.length > 6) this.feed.firstChild!.remove();
-    window.setTimeout(() => row.classList.add('out'), 5600);
-    window.setTimeout(() => row.remove(), 6100);
-
-    if (me && e.victim === me) this.showDeath(e);
-    if (me && e.attacker === me && e.victim !== me) {
-      this.hitmark.classList.remove('hit', 'kill', 'head');
-      void this.hitmark.offsetWidth;
-      this.hitmark.classList.add('hit', 'kill');
-      if (e.headshot) this.hitmark.classList.add('head');
+    if (!me) return;
+    if (e.victim === me) this.showDeath(e);
+    else if (e.attacker === me && e.victim.team !== me.team) {
+      this.mark('kill', e.headshot);
+      const token = el('span', e.headshot ? 'token hs' : 'token', svg(e.headshot ? ICON.head : ICON.skull));
+      this.kills.append(token);
+      replay(this.kills, [{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0.5 }], 4000, 'linear');
     }
+  }
+
+  /** Imię pod celownikiem: swój z liczbą punktów życia, wróg samym imieniem. */
+  private updateAim(c: Combatant | null): void {
+    const mate = c !== null && this.local !== null && c.team === this.local.team;
+    const key = c ? `${c.id}${mate ? c.hp : ''}` : '';
+    if (key === this.aimKey) return;
+    this.aimKey = key;
+    setClass(this.aimName, 'on', c !== null);
+    if (c) this.aimName.replaceChildren(el('b', c.team.toLowerCase(), shownName(c)), mate ? ` ${c.hp} HP` : '');
+  }
+
+  /** Znacznik trafienia; CS2 go nie ma, więc można go wyłączyć. */
+  private mark(kind: 'hit' | 'kill', head: boolean): void {
+    if (!this.settings().hitmarker) return;
+    setClass(this.hitmark, 'kill', kind === 'kill');
+    setClass(this.hitmark, 'head', head);
+    replay(this.hitmark, [{ opacity: 0.9, transform: 'scale(1.3)' }, { opacity: 0.9, transform: 'scale(1)', offset: 0.5 }, { opacity: 0, transform: 'scale(1)' }], kind === 'kill' ? 380 : 180);
   }
 
   private showDeath(e: GameEvents['kill']): void {
-    const m = this.match!;
-    const card = this.deathCard;
-    card.replaceChildren();
-    const a = e.attacker;
-    if (a && a !== e.victim) {
-      card.append(
-        el('div', 'dc-head', 'Zabił cię ', el('b', a.team.toLowerCase(), a.name)),
-        el('div', 'dc-row', e.weapon === 'bomb' || e.weapon === 'fall' ? '' : this.weaponIcon(e.weapon, 'wico'), el('span', '', `${e.weapon === 'bomb' || e.weapon === 'fall' ? '' : weaponName(e.weapon)}${e.headshot ? ' · headshot' : ''}`), el('span', 'dc-hp', `${a.hp} HP`)),
-      );
-    } else card.append(el('div', 'dc-head', e.weapon === 'bomb' ? 'Zginąłeś w wybuchu bomby' : 'Zginąłeś'));
-    const me = e.victim;
-    const given: string[] = [];
-    for (const c of m.combatants) {
-      const d = c.damageFrom.get(me.id);
-      if (d && c.team !== me.team) given.push(`${c.name}: ${d}`);
-    }
-    card.append(el('div', 'dc-sub', given.length ? `Zadałeś — ${given.join(', ')}` : 'Nie zadałeś obrażeń w tej rundzie'));
-    card.className = 'death-card on';
+    const a = e.attacker && e.attacker !== e.victim ? e.attacker : null;
+    const w = e.weapon;
+    const head = a
+      ? el('div', 'dc-head', avatar(a), el('div', 'dc-who', el('small', '', 'Zabił cię'), el('b', a.team.toLowerCase(), shownName(a))),
+        el('div', 'dc-gun', causeIcon(this.icons, w, a), el('small', '', `${w === 'bomb' || w === 'fall' ? '' : w === 'knife' ? KNIVES[a.loadout.knife].name : weaponName(w)}${e.headshot ? ' · headshot' : ''}${e.wallbang ? ' · przez ścianę' : ''}`)),
+        el('div', 'dc-hp', el('b', '', a.alive ? String(a.hp) : '0'), el('small', '', 'HP')))
+      : el('div', 'dc-head', causeIcon(this.icons, w), el('div', 'dc-who', el('b', '', w === 'bomb' ? 'Zginąłeś w wybuchu bomby' : 'Zginąłeś')));
+    this.deathCard.replaceChildren(head, this.log.render());
+    this.diedAt = this.match!.now;
   }
 
   private onHurt(e: GameEvents['hurt']): void {
+    if (this.local) this.log.add(e, this.local);
     const me = this.view?.target;
     if (!me) return;
-    if (e.attacker === me && e.victim !== me) {
-      this.hitmark.classList.remove('hit', 'kill', 'head');
-      void this.hitmark.offsetWidth;
-      this.hitmark.classList.add('hit');
-      if (e.group === 'head') this.hitmark.classList.add('head');
-    }
+    if (e.attacker === me && e.victim !== me && me === this.local && e.victim.hp > 0) this.mark('hit', e.group === 'head');
     if (e.victim !== me) return;
-    this.hurtLevel = Math.min(1, this.hurtLevel + 0.25 + e.damage / 90);
+    this.hurtLevel = Math.min(1, this.hurtLevel + 0.2 + e.damage / 100);
     if (e.attacker && e.attacker !== me) {
       const dx = e.attacker.body.pos.x - me.body.pos.x;
       const dz = e.attacker.body.pos.z - me.body.pos.z;
       const d = this.dirs.reduce((a, b) => (b.until < a.until ? b : a));
       d.yaw = Math.atan2(-dx, -dz);
-      d.until = performance.now() + 1300;
+      d.until = performance.now() + HIT_DIR_MS;
     }
   }
 
   private onRoundEnd(e: GameEvents['roundEnd']): void {
-    const t = e.winner;
     const m = this.match!;
-    const mine = m.human ? (m.human.team === t ? 'Runda wygrana' : 'Runda przegrana') : `${TEAM_NAME[t]} wygrywają`;
+    const t = e.winner;
+    const my = m.human?.team;
+    const mvp = e.mvp;
+    const n = mvp?.roundKills ?? 0;
+    const why = e.reason === 'bomb' ? 'za podłożenie bomby' : e.reason === 'defuse' ? 'za rozbrojenie bomby' : n > 0 ? `za ${n} ${plural(n, 'zabójstwo', 'zabójstwa', 'zabójstw')}` : 'za obronę bombsite\'ów';
     this.banner.replaceChildren(
-      el('div', 'b-title', mine),
-      el('div', 'b-sub', `${REASON[e.reason]} · ${m.score.T} : ${m.score.CT}`),
-      e.mvp ? el('div', 'b-mvp', svg(ICON.star), ` MVP: ${e.mvp.name}${e.reason === 'bomb' ? ' — podłożona bomba' : e.reason === 'defuse' ? ' — rozbrojenie' : ` — ${e.mvp.roundKills} ${plural(e.mvp.roundKills, 'zabójstwo', 'zabójstwa', 'zabójstw')}`}`) : '',
+      el('div', 'b-head', emblem(t), el('div', 'b-title', el('b', '', `${TEAM_NAME[t]} wygrywają`), el('span', '', my ? (my === t ? 'Runda wygrana' : 'Runda przegrana') : `Runda ${m.round}`)),
+        el('div', 'b-score', el('b', 'ct', String(m.score.CT)), el('i'), el('b', 't', String(m.score.T)))),
+      el('div', 'b-body',
+        mvp && avatar(mvp), mvp && el('div', 'b-mvp', el('span', '', svg(ICON.star), 'Najlepszy zawodnik rundy'), el('div', '', el('b', t.toLowerCase(), mvp.name), ` ${why}`)),
+        el('div', 'b-why', svg(REASON_ICON[e.reason]), REASON[e.reason])),
     );
-    this.banner.className = `banner on ${t.toLowerCase()}`;
-    this.notice.className = 'notice';
+    for (const x of ['t', 'ct']) setClass(this.banner, x, x === t.toLowerCase());
+    setClass(this.banner, 'on', true);
+    this.noticeUntil = 0;
   }
 
-  /** Komunikat na środku ekranu. */
-  say(title: string, sub: string, sec: number, cls: string): void {
-    this.notice.replaceChildren(el('div', 'n-title', title), el('div', 'n-sub', sub));
-    this.notice.className = `notice on ${cls}`;
+  /** Zdobyte osiągnięcie: wjeżdża z prawej i samo znika. */
+  feat(name: string, desc: string): void {
+    const box = el('div', '', svg(ICON.star), el('div', '', el('small', '', 'Osiągnięcie'), el('b', '', name), el('span', '', desc)));
+    this.feats.append(box);
+    const a = box.animate([
+      { opacity: 0, transform: 'translateX(4em)' }, { opacity: 1, transform: 'none', offset: 0.05 }, { opacity: 1, transform: 'none', offset: 0.93 }, { opacity: 0, transform: 'none' },
+    ], { duration: 5500, easing: 'ease-out' });
+    a.onfinish = () => box.remove();
+  }
+
+  /** Krótki komunikat pod górnym paskiem. */
+  say(title: string, sub: string, sec: number, cls: string, icon: string = ICON.cart): void {
+    this.noticeIco.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+    setText(this.noticeTitle, title);
+    setText(this.noticeSub, sub);
+    setClass(this.notice, 'alert', cls === 'alert');
     this.noticeUntil = performance.now() + sec * 1000;
   }
 
@@ -294,156 +383,170 @@ export class Hud {
     this.view = v;
     const s = this.settings();
     const c = v.target;
-    const now = m.now;
     const real = performance.now();
+    const live = c !== null && c.alive && v.mode !== 'death';
 
-    // Zegar i wynik
-    setText(this.scoreT, String(m.score.T));
-    setText(this.scoreCT, String(m.score.CT));
-    const planted = m.bomb.state === 'planted';
-    const left = m.phase === 'live' && !planted ? m.timeLeft : m.phase === 'freeze' ? m.timeLeft : 0;
-    if (planted) setText(this.timer, '');
-    else setText(this.timer, m.phase === 'over' ? '0:00' : `${Math.floor(Math.ceil(left) / 60)}:${String(Math.ceil(left) % 60).padStart(2, '0')}`);
-    setClass(this.timer, 'low', m.phase === 'live' && !planted && left < 11);
-    setClass(this.timer, 'planted', planted);
-    setText(this.timerSub, m.phase === 'freeze' ? 'Zakupy' : `Runda ${m.round}`);
-    for (const o of m.combatants) {
-      const p = this.pips[o.id];
-      if (!p) continue;
-      setClass(p.root, 'dead', !o.alive);
-      setClass(p.root, 'seen', o === c);
-      setStyle(p.bar, 'transform', `scaleX(${o.hp / 100})`);
-      setClass(p.bomb, 'on', o.arms.c4 && (!this.local || this.local.team === 'T'));
-    }
-
-    // Radar i miejsce
-    if (c) {
-      this.radar.draw(m, c, v.camX, v.camZ, v.camYaw, !this.local);
+    this.topBar.update(m, c);
+    // Gdy cała drużyna padła, kamera stoi przy bombie, a radar nadal pokazuje wiedzę drużyny gracza.
+    const eye = c ?? this.local;
+    if (eye) {
+      this.radar.draw(m, eye, { x: v.camX, z: v.camZ, yaw: v.camYaw, zoom: s.radarZoom, rotate: s.radarRotate, allSeeing: !this.local, full: v.board });
       setText(this.place, calloutAt(this.map, v.camX, v.camZ));
     }
-
-    const live = c !== null && c.alive && v.mode !== 'death';
+    setClass(this.root, 'full-map', v.board);
     setClass(this.root, 'no-body', !live);
-    if (c && live) {
-      setText(this.hp, String(c.hp));
-      setStyle(this.hpBar, 'transform', `scaleX(${c.hp / 100})`);
-      setClass(this.hpBox, 'low', c.hp <= 25);
-      setText(this.armor, String(c.armor));
-      setClass(this.armorIco, 'helm', c.helmet);
-      setClass(this.armorBox, 'off', c.armor === 0);
-      setClass(this.kitIco, 'on', c.kit);
-      this.updateWeapon(c);
-    }
-    this.updateMoney(this.local ?? c);
-    const canBuy = this.local !== null && m.canBuy(this.local);
-    setClass(this.buyHint, 'on', canBuy && !v.buyOpen);
-    if (canBuy) setText(this.buyHint, `B — sklep · ${Math.ceil(m.buyTimeLeft)} s`);
-
-    // Podpowiedzi i postęp
-    let hint = '';
-    if (live && c && c === this.local) {
-      const drop = m.dropInReach(c);
-      if (c.planting > 0 || c.defusing > 0) hint = '';
-      else if (m.canDefuse(c)) hint = `E — rozbrój bombę (${m.defuseTime(c)} s)`;
-      else if (m.canPlant(c)) hint = 'E — podłóż bombę';
-      else if (drop >= 0) hint = `E — podnieś ${GUNS[m.drops[drop].gun.id].name}`;
-      else if (planted && c.team === 'CT' && m.phase === 'live') hint = '';
-    }
-    setText(this.hint, hint);
-    setClass(this.hint, 'on', hint !== '');
-    let pr = 0;
-    if (c && live) {
-      if (c.planting > 0) {
-        pr = c.planting / PLANT_TIME;
-        setText(this.progressLabel, 'Podkładanie bomby');
-      } else if (c.defusing > 0) {
-        pr = c.defusing / m.defuseTime(c);
-        setText(this.progressLabel, c.kit ? 'Rozbrajanie z zestawem' : 'Rozbrajanie');
-      }
-    }
-    setClass(this.progressBox, 'on', pr > 0);
-    setStyle(this.progress, 'transform', `scaleX(${pr.toFixed(3)})`);
     setClass(this.root, 'covered', v.covered);
-    if (real > this.noticeUntil) setClass(this.notice, 'on', false);
-    else setClass(this.notice, 'on', true);
-
-    // Nakładki
-    const blind = c && live ? blindness(c, now) : 0;
-    setStyle(this.flash, 'opacity', blind.toFixed(3));
-    setClass(this.scope, 'on', v.scoped);
-    setStyle(this.smokeVeil, 'opacity', (v.smokeInside * 0.96).toFixed(2));
-    this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.6);
-    const low = c && live && c.hp <= 25 ? 0.28 : 0;
-    setStyle(this.hurtVeil, 'opacity', Math.max(low, this.hurtLevel * 0.85).toFixed(2));
-    for (const d of this.dirs) {
-      const k = (d.until - real) / 1300;
-      setStyle(d.el, 'opacity', k > 0 ? Math.min(1, k * 1.8).toFixed(2) : '0');
-      if (k > 0) setStyle(d.el, 'transform', `rotate(${(v.camYaw - d.yaw).toFixed(3)}rad)`);
+    setClass(this.root, 'buying', v.buyOpen);
+    if (c && live) {
+      this.updateVitals(c);
+      this.arms.update(c, real);
     }
+    this.updateMoney(m, this.local ?? c);
+    this.updateActions(m, live ? c : null);
+    this.updateMessages(m, v, real);
+    this.updateOverlays(m, v, live ? c : null, dt, real);
 
-    // Celownik: AWP bez lunety go nie ma.
+    // Snajperki bez lunety nie mają celownika — jak w CS.
     const gun = c ? activeGun(c) : null;
     const sniper = gun !== null && GUNS[gun.id].kind === 'sniper';
-    this.crosshair.update(s, s.chDynamic ? v.spreadPx : Math.min(2, v.spreadPx), live && !v.scoped && !sniper && !v.buyOpen, dt);
+    this.crosshair.update(s, v.spreadPx, live && !v.scoped && !sniper && !v.buyOpen && !v.board, dt);
+    setStyle(this.crosshair.canvas, 'transform', s.xhRecoil && live ? `translate(-50%,-50%) translate(${v.recoilX.toFixed(1)}px,${v.recoilY.toFixed(1)}px)` : 'translate(-50%,-50%)');
 
-    setClass(this.spec, 'on', v.mode === 'spectate');
-    if (v.mode === 'spectate') {
-      const txt = c ? `Obserwujesz: ${c.name}` : 'Kamera swobodna';
-      if (this.spec.dataset.k !== txt) {
-        this.spec.dataset.k = txt;
-        this.spec.replaceChildren(el('b', c ? c.team.toLowerCase() : '', txt), el('span', '', 'LPM / PPM — zmień zawodnika · przytrzymaj Spację — przyspiesz ×3'));
-      }
-    }
-    if (v.mode !== 'death') setClass(this.deathCard, 'fade', this.deathCard.classList.contains('on') && v.mode === 'spectate');
-    else setClass(this.deathCard, 'fade', false);
+    this.updateSpectator(v, c);
+    this.updateMode(m, v);
+    this.updateAim(v.covered ? null : v.aimed);
     setClass(this.fps, 'on', s.showFps);
     if (s.showFps) setText(this.fps, `${Math.round(v.fps)} FPS`);
   }
 
-  private updateMoney(c: Combatant | null): void {
+  private updateVitals(c: Combatant): void {
+    setText(this.hp, String(c.hp));
+    setStyle(this.hpBar, 'transform', `scaleX(${c.hp / 100})`);
+    setClass(this.hpBox, 'low', c.hp <= 25);
+    setText(this.armor, String(c.armor));
+    setStyle(this.armorBar, 'transform', `scaleX(${c.armor / 100})`);
+    setClass(this.armorIco, 'alt', c.helmet);
+    setClass(this.armorBox, 'off', c.armor === 0);
+  }
+
+  private updateMoney(m: Match, c: Combatant | null): void {
+    const own = c !== null && c === this.local;
     if (!c) return setText(this.money, '');
-    if (this.lastMoney >= 0 && c.money !== this.lastMoney && c === this.local) {
+    if (this.moneyOf !== c.id) this.lastMoney = -1;
+    this.moneyOf = c.id;
+    if (own && this.lastMoney >= 0 && c.money !== this.lastMoney) {
       const d = c.money - this.lastMoney;
-      this.moneyDelta.textContent = `${d > 0 ? '+' : '−'}$${Math.abs(d)}`;
-      this.moneyDelta.className = 'money-delta';
-      void this.moneyDelta.offsetWidth;
-      this.moneyDelta.className = `money-delta on ${d > 0 ? 'up' : 'down'}`;
+      setText(this.moneyDelta, `${d > 0 ? '+' : '−'}$${Math.abs(d)}`);
+      setClass(this.moneyDelta, 'down', d < 0);
+      replay(this.moneyDelta, [
+        { opacity: 0, transform: 'translateY(0.5em)' }, { opacity: 1, transform: 'none', offset: 0.1 }, { opacity: 1, transform: 'none', offset: 0.8 }, { opacity: 0, transform: 'none' },
+      ], 2800);
     }
     this.lastMoney = c.money;
     setText(this.money, `$${c.money}`);
+    const buy = own && m.canBuy(c);
+    setClass(this.buyZone, 'on', buy);
+    if (buy) {
+      const t = Number.isFinite(m.buyTimeLeft) ? `${Math.ceil(m.buyTimeLeft)} s` : 'Sklep';
+      setText(this.buyTime, t);
+      setText(this.phaseBuyTime, t);
+    }
+    setClass(this.phaseBuy, 'on', buy);
   }
 
-  private updateWeapon(c: Combatant): void {
-    const a = c.arms;
-    const g = activeGun(c);
-    setClass(this.ammoBox, 'on', g !== null);
-    if (g) {
-      const def = GUNS[g.id];
-      setText(this.ammoMag, String(g.ammo));
-      setText(this.ammoRes, ` / ${g.reserve}`);
-      setClass(this.ammoBox, 'low', g.ammo <= Math.ceil(def.mag * 0.2));
-      setClass(this.ammoBox, 'reload', a.reloadEnd > 0);
+  /** Podpowiedzi pod klawisz E oraz pasek podkładania i rozbrajania. */
+  private updateActions(m: Match, c: Combatant | null): void {
+    let hint = '';
+    let part = 0;
+    let total = 0;
+    if (c) {
+      if (c.planting > 0) {
+        total = PLANT_TIME;
+        part = c.planting / total;
+        setText(this.progressLabel, 'Podkładanie bomby');
+      } else if (c.defusing > 0) {
+        total = m.defuseTime(c);
+        part = c.defusing / total;
+        setText(this.progressLabel, c.kit ? 'Rozbrajanie z zestawem' : 'Rozbrajanie bez zestawu');
+      } else if (c === this.local) {
+        const drop = m.dropInReach(c);
+        if (m.canDefuse(c)) hint = `Rozbrój bombę · ${m.defuseTime(c)} s`;
+        else if (m.canPlant(c)) hint = 'Podłóż bombę';
+        else if (drop >= 0) hint = `Podnieś ${GUNS[m.drops[drop].gun.id].name}`;
+      }
+      setClass(this.progressIco, 'alt', c.defusing > 0);
     }
-    const label = isNade(a.active) ? `${NADES[a.active].name}` : weaponName(a.active);
-    setText(this.weaponLabel, a.reloadEnd > 0 ? 'Przeładowanie…' : label);
-    const list = ownedWeapons(a);
-    const key = `${c.id}|${a.active}|${list.join()}|${a.nades.flash}`;
-    if (key === this.invKey) return;
-    this.invKey = key;
-    this.inv.replaceChildren();
-    const slotKey = { primary: '1', secondary: '2', knife: '3', nade: '4', c4: '5' } as const;
-    for (const id of list) {
-      const row = el('div', id === a.active ? 'slot on' : 'slot');
-      const n = isGun(id) || !isNade(id) ? 1 : a.nades[id];
-      row.append(this.weaponIcon(id, 'wico'), n > 1 ? el('em', '', `×${n}`) : '', el('kbd', '', slotKey[slotOf(id)]));
-      this.inv.append(row);
+    if (hint) setText(this.hintText, hint);
+    setClass(this.hint, 'on', hint !== '');
+    setClass(this.progressBox, 'on', part > 0);
+    if (part > 0) {
+      setStyle(this.progress, 'transform', `scaleX(${Math.min(1, part).toFixed(3)})`);
+      setText(this.progressTime, `${Math.max(0, total * (1 - part)).toFixed(1)} s`);
     }
   }
-}
 
-export function plural(n: number, one: string, few: string, many: string): string {
-  if (n === 1) return one;
-  const d = n % 10;
-  const h = n % 100;
-  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+  private updateMessages(m: Match, v: HudView, real: number): void {
+    const notice = real < this.noticeUntil;
+    setClass(this.notice, 'on', notice);
+    setClass(this.phase, 'on', m.phase === 'freeze' && !notice);
+    const since = m.now - this.diedAt;
+    setClass(this.deathCard, 'on', since < DEATH_CARD_TIME && v.mode !== 'play');
+  }
+
+  private updateOverlays(m: Match, v: HudView, c: Combatant | null, dt: number, real: number): void {
+    setStyle(this.flash, 'opacity', (c ? blindness(c, m.now) : 0).toFixed(3));
+    this.scope.update(v.scoped, c, v.recoilX, v.recoilY);
+    setStyle(this.smokeVeil, 'opacity', (v.smokeInside * 0.96).toFixed(2));
+    this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.8);
+    setStyle(this.hurtVeil, 'opacity', Math.max(c && c.hp <= 25 ? 0.16 : 0, this.hurtLevel * 0.75).toFixed(2));
+    for (const d of this.dirs) {
+      const k = (d.until - real) / HIT_DIR_MS;
+      setStyle(d.el, 'opacity', k > 0 ? Math.min(1, k * 1.8).toFixed(2) : '0');
+      if (k > 0) setStyle(d.el, 'transform', `rotate(${(v.camYaw - d.yaw).toFixed(3)}rad)`);
+    }
+  }
+
+  private updateMode(m: Match, v: HudView): void {
+    const me = this.local;
+    const waits = me !== null && !me.alive && me.respawnAt > 0 && v.mode !== 'play' && m.phase === 'live';
+    setClass(this.reborn, 'on', waits);
+    if (waits) setText(this.reborn, `Wracasz za ${Math.max(0, me.respawnAt - m.now).toFixed(1).replace('.', ',')} s`);
+    if (m.mode.id !== 'armsrace') return;
+    const c = v.target ?? me;
+    const lead = Math.max(0, ...m.combatants.map((x) => x.level));
+    const key = c ? `${c.id}:${c.level}:${lead}` : '';
+    if (key === this.raceKey) return;
+    this.raceKey = key;
+    if (!c) return this.race.replaceChildren();
+    const next = c.level + 1 < LADDER.length ? raceWeapon(c.level + 1) : null;
+    this.race.replaceChildren(
+      el('div', 'race-top', el('b', '', `Poziom ${Math.min(c.level + 1, LADDER.length)}`), el('span', '', `z ${LADDER.length}`), el('span', 'lead', `Lider: ${Math.min(lead + 1, LADDER.length)}`)),
+      el('div', 'race-bar', ...LADDER.map((_, i) => el('i', i < c.level ? 'done' : i === c.level ? 'now' : ''))),
+      el('div', 'race-next', next ? 'Następna' : 'Ostatni poziom', ...(next ? [weaponIcon(this.icons, next)] : [])));
+  }
+
+  private updateSpectator(v: HudView, c: Combatant | null): void {
+    const on = v.mode === 'spectate';
+    setClass(this.spec, 'on', on);
+    setClass(this.root, 'watching', on);
+    if (!on) return;
+    const me = this.local;
+    setClass(this.specTake, 'none', !(me && c && this.match?.canTakeOver(me, c)));
+    const a = c?.arms.active;
+    const key = c ? `${c.id}${c.team}|${a}|${c.stats.kills}|${c.stats.deaths}|${c.stats.assists}|${c.roundKills}` : '-';
+    if (key !== this.specKey) {
+      this.specKey = key;
+      for (const t of ['T', 'CT'] as Team[]) setClass(this.spec, t.toLowerCase(), c?.team === t);
+      const k = c?.stats;
+      this.specWho.replaceChildren(...(c && k
+        ? [avatar(c), el('div', '', el('small', '', 'Obserwujesz'), el('b', c.team.toLowerCase(), shownName(c)), el('span', 'kda', `${k.kills} / ${k.deaths} / ${k.assists}`))]
+        : [svg(ICON.eye), el('div', '', el('b', '', 'Nikt z drużyny nie żyje'), el('span', 'kda', 'Kamera przy bombie'))]));
+      this.specGun.replaceChildren(...(c && a ? [weaponIcon(this.icons, modelOf(a, c.loadout)), el('small', '', a === 'knife' ? KNIVES[c.loadout.knife].name : weaponName(a))] : []));
+    }
+    setClass(this.specHpBox, 'none', c === null);
+    if (!c) return;
+    setText(this.specHp, String(c.hp));
+    setStyle(this.specBar, 'transform', `scaleX(${c.hp / 100})`);
+    setClass(this.specHpBox, 'low', c.hp <= 25);
+  }
 }

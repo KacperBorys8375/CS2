@@ -14,6 +14,8 @@ export interface DamageInfo {
   armorPen: number;
   weapon: WeaponId | 'bomb' | 'fall';
   dir: Vector3;
+  /** Do jakiej części prędkości zwalnia trafiony; brak = bez spowolnienia. */
+  tag?: number;
   wallbang?: boolean;
   throughSmoke?: boolean;
   blind?: boolean;

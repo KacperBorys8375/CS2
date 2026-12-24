@@ -1,0 +1,92 @@
+/**
+ * Test trybów w prawdziwej przeglądarce (bez okna): każdy tryb uruchomiony z menu, przejęcie bota, wszystkie bronie w rękach, profil.
+ * Użycie: node tools/e2e-modes.mjs [adres]   (wymaga `npm run dev`; E2E_SHOTS=katalog zapisuje zrzuty)
+ */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { launch, sleep } from './cdp.mjs';
+
+const [url = 'http://localhost:5173'] = process.argv.slice(2);
+let failed = 0;
+const check = (name, ok, extra = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
+};
+const MODES = [
+  ['Klasyczny 5 na 5', 'classic', 10], ['Skrzydłowi 2 na 2', 'wingman', 4], ['Pojedynek 1 na 1', 'duel', 2],
+  ['Deathmatch', 'deathmatch', 10], ['Wyścig zbrojeń', 'armsrace', 8], ['Strzelnica', 'training', 0],
+];
+
+const shots = process.env.E2E_SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const browser = await launch({ width: 1600, height: 900, timeout: 170000 });
+try {
+  const { send, js, until, errors } = browser;
+  const shot = async (name) => {
+    if (shots) await browser.shot(join(shots, `${name}.jpg`), 80);
+  };
+  const press = async (code, key) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', code, key });
+    await sleep(60);
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key });
+  };
+  /** Klika przycisk po początku tekstu albo po nazwie w <strong>. */
+  const click = (text) => js(`(()=>{const t=${JSON.stringify(text)};const b=[...document.querySelectorAll('button')].find(b=>b.offsetParent&&((b.querySelector('strong')?.textContent??b.textContent).trim()===t));if(!b)throw new Error('Brak przycisku '+t);b.click()})()`, true);
+
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('strefa13.settings'))localStorage.setItem('strefa13.settings',JSON.stringify({quality:'medium',fullscreen:false,team:'CT'}))` });
+  await send('Page.navigate', { url });
+  check('menu wczytane', await until(`window.game?.state==='menu'&&[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Graj')&&!document.querySelector('.loading:not(.out)')`, 40000));
+
+  // Kliknięcia z konsoli nie przejmują myszy; to sprawdza osobno e2e.mjs.
+  await js('game.noLock=true');
+  const only = process.env.E2E_MODES?.split(',');
+  for (const [name, id, players] of MODES) {
+    if (only && !only.includes(id)) continue;
+    const t0 = Date.now();
+    await click(name);
+    await click('Graj');
+    const on = await until(`game.state==='playing'&&game.match.mode.id==='${id}'`, 20000);
+    const n = await js('game.match.combatants.length');
+    check(`tryb ${name}`, on && (players ? n === players : n > 1), `${n} zawodników, start po ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    if (!on) break;
+    await js(`(()=>{const m=game.match;if(m.phase==='freeze')m.phaseEnd=m.now+0.05})()`);
+    check(`  czas płynie i boty się ruszają`, await until(`(()=>{const m=game.match;window.__p??=new Map();let moved=0;for(const c of m.combatants){if(c.human)continue;const o=__p.get(c);if(o&&c.body.pos.distanceTo(o)>0.8)moved++;if(!o)__p.set(c,c.body.pos.clone())}return m.phase==='live'&&(m.stillTargets||moved>=Math.min(2,m.combatants.length-1))})()`, 9000));
+    await js('window.__p=undefined');
+    await shot(id);
+
+    if (id === 'classic') {
+      // Śmierć, przejęcie bota klawiszem E i powrót do siebie w następnej rundzie.
+      await js(`(()=>{const m=game.match,h=m.human;window.__me=h;m.damage(h,m.team('T')[0],{amount:900,group:'chest',armorPen:1,weapon:'ak47',dir:h.body.pos.clone().normalize()})})()`);
+      check('  po śmierci oglądamy kolegę', await until(`game.mode==='spectate'&&game.target?.alive`, 9000));
+      await press('KeyE', 'e');
+      check('  klawisz E przejmuje bota', await until(`game.match.human!==__me&&game.match.human.alive&&game.mode==='play'`, 2000));
+      await shot('przejecie');
+    }
+    if (id === 'training') {
+      // Po zmianie broni gra czeka na puszczenie spustu, stąd klatka przerwy przed strzałem.
+      // Każda broń trafia do ręki i strzela; błąd modelu albo dźwięku wyjdzie w konsoli.
+      const bad = await js(`(async()=>{const m=game.match,h=m.human,out=[];const frames=async(n)=>{while(n--)await new Promise(requestAnimationFrame)};const {GUNS}=await import('/src/weapons/WeaponDefs.ts');const {freshGun}=await import('/src/state/Combatant.ts');const {switchTo}=await import('/src/weapons/WeaponSystem.ts');for(const id of Object.keys(GUNS)){const s=GUNS[id].slot;h.arms[s]=freshGun(id,h.loadout);h.arms.active='c4';switchTo(m,h,id);await frames(2);h.arms.readyAt=h.arms.nextAttack=m.now;const n=h.arms.shots;game.input.left=true;const end=performance.now()+1500;while(h.arms.shots===n&&performance.now()<end)await new Promise(r=>setTimeout(r,16));game.input.left=false;if(h.arms.shots===n)out.push(id);await frames(4)}return out})()`);
+      check('  każda broń palna strzela', bad.length === 0, bad.join(', '));
+    }
+    await js('game.toMenu()');
+    await until(`game.state==='menu'`, 3000);
+    await sleep(300);
+  }
+
+  if (!only) {
+    const kept = await js(`JSON.parse(localStorage.getItem('strefa13.profile')??'{}').deaths??0`);
+    check('profil zapisany', kept >= 1, `śmierci: ${kept}`);
+  }
+  await click('PROFIL');
+  await sleep(300);
+  await shot('profil');
+  check('strona profilu', await js(`!!document.querySelector('.profile .pf-head')`));
+  check('brak błędów w konsoli', errors.length === 0, errors.slice(0, 3).join(' | '));
+} catch (e) {
+  failed++;
+  console.error('BŁĄD', e.message);
+} finally {
+  await browser.close();
+}
+console.log(failed ? `Nieudane: ${failed}` : 'Wszystko działa.');
+process.exit(failed ? 1 : 0);

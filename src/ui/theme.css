@@ -1,0 +1,75 @@
+/* Zmienne, typografia i elementy wspólne. Wszystkie wymiary w em: 1em = 16 px przy 1080p, siatka co 0.5em. */
+:root {
+  --ink: #0b0e11;
+  --solid: #14181d;
+  --panel: rgba(14, 18, 22, 0.92);
+  --glass: rgba(9, 12, 15, 0.62);
+  --line: rgba(255, 255, 255, 0.1);
+  --text: #f1f2f3;
+  --dim: #aab1b8;
+  --t: #eabe54;
+  --ct: #8dbdf2;
+  --t-deep: #7d5c17;
+  --ct-deep: #2b5687;
+  --red: #ff5043;
+  --green: #a4d65e;
+  --go: #4f9f2f;
+  --hud: 1;
+  /* Bahnschrift w odmianie zwężonej jest w Windows najbliżej kroju z CS2. */
+  --display: Bahnschrift, 'DIN Alternate', 'Roboto Condensed', 'Arial Narrow', 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--text); font-family: var(--display); }
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#ui { position: fixed; inset: 0; pointer-events: none; user-select: none; font-size: clamp(12px, min(4px + 1.111vh, 4px + 0.625vw), 28px); line-height: 1.25; font-weight: 500; font-stretch: 85%; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+#ui b, #ui strong { font-weight: 600; }
+#ui small { font-size: max(0.8125em, 11px); }
+.t { color: var(--t); }
+.ct { color: var(--ct); }
+.dim { color: var(--dim); }
+.ico { display: inline-flex; width: 1.25em; height: 1.25em; flex: none; }
+.ico svg { width: 100%; height: 100%; fill: currentColor; fill-rule: evenodd; }
+.wico { display: inline-block; flex: none; height: 1.25em; background: currentColor; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+.bar { display: block; overflow: hidden; background: rgba(255, 255, 255, 0.18); }
+.bar i { display: block; width: 100%; height: 100%; background: currentColor; transform-origin: left; }
+kbd { display: inline-block; min-width: 1.5em; padding: 0 0.375em; border-radius: 0.1875em; background: rgba(255, 255, 255, 0.14); font: inherit; font-weight: 600; font-size: max(0.8125em, 11px); line-height: 1.5; text-align: center; color: var(--text); text-shadow: none; }
+
+/* --- awatary i godła --- */
+.av { position: relative; display: inline-grid; place-items: center; flex: none; width: 2.5em; height: 2.5em; overflow: hidden; border-radius: 0.125em; background: linear-gradient(160deg, var(--a), var(--b)); color: #fff; text-shadow: none; }
+.av svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: rgba(0, 0, 0, 0.3); }
+.av .cut { fill: var(--a); }
+#ui .av b { position: relative; font-size: 1.0625em; font-weight: 700; line-height: 1; letter-spacing: 0.02em; text-shadow: 0 0.0625em 0.125em rgba(0, 0, 0, 0.6); }
+.emblem { display: inline-block; flex: none; width: 3em; height: 3em; }
+.emblem svg { display: block; width: 100%; height: 100%; fill: currentColor; fill-rule: evenodd; }
+.emblem .cut { fill: rgba(0, 0, 0, 0.55); }
+
+/* --- przyciski i pola --- */
+button { font: inherit; font-stretch: inherit; letter-spacing: inherit; color: inherit; }
+.btn { pointer-events: auto; cursor: pointer; height: 2.5em; padding: 0 1.25em; border: 0; border-radius: 0.1875em; background: rgba(255, 255, 255, 0.1); font-weight: 600; white-space: nowrap; transition: background 0.12s, color 0.12s; }
+.btn:hover, .btn.hover { background: rgba(255, 255, 255, 0.2); }
+.btn:disabled { opacity: 0.6; cursor: progress; }
+.btn.small { height: 2em; padding: 0 0.75em; font-size: 0.9375em; }
+.btn.small kbd { margin-right: 0.5em; }
+.btn.go { min-width: 11em; height: 2.75em; background: linear-gradient(#5cb338, #438a28); font-size: 1.375em; text-transform: uppercase; letter-spacing: 0.04em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
+.btn.go:hover, .btn.go.hover { background: linear-gradient(#6cc845, #4f9f2f); }
+:is(.btn, .team, .level, .switch, .card, .menu input):focus-visible { outline: 0.125em solid #fff; outline-offset: 0.125em; }
+
+/* --- ładowanie --- */
+/* Zasłania też mysz: kliknięcie nie może trafić w menu, które powstaje pod spodem. */
+.loading { position: absolute; inset: 0; z-index: 50; pointer-events: auto; display: grid; place-content: center; justify-items: center; gap: 1.25em; text-align: center; background: radial-gradient(ellipse at 50% 60%, #2a2620, #0c0e11 70%); transition: opacity 0.5s; }
+.loading.out { opacity: 0; pointer-events: none; }
+.loading h1 { margin: 0; font-size: 4em; line-height: 1; font-weight: 700; letter-spacing: 0.08em; }
+.loading .bar { width: 24em; height: 0.25em; background: rgba(255, 255, 255, 0.14); }
+.loading .bar i { background: var(--t); transform: scaleX(0); transition: transform 0.15s; }
+.loading p { margin: 0; color: var(--dim); }
+.fatal { max-width: 34em; }
+
+/* --- próba generalna: wszystkie panele narysowane raz pod ekranem wczytywania --- */
+.rehearsal > :is(.hud, .board, .buy, .end) { z-index: 60; opacity: 0.01; pointer-events: none; }
+.rehearsal :is(.hud, .buy) * { visibility: visible !important; transition: none !important; }
+.rehearsal .hud > * { opacity: 1 !important; }
+.rehearsal .hud > .hitdir { transform: rotate(33deg) !important; }
+/* Druga faza: przezroczysty jest każdy element z osobna, tak jak w grze, a nie cały interfejs. */
+.rehearsal.alone > .hud { opacity: 1; }
+.rehearsal.alone .hud > * { opacity: 0.01 !important; }

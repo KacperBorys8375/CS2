@@ -1,19 +1,24 @@
-/** Granaty: lot z odbiciami, HE, flash i dym blokujący widoczność. */
+/** Granaty: lot z odbiciami, HE, flash, dym i ogień. Kształt dymu i ognia liczą SmokeVolume i Fire. */
 import { Vector3 } from 'three';
 import { clamp, dirFromAngles } from '../engine/math';
 import { SOLID_PLAYER, SOLID_SIGHT, createTrace, type CollisionWorld } from '../physics/CollisionWorld';
 import { eyePos, type Combatant } from '../state/Combatant';
 import type { SimContext } from '../state/Sim';
-import { NADES, type NadeId } from './WeaponDefs';
+import { FireSystem, type Fire } from './Fire';
+import { HOLE_TIME, SmokeVolume, type SmokeHole } from './SmokeVolume';
+import { GUNS, NADES, startPistol, type GunId, type NadeId } from './WeaponDefs';
 
 export const NADE_GRAVITY = 8.4;
 const THROW_SPEED = 17;
 const RADIUS = 0.06;
 const BOUNCE = 0.45;
-export const SMOKE_RADIUS = 3.7;
-export const SMOKE_TIME = 18;
-const SMOKE_GROW = 0.9;
-const SMOKE_FADE = 2.5;
+/** Tyle metrów gęstego dymu całkowicie zasłania widok. */
+export const SMOKE_OPAQUE = 1.1;
+/** Tyle sekund granat pozorujący udaje strzelaninę. */
+const DECOY_TIME = 15;
+/** Promień, w którym HE wymiata dym. */
+export const HE_CLEAR = 4.2;
+const MAX_HOLES = 24;
 
 export interface Projectile {
   id: number;
@@ -24,13 +29,17 @@ export interface Projectile {
   vel: Vector3;
   born: number;
   resting: number;
+  /** Granat pozorujący: którą broń udaje, kiedy następny strzał i ile zostało w serii. */
+  decoy?: { gun: GunId; nextAt: number; left: number; end: number };
 }
 
-export interface Smoke {
+interface Zone {
   id: number;
-  pos: Vector3;
+  owner: number;
+  x: number;
+  y: number;
+  z: number;
   start: number;
-  end: number;
 }
 
 const ext = new Vector3(RADIUS, RADIUS, RADIUS);
@@ -42,9 +51,18 @@ const look = new Vector3();
 
 export class GrenadeSystem {
   projectiles: Projectile[] = [];
-  smokes: Smoke[] = [];
+  readonly smokes: SmokeVolume[] = [];
+  /** Świeże tunele po kulach w dymie. */
+  readonly holes: SmokeHole[] = [];
+  /** Mecz sieciowy u gracza: granaty rzuca serwer, tu powstają tylko dźwięki i obraz. */
+  remote = false;
+  private readonly fire = new FireSystem();
   private nextId = 1;
   private now = 0;
+
+  get fires(): readonly Fire[] {
+    return this.fire.fires;
+  }
 
   /** Prędkość początkowa rzutu; `power` 1 = pełny rzut, 0.35 = podrzut. */
   static throwVelocity(yaw: number, pitch: number, power: number, playerVel: Vector3, out: Vector3): Vector3 {
@@ -71,7 +89,7 @@ export class GrenadeSystem {
       born: ctx.now,
       resting: 0,
     };
-    this.projectiles.push(p);
+    if (!this.remote) this.projectiles.push(p);
     ctx.bus.emit('nadeThrow', { who, nade: kind });
     return p;
   }
@@ -82,30 +100,127 @@ export class GrenadeSystem {
       const p = this.projectiles[i];
       p.prev.copy(p.pos);
       const hit = stepNade(ctx.world, p.pos, p.vel, dt);
+      if (p.kind === 'molotov' ? grounded : p.kind === 'smoke' && ctx.now - p.born > 0.2 && this.fire.at(p.pos) !== null) {
+        // Butelka pęka o ziemię, a dym rzucony w ogień wybucha od razu i go dusi.
+        this.projectiles.splice(i, 1);
+        this.detonate(ctx, p);
+        continue;
+      }
       if (hit > 1.2) ctx.bus.emit('nadeBounce', { pos: p.pos.clone(), nade: p.kind });
       p.resting = p.vel.lengthSq() < 0.05 ? p.resting + dt : 0;
       const age = ctx.now - p.born;
       const fuse = NADES[p.kind].fuse;
-      if (p.kind === 'smoke' ? age > fuse && (p.resting > 0.1 || age > 4) : age > fuse) {
+      if (p.kind === 'decoy') {
+        if (age > fuse && (p.resting > 0.1 || age > 5) && this.pretend(ctx, p)) this.projectiles.splice(i, 1);
+      } else if (p.kind === 'smoke' ? age > fuse && (p.resting > 0.1 || age > 4) : age > fuse) {
         this.projectiles.splice(i, 1);
         this.detonate(ctx, p);
       }
     }
-    for (let i = this.smokes.length - 1; i >= 0; i--) if (this.smokes[i].end <= ctx.now) this.smokes.splice(i, 1);
+    for (let i = this.smokes.length - 1; i >= 0; i--) {
+      if (this.smokes[i].end <= ctx.now) this.smokes.splice(i, 1);
+      else this.smokes[i].update(ctx.now, ctx.world);
+    }
+    while (this.holes.length && ctx.now - this.holes[0].at > HOLE_TIME) this.holes.shift();
+    this.fire.update(ctx, this.smoked);
+  }
+
+  /** Dym i ogień z listy serwera. Oba rozlewają się powtarzalnie, więc wystarczy znać miejsce i chwilę zapłonu. */
+  mirror(ctx: SimContext, smokes: readonly Zone[], fires: readonly Zone[]): void {
+    this.now = ctx.now;
+    for (let i = this.smokes.length - 1; i >= 0; i--) if (!smokes.some((s) => s.id === this.smokes[i].id)) this.smokes.splice(i, 1);
+    for (const s of smokes) if (!this.smokes.some((o) => o.id === s.id)) this.smokes.push(new SmokeVolume(s.id, new Vector3(s.x, s.y, s.z), s.start, ctx.world));
+    for (const s of this.smokes) s.update(ctx.now, ctx.world);
+    while (this.holes.length && ctx.now - this.holes[0].at > HOLE_TIME) this.holes.shift();
+    const { bus } = ctx;
+    const was = bus.muted;
+    bus.muted = true;
+    for (let i = this.fire.fires.length - 1; i >= 0; i--) if (!fires.some((f) => f.id === this.fire.fires[i].id)) this.fire.fires.splice(i, 1);
+    for (const f of fires) {
+      if (this.fire.fires.some((o) => o.id === f.id)) continue;
+      this.fire.ignite(ctx, ctx.combatants[f.owner], f.id, new Vector3(f.x, f.y, f.z), f.start);
+    }
+    this.fire.update(ctx, this.smoked);
+    bus.muted = was;
+  }
+
+  private readonly smoked = (p: Vector3): boolean => this.smokes.length > 0 && this.smokeDensityAt(p) > 0.3;
+
+  /** Ogień pod stopami w danym punkcie (z zapasem `pad` metrów). */
+  fireAt(p: Vector3, pad = 0): Fire | null {
+    return this.fire.fires.length ? this.fire.at(p, pad) : null;
   }
 
   private detonate(ctx: SimContext, p: Projectile): void {
     if (p.kind === 'he') this.explode(ctx, p);
     else if (p.kind === 'flash') this.flash(ctx, p);
+    else if (p.kind === 'molotov') this.shatter(ctx, p);
     else {
-      const s: Smoke = { id: p.id, pos: p.pos.clone(), start: ctx.now, end: ctx.now + SMOKE_TIME };
-      this.smokes.push(s);
-      ctx.bus.emit('smoke', { pos: s.pos.clone(), id: s.id });
+      this.smokes.push(new SmokeVolume(p.id, p.pos.clone(), ctx.now, ctx.world));
+      ctx.bus.emit('smoke', { pos: p.pos.clone(), id: p.id });
+    }
+  }
+
+  /** Udaje strzały broni właściciela; zwraca true, gdy granat się wypalił. */
+  private pretend(ctx: SimContext, p: Projectile): boolean {
+    const d = (p.decoy ??= {
+      gun: p.owner.arms.primary?.id ?? p.owner.arms.secondary?.id ?? startPistol(p.owner.team), nextAt: ctx.now, left: 0, end: ctx.now + DECOY_TIME,
+    });
+    if (ctx.now >= d.end) {
+      ctx.bus.emit('decoyEnd', { pos: p.pos.clone() });
+      this.hurtAround(ctx, p, 6, 2);
+      return true;
+    }
+    if (ctx.now < d.nextAt) return false;
+    const def = GUNS[d.gun];
+    if (d.left <= 0) d.left = def.auto ? 2 + Math.floor(ctx.rng.next() * 6) : 1 + Math.floor(ctx.rng.next() * 3);
+    ctx.bus.emit('decoyShot', { pos: p.pos.clone(), who: p.owner, weapon: d.gun });
+    d.left--;
+    d.nextAt = ctx.now + (d.left > 0 ? (60 / def.rpm) * (def.auto ? 1 : ctx.rng.range(1.2, 2)) : ctx.rng.range(0.8, 2.6));
+    return false;
+  }
+
+  private shatter(ctx: SimContext, p: Projectile): void {
+    b.copy(p.pos);
+    b.y -= 1.2;
+    ctx.world.raycast(p.pos, b, SOLID_PLAYER, tr);
+    if (tr.fraction >= 1 && !tr.startSolid) {
+      ctx.bus.emit('fireFizzle', { pos: p.pos.clone() });
+      return;
+    }
+    // Butelka wpadła w dym — nie ma się co zapalić.
+    if (this.smokeDensityAt(a.copy(p.pos).setY(p.pos.y + 0.35)) > 0.3) ctx.bus.emit('fireFizzle', { pos: p.pos.clone() });
+    else this.fire.ignite(ctx, p.owner, p.id, p.pos);
+  }
+
+  /** Wybuch rozwiewa dym w promieniu `r`. */
+  blowSmoke(ctx: SimContext, at: Vector3, r: number): void {
+    for (const s of this.smokes) s.blow(ctx.world, at, r, ctx.now);
+  }
+
+  /** Kula zostawia w dymie krótkotrwały tunel. */
+  pierceSmoke(now: number, from: Vector3, to: Vector3): void {
+    if (!this.smokes.length) return;
+    a.copy(to).sub(from);
+    const len = a.length();
+    if (len < 0.1) return;
+    a.divideScalar(len);
+    for (const s of this.smokes) {
+      if (s.thickness(from, a, len, 0.05, NO_HOLES, now) <= 0.05) continue;
+      if (this.holes.length >= MAX_HOLES) this.holes.shift();
+      this.holes.push({ from: from.clone(), dir: a.clone(), len, at: now });
+      return;
     }
   }
 
   private explode(ctx: SimContext, p: Projectile): void {
+    this.blowSmoke(ctx, p.pos, HE_CLEAR);
     ctx.bus.emit('explosion', { pos: p.pos.clone(), big: false });
+    this.hurtAround(ctx, p, 98, 3.1);
+  }
+
+  /** Obrażenia obszarowe: `peak` w środku, zanik gaussowski o szerokości `sigma` metrów. */
+  private hurtAround(ctx: SimContext, p: Projectile, peak: number, sigma: number): void {
     a.copy(p.pos);
     a.y += 0.15;
     for (const c of ctx.combatants) {
@@ -119,13 +234,14 @@ export class GrenadeSystem {
         vis = ctx.world.clear(a, b, SOLID_SIGHT) ? 0.7 : 0;
       }
       if (!vis) continue;
-      const dmg = 98 * Math.exp(-(d * d) / (2 * 3.1 * 3.1)) * vis;
+      const dmg = peak * Math.exp(-(d * d) / (2 * sigma * sigma)) * vis;
       if (dmg < 1) continue;
       ctx.damage(c, p.owner, {
         amount: dmg,
         group: 'chest',
         armorPen: 0.6,
-        weapon: 'he',
+        weapon: p.kind,
+        tag: 0.6,
         dir: b.clone().sub(a).normalize(),
       });
     }
@@ -160,52 +276,47 @@ export class GrenadeSystem {
     }
   }
 
-  static smokeScale(s: Smoke, now: number): number {
-    const t = now - s.start;
-    const grow = clamp(t / SMOKE_GROW, 0, 1);
-    const fade = clamp((s.end - now) / SMOKE_FADE, 0, 1);
-    return (1 - (1 - grow) * (1 - grow)) * (0.35 + 0.65 * fade);
+  /** Metry gęstego dymu na odcinku, liczone do `limit`. */
+  smokeThickness(from: Vector3, to: Vector3, limit = Infinity): number {
+    if (this.smokes.length === 0) return 0;
+    ray.copy(to).sub(from);
+    const len = ray.length();
+    if (len < 1e-4) return 0;
+    ray.divideScalar(len);
+    let sum = 0;
+    for (const s of this.smokes) {
+      sum += s.thickness(from, ray, len, limit - sum, this.holes, this.now);
+      if (sum > limit) break;
+    }
+    return sum;
   }
 
-  /** Czy dym zasłania odcinek (cięciwa przez kulę dłuższa niż ~1 m). */
   smokeBlocks(from: Vector3, to: Vector3): boolean {
-    if (this.smokes.length === 0) return false;
-    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-    const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (len < 1e-4) return false;
-    let total = 0;
-    for (const s of this.smokes) {
-      const r = SMOKE_RADIUS * GrenadeSystem.smokeScale(s, this.now);
-      const ox = from.x - s.pos.x, oy = from.y - (s.pos.y + 1.2), oz = from.z - s.pos.z;
-      const bq = (ox * dx + oy * dy + oz * dz) / len;
-      const h = bq * bq - (ox * ox + oy * oy + oz * oz - r * r);
-      if (h <= 0) continue;
-      const sq = Math.sqrt(h);
-      total += Math.max(0, Math.min(len, -bq + sq) - Math.max(0, -bq - sq));
-    }
-    return total > 1.1;
+    return this.smokes.length > 0 && this.smokeThickness(from, to, SMOKE_OPAQUE) > SMOKE_OPAQUE;
   }
 
   /** Czy punkt jest wewnątrz dymu; 0..1. */
   smokeDensityAt(p: Vector3): number {
     let d = 0;
-    for (const s of this.smokes) {
-      const r = SMOKE_RADIUS * GrenadeSystem.smokeScale(s, this.now);
-      const dist = Math.hypot(p.x - s.pos.x, p.y - s.pos.y - 1.2, p.z - s.pos.z);
-      d = Math.max(d, clamp((r - dist) / 0.9, 0, 1));
-    }
+    for (const s of this.smokes) d = Math.max(d, s.sample(p));
     return d;
   }
 
   clear(): void {
     this.projectiles.length = 0;
     this.smokes.length = 0;
+    this.holes.length = 0;
+    this.fire.clear();
   }
 }
+
+/** Czy w ostatnim kroku granat dotknął podłoża (a nie ściany). */
+let grounded = false;
 
 /** Jeden krok lotu; zwraca siłę uderzenia (0 = brak odbicia). */
 function stepNade(world: CollisionWorld, pos: Vector3, vel: Vector3, dt: number): number {
   let impact = 0;
+  grounded = false;
   vel.y -= NADE_GRAVITY * dt;
   let left = dt;
   for (let i = 0; i < 3 && left > 1e-5; i++) {
@@ -222,6 +333,7 @@ function stepNade(world: CollisionWorld, pos: Vector3, vel: Vector3, dt: number)
     impact = Math.max(impact, -vn);
     vel.addScaledVector(tr.normal, -(1 + BOUNCE) * vn);
     if (tr.normal.y > 0.7) {
+      grounded = true;
       // Tarcie przy odbiciu i zatrzymanie na ziemi.
       vel.x *= 0.72;
       vel.z *= 0.72;
@@ -234,7 +346,7 @@ function stepNade(world: CollisionWorld, pos: Vector3, vel: Vector3, dt: number)
 
 const simPos = new Vector3();
 const simVel = new Vector3();
-/** Symuluje rzut bez efektów — używane przez boty do szukania kąta. Zwraca punkt po `time` s. */
+/** Symuluje rzut bez efektów — używane przez boty do szukania kąta. Zwraca punkt po `time` s albo miejsce pęknięcia butelki. */
 export function predictThrow(
   world: CollisionWorld,
   from: Vector3,
@@ -243,6 +355,7 @@ export function predictThrow(
   power: number,
   time: number,
   out: Vector3,
+  shatters = false,
 ): Vector3 {
   dirFromAngles(yaw, pitch, look);
   simPos.copy(from).addScaledVector(look, 0.4);
@@ -250,8 +363,40 @@ export function predictThrow(
   const dt = 1 / 32;
   for (let t = 0; t < time; t += dt) {
     stepNade(world, simPos, simVel, dt);
-    if (simVel.lengthSq() < 0.01) break;
+    if (simVel.lengthSq() < 0.01 || (shatters && grounded)) break;
   }
   return out.copy(simPos);
 }
+
+/** Tor rzutu, jaki wyszedłby w tej chwili z ręki; zwraca liczbę zapisanych punktów. Ostatni to miejsce wybuchu. */
+export function previewThrow(world: CollisionWorld, who: Combatant, kind: NadeId, power: number, out: Vector3[]): number {
+  eyePos(who, eye);
+  dirFromAngles(who.yaw, who.pitch, look);
+  b.copy(eye).addScaledVector(look, 0.4);
+  if (power < 0.6) b.y -= 0.3;
+  world.traceBox(eye, b, ext, SOLID_PLAYER, tr);
+  simPos.copy(tr.end);
+  GrenadeSystem.throwVelocity(who.yaw, who.pitch, power, who.body.vel, simVel);
+  const { fuse } = NADES[kind];
+  const rolls = kind === 'smoke' || kind === 'decoy';
+  let n = 0;
+  let gap = 0;
+  out[n++].copy(simPos);
+  for (let t = 0; t < (rolls ? 5 : fuse); t += PREVIEW_STEP) {
+    a.copy(simPos);
+    stepNade(world, simPos, simVel, PREVIEW_STEP);
+    gap += a.distanceTo(simPos);
+    if ((kind === 'molotov' && grounded) || (rolls && t > fuse && simVel.lengthSq() < 0.05)) break;
+    if (gap >= 0.32 && n < out.length - 1) {
+      out[n++].copy(simPos);
+      gap = 0;
+    }
+  }
+  out[n++].copy(simPos);
+  return n;
+}
+/** Ten sam krok co w meczu lokalnym, żeby odbicia wyszły identycznie. */
+const PREVIEW_STEP = 1 / 128;
 const ZERO = new Vector3();
+const ray = new Vector3();
+const NO_HOLES: SmokeHole[] = [];

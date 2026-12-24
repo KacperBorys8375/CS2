@@ -1,0 +1,84 @@
+/* Ekwipunek: lista broni, podgląd 3D rysowany pod spodem przez kartę i siatka malowań. */
+.menu.tab-gear { background: none; }
+.m-gear { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.menu nav.gear-tabs { justify-content: center; background: rgba(20, 24, 29, 0.88); }
+.gear-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 18em minmax(0, 1fr) 33em; }
+.gear-list, .gear-grid { pointer-events: auto; min-height: 0; overflow: auto; padding: 1em; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+.gear-list, .gear-side, .gear-tune { background: rgba(14, 18, 22, 0.86); }
+.gear-list { display: flex; flex-direction: column; gap: 0.25em; }
+.gear-list h3 { flex: none; margin: 0.75em 0 0.125em; }
+.gear-list h3:first-child { margin-top: 0; }
+.gear-list h3.t { color: var(--t); }
+.gear-list h3.ct { color: var(--ct); }
+.gear-list p { margin: 0.75em 0 0; }
+.btn.gear-row { position: relative; flex: none; display: grid; grid-template-columns: 5em minmax(0, 1fr); grid-template-rows: 1fr max-content max-content 1fr; column-gap: 0.75em; align-items: center; height: 3.25em; padding: 0 0.75em; text-align: left; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+.gear-row b, .gear-row small { grid-column: 2; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.gear-row b { grid-row: 2; }
+.gear-row small { grid-row: 3; font-weight: 500; color: var(--dim); }
+.gear-row.painted small { color: #dfe3e6; }
+.gear-row::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 0.1875em; background: var(--c, transparent); }
+.gear-ico { grid-row: 1 / 5; height: 1.75em; background: currentColor; opacity: 0.9; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
+.gear-row .emblem { grid-row: 1 / 5; justify-self: center; width: 2em; height: 2em; }
+.btn.gear-row:hover { background: rgba(255, 255, 255, 0.16); }
+.btn.gear-row.on { background: #e9eced; color: var(--ink); }
+.gear-row.on small, .gear-row.on.painted small { color: #4b535b; }
+
+.gear-mid, .gear-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.gear-stage { position: relative; flex: 1; min-height: 0; pointer-events: auto; cursor: grab; touch-action: none; outline: none; }
+.gear-stage.drag { cursor: grabbing; }
+.gear-stage:focus-visible { box-shadow: inset 0 0 0 0.125em #fff; }
+.gear-name { position: absolute; left: 2em; top: 1.5em; text-shadow: 0 0.0625em 0.25em rgba(0, 0, 0, 0.8); }
+.gear-name strong { display: block; font-size: 2.25em; line-height: 1.1; }
+.gear-skin { display: flex; align-items: baseline; gap: 0.75em; margin-top: 0.375em; }
+.gear-skin b { padding-left: 0.625em; border-left: 0.25em solid var(--c); font-size: 1.25em; line-height: 1.2; }
+.gear-skin span { color: var(--dim); }
+.gear-wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--dim); }
+.gear-stage.ready .gear-wait { display: none; }
+.gear-hint { position: absolute; left: 0; right: 0; bottom: 1em; margin: 0; padding: 0 1em; text-align: center; color: var(--dim); text-shadow: 0 0.0625em 0.25em rgba(0, 0, 0, 0.8); }
+
+/* Ustawienia sztuki pod podglądem. */
+.gear-tune { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) max-content; gap: 0 2em; padding: 0.625em 1.5em 0.75em; }
+.gear-tune[hidden], .gear-opt[hidden] { display: none; }
+.gear-opt { display: flex; flex-direction: column; gap: 0.25em; min-width: 0; }
+.gear-opt > div:first-child { display: flex; justify-content: space-between; gap: 0.75em; white-space: nowrap; }
+.gear-opt span { color: var(--dim); }
+.gear-opt .range { height: 2em; }
+.gear-opt .range:disabled { opacity: 0.35; cursor: default; }
+.gear-opt .switch { margin-top: 0.1875em; }
+.gear-seed { display: flex; align-items: center; gap: 1em; }
+.btn.gear-dice { flex: none; display: inline-flex; align-items: center; gap: 0.5em; height: 2em; padding: 0 0.75em; }
+.btn.gear-dice:disabled { opacity: 0.35; cursor: default; }
+
+/* Filtr i kolejność nad siatką. */
+.gear-filter { flex: none; display: grid; gap: 0.375em; padding: 0.75em 1em 0; }
+.gear-filter > div { display: flex; align-items: center; gap: 0.25em; min-height: 1.75em; }
+.btn.gear-chip { display: grid; place-items: center; width: 2em; height: 2em; padding: 0; color: var(--c); }
+.gear-chip i { width: 0.875em; height: 0.875em; border-radius: 0.125em; background: var(--c); }
+.gear-chip .ico { width: 1.125em; height: 1.125em; }
+.btn.gear-chip.on { background: rgba(255, 255, 255, 0.24); box-shadow: inset 0 0 0 0.125em var(--c); }
+.btn.gear-order { margin-left: auto; height: 2em; padding: 0 0.75em; }
+.btn.gear-clear { margin-left: auto; height: 1.75em; padding: 0 0.75em; }
+.gear-side .gear-grid { flex: 1; }
+
+.gear-grid { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 0.5em; }
+.btn.gear-card { position: relative; height: auto; padding: 0 0 0.5em; overflow: hidden; text-align: left; background: rgba(255, 255, 255, 0.07); }
+.gear-card canvas { display: block; width: 100%; aspect-ratio: 272 / 156; margin-bottom: 0.4375em; border-bottom: 0.1875em solid var(--c); background: rgba(0, 0, 0, 0.25); }
+.gear-card b, .gear-card small { display: block; padding: 0 0.625em; overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.gear-card small { font-weight: 500; color: var(--dim); }
+.btn.gear-card:hover { background: rgba(255, 255, 255, 0.18); }
+.btn.gear-card.on { background: #e9eced; color: var(--ink); box-shadow: 0 0 0 0.125em #e9eced; }
+.gear-card.on small { color: #4b535b; }
+/* Gwiazdka leży na karcie obok niej, bo przycisk nie może zawierać przycisku. Bez `position`, żeby karty zachowały współrzędne siatki. */
+.gear-cell { display: grid; min-width: 0; }
+.gear-cell > .btn { grid-area: 1 / 1; min-width: 0; }
+.btn.gear-star { z-index: 1; justify-self: end; align-self: start; display: grid; place-items: center; width: 2.25em; height: 2.25em; padding: 0; background: none; color: rgba(255, 255, 255, 0.55); opacity: 0; transition: opacity 0.12s; }
+.btn.gear-star[hidden] { display: none; }
+.gear-cell:hover .gear-star, .btn.gear-star:focus-visible { opacity: 1; }
+.btn.gear-star:hover { background: none; color: #fff; }
+.btn.gear-star.on { opacity: 1; color: #ffd24a; }
+.m-bottom .gear-sets { align-items: center; }
+.gear-sets .seg { width: 9em; gap: 0.125em; }
+.gear-sets .seg .btn { color: var(--text); }
+.gear-sets .seg .btn.on { color: var(--ink); }
+.m-bottom .gear-all { gap: 0.5em; }
+.gear-all .btn { color: var(--text); }

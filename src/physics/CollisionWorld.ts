@@ -60,6 +60,16 @@ export class CollisionWorld {
   private nz = 0;
   private stamp = 1;
 
+  /** Przejmuje zawartość innego świata. Obraz i dźwięk trzymają jedno stałe odwołanie, a mapy się zmieniają. */
+  become(o: CollisionWorld): void {
+    (this as { brushes: Brush[] }).brushes = o.brushes;
+    this.cells = o.cells;
+    this.gx = o.gx;
+    this.gz = o.gz;
+    this.nx = o.nx;
+    this.nz = o.nz;
+  }
+
   // --- budowanie ---------------------------------------------------------
 
   addBox(min: Vector3, max: Vector3, opt: BrushOptions = {}): Brush {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { CollisionWorld, SOLID_PLAYER, createTrace } from '../src/physics/CollisionWorld';
 import { HULL_RADIUS, PlayerMovement, U, createBody, type MoveBody, type MoveCmd } from '../src/physics/PlayerMovement';
-import { buildMap } from '../src/map/MapData';
+import { MAP_IDS, buildMap } from '../src/map/MapData';
 import { Rng } from '../src/engine/math';
 
 const DT = 1 / 64;
@@ -123,8 +123,57 @@ describe('ruch gracza', () => {
     expect(max).toBeLessThan(RUN * 1.35);
   });
 
-  it('fuzz: losowe bieganie i skakanie po mapie nigdy nie przenika geometrii', () => {
-    const map = buildMap();
+  it('wielokrotne kucanie zwalnia, a po przerwie tempo wraca', () => {
+    const w = arena();
+    w.finalize();
+    const m = new PlayerMovement(w);
+    const b = createBody();
+    run(m, b, cmd(), 4);
+    /** Ile kroków trwa pełne kucnięcie. */
+    const duck = (): number => {
+      let n = 0;
+      while (b.duck < 1 && n < 200) {
+        m.step(b, cmd({ crouch: true }), RUN, DT);
+        n++;
+      }
+      while (b.duck > 0) m.step(b, cmd(), RUN, DT);
+      return n;
+    };
+    const first = duck();
+    expect(first * DT).toBeLessThan(0.2);
+    for (let i = 0; i < 3; i++) duck();
+    expect(duck()).toBeGreaterThan(first * 1.5);
+    run(m, b, cmd(), 200);
+    expect(duck()).toBe(first);
+  });
+
+  it('lądowanie na chwilę odbiera prędkość, a kolejny skok jest niższy', () => {
+    const w = arena();
+    w.finalize();
+    const m = new PlayerMovement(w);
+    const b = createBody();
+    run(m, b, cmd({ forward: 1 }), 64);
+    const hop = (): number => {
+      let top = 0;
+      m.step(b, cmd({ forward: 1, jump: true }), RUN, DT);
+      while (!b.onGround) {
+        m.step(b, cmd({ forward: 1 }), RUN, DT);
+        top = Math.max(top, b.pos.y);
+      }
+      return top;
+    };
+    const first = hop();
+    expect(first).toBeGreaterThan(1.38);
+    expect(first).toBeLessThan(1.5);
+    expect(hop()).toBeLessThan(first * 0.85);
+    run(m, b, cmd({ forward: 1 }), 6);
+    expect(Math.hypot(b.vel.x, b.vel.z)).toBeLessThan(RUN * 0.9);
+    run(m, b, cmd({ forward: 1 }), 64);
+    expect(Math.hypot(b.vel.x, b.vel.z)).toBeCloseTo(RUN, 1);
+  });
+
+  it.each(MAP_IDS)('fuzz: losowe bieganie i skakanie po mapie %s nigdy nie przenika geometrii', (id) => {
+    const map = buildMap(id);
     const m = new PlayerMovement(map.collision);
     const rng = new Rng(7);
     const tr = createTrace();

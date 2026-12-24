@@ -1,22 +1,26 @@
 /** Mecz: rundy MR12, bomba, ekonomia, obrażenia i tick wszystkich podsystemów. */
 import { Vector3 } from 'three';
-import { Rng } from '../engine/math';
+import { Rng, dirFromAngles } from '../engine/math';
 import { SOLID_PLAYER, SOLID_SIGHT, createTrace, type CollisionWorld } from '../physics/CollisionWorld';
 import { HULL_RADIUS, PlayerMovement, U, createBody } from '../physics/PlayerMovement';
-import { inRect, type MapDef, type SiteId, type Team } from '../map/MapData';
+import { calloutAt, inRect, type MapDef, type SiteId, type Spawn, type Team } from '../map/MapData';
 import type { NavGrid } from '../map/NavGrid';
 import { GrenadeSystem } from '../weapons/Grenades';
-import { bestWeapon, maxSpeedOf, switchTo, updateWeapon } from '../weapons/WeaponSystem';
-import { GUNS, isGun, startPistol } from '../weapons/WeaponDefs';
+import { bestWeapon, landPenalty, maxSpeedOf, switchTo, updateWeapon } from '../weapons/WeaponSystem';
+import { GUNS, GUN_SLOTS, NADE_ORDER, isGun, startPistol, type GunId } from '../weapons/WeaponDefs';
 import { Perception } from '../ai/Perception';
 import { BotDirector } from '../ai/BotDirector';
 import type { Difficulty } from '../ai/Difficulty';
-import { createArms, createCmd, createCombatant, eyePos, freshGun, type Combatant, type GunState, type UserCmd } from './Combatant';
+import { createArms, createCmd, createCombatant, eyePos, freshGun, ownedWeapons, type Combatant, type GunState, type UserCmd } from './Combatant';
+import type { RadioLine, RadioOrder } from './Radio';
 import {
-  DEFUSE_REWARD, OVERTIME_MONEY, PLANT_REWARD, START_MONEY, addMoney, denyReason, purchase, settleRound, type ItemId,
+  CT_TEAM_REWARD, DEFUSE_REWARD, MAX_MONEY, OVERTIME_MONEY, PLANT_REWARD, START_MONEY, addMoney, denyReason, purchase, refund, settleRound, type ItemId,
 } from './Economy';
 import { EventBus, type RoundEndReason } from './Events';
+import { MODES, type ModeDef, type ModeId } from './Modes';
+import { LADDER, dmArms, dmWeapon, raceArms, raceWeapon } from './Race';
 import type { DamageInfo, SimContext } from './Sim';
+import { DEFAULT_LOADOUT, rollLoadout, type Loadout } from '../weapons/Skins';
 
 export type Phase = 'freeze' | 'live' | 'over' | 'matchEnd';
 
@@ -24,6 +28,8 @@ export interface MatchConfig {
   playerTeam: Team | null;
   playerName: string;
   difficulty: Difficulty;
+  mode?: ModeId;
+  loadout?: Loadout;
   seed?: number;
   teamSize?: number;
   freezeTime?: number;
@@ -52,16 +58,15 @@ export interface Drop {
   born: number;
 }
 
-export const ROUND_TIME = 115;
 export const BOMB_TIME = 40;
 export const PLANT_TIME = 3.2;
 export const DEFUSE_TIME = 10;
 export const DEFUSE_KIT_TIME = 5;
 export const BUY_TIME = 20;
 const END_DELAY = 6;
-export const HALF = 12;
-export const OT_HALF = 3;
 const BOMB_RADIUS = 1.7;
+/** Prędkość upadku (m/s), od której boli — ok. 5,4 m wysokości. */
+const SAFE_FALL = 580 * U;
 
 const NAMES = ['Zenek', 'Wąski', 'Kowal', 'Siwy', 'Bolo', 'Ryba', 'Młody', 'Gruby', 'Cichy', 'Szpila', 'Lolek', 'Rudy'];
 
@@ -72,14 +77,22 @@ const dropExt = new Vector3(0.12, 0.05, 0.12);
 
 export class Match implements SimContext {
   now = 0;
+  /** Długość ticku, jakiej oczekuje pętla gry; mecz sieciowy narzuca krok serwera. */
+  readonly step: number = 1 / 128;
+  /** Mnożnik upływu czasu i przesunięcie kamery — korekty meczu sieciowego. */
+  pace = 1;
+  readonly viewOffset = new Vector3();
+  /** Ułamek ticku z ostatnio narysowanej klatki. */
+  viewAlpha = 1;
   readonly bus = new EventBus();
-  readonly rng: Rng;
+  rng: Rng;
   readonly combatants: Combatant[] = [];
   readonly grenades = new GrenadeSystem();
   readonly perception = new Perception();
   readonly world: CollisionWorld;
   readonly director: BotDirector;
-  readonly human: Combatant | null = null;
+  /** Zawodnik sterowany na tym komputerze. */
+  human: Combatant | null = null;
   /** Komendy gracza wypełniane przez warstwę wejścia. */
   humanCmd: UserCmd = createCmd();
 
@@ -98,8 +111,12 @@ export class Match implements SimContext {
   drops: Drop[] = [];
   private dropId = 1;
   private readonly movement: PlayerMovement;
+  readonly mode: ModeDef;
+  /** Strzelnica: cele stoją w miejscu. */
+  stillTargets = false;
   private readonly freezeTime: number;
-  private otIndex = 0;
+  /** Która dogrywka trwa; 0 = regulaminowy czas. */
+  overtime = 0;
   private wasPlanted = false;
 
   constructor(
@@ -110,19 +127,79 @@ export class Match implements SimContext {
     this.world = map.collision;
     this.rng = new Rng(config.seed ?? (Math.random() * 2 ** 31) | 0);
     this.movement = new PlayerMovement(this.world);
-    this.freezeTime = config.freezeTime ?? 12;
-    const size = config.teamSize ?? 5;
+    this.mode = MODES[config.mode ?? 'classic'];
+    this.freezeTime = config.freezeTime ?? this.mode.freeze;
+    const size = config.teamSize ?? this.mode.teamSize;
     const names = [...NAMES].sort(() => this.rng.next() - 0.5);
     let id = 0;
     for (const team of ['T', 'CT'] as Team[]) {
-      for (let i = 0; i < size; i++) {
+      // Na strzelnicy gracz jest sam, a naprzeciw ma ruchome cele.
+      const n = this.mode.id === 'training' && team === (config.playerTeam ?? 'CT') ? 1 : size;
+      for (let i = 0; i < n; i++) {
         const human = config.playerTeam === team && i === 0;
-        const c = createCombatant(id++, human ? config.playerName : names.pop() ?? `Bot ${id}`, team, human);
+        const loadout = human ? (config.loadout ?? DEFAULT_LOADOUT) : rollLoadout(this.rng);
+        const c = createCombatant(id++, human ? config.playerName : names.pop() ?? `Bot ${id}`, team, human, loadout);
         this.combatants.push(c);
         if (human) this.human = c;
       }
     }
     this.director = new BotDirector(this);
+  }
+
+  /** Człowiek przejmuje miejsce bota razem z jego dobytkiem i statystykami. */
+  protected seatHuman(c: Combatant, name: string): void {
+    c.human = true;
+    c.name = name;
+    this.director.release(c);
+  }
+
+  /** Miejsce po graczu wraca do bota. */
+  protected seatBot(c: Combatant): void {
+    c.human = false;
+    c.name = NAMES.find((n) => !this.combatants.some((o) => o.name === n)) ?? `Bot ${c.id}`;
+    this.director.adopt(c);
+  }
+
+  /** Własny zawodnik gracza, także wtedy, gdy prowadzi on teraz ciało bota. */
+  get me(): Combatant | null {
+    return this.human?.pilot ?? this.human;
+  }
+
+  // --- przejmowanie botów ----------------------------------------------------
+
+  /** Poległy gracz może dograć rundę ciałem żywego bota ze swojej drużyny. */
+  canTakeOver(who: Combatant, bot: Combatant): boolean {
+    return (
+      this.mode.respawn === 0 && (this.phase === 'live' || this.phase === 'over') && !who.alive && bot.alive && !bot.human && bot.team === who.team
+    );
+  }
+
+  /** Gracz lokalny przejmuje bota; w sieci to samo robi serwer na prośbę klienta. */
+  takeOver(bot: Combatant): boolean {
+    const me = this.human;
+    if (!me || !this.canTakeOver(me, bot)) return false;
+    this.possess(me, bot);
+    this.human = bot;
+    this.humanCmd = { ...createCmd(), yaw: bot.yaw, pitch: bot.pitch };
+    return true;
+  }
+
+  protected possess(who: Combatant, bot: Combatant): void {
+    const own = who.pilot ?? who;
+    if (who.pilot) this.unpilot(who);
+    bot.human = true;
+    bot.pilot = own;
+    // Spust trzymany w chwili przejęcia nie może od razu wystrzelić.
+    bot.arms.triggerHeld = bot.arms.trigger2Held = true;
+    this.director.release(bot);
+    this.bus.emit('takeOver', { who: own, bot });
+  }
+
+  /** Ciało wraca pod opiekę bota. */
+  protected unpilot(body: Combatant): void {
+    body.pilot = null;
+    body.human = false;
+    this.director.adopt(body);
   }
 
   start(): void {
@@ -142,7 +219,7 @@ export class Match implements SimContext {
     return n;
   }
   get roundsToWin(): number {
-    return HALF + 1 + this.otIndex * OT_HALF;
+    return this.mode.half + 1 + this.overtime * this.mode.otHalf;
   }
   get timeLeft(): number {
     return Math.max(0, this.phaseEnd - this.now);
@@ -150,7 +227,9 @@ export class Match implements SimContext {
 
   // --- rundy ---------------------------------------------------------------
 
-  private startRound(resetGear: boolean): void {
+  protected startRound(resetGear: boolean): void {
+    if (this.human?.pilot) this.human = this.human.pilot;
+    for (const c of this.combatants) if (c.pilot) this.unpilot(c);
     this.phase = 'freeze';
     this.phaseEnd = this.now + this.freezeTime;
     this.liveStart = this.phaseEnd;
@@ -164,10 +243,10 @@ export class Match implements SimContext {
       this.team(team).forEach((c, i) => this.respawn(c, spawns[i % spawns.length].pos, spawns[i % spawns.length].yaw, resetGear));
     }
     const ts = this.team('T');
-    const carrier = ts[Math.floor(this.rng.next() * ts.length)];
-    carrier.arms.c4 = true;
+    const carrier = this.mode.bomb ? ts[Math.floor(this.rng.next() * ts.length)] : null;
+    if (carrier) carrier.arms.c4 = true;
     this.bomb = {
-      state: 'carried', carrier, pos: carrier.body.pos.clone(), site: null, plantedAt: 0, explodeAt: 0, planter: null, nextBeep: 0, droppedAt: 0,
+      state: 'carried', carrier, pos: carrier?.body.pos.clone() ?? new Vector3(0, -100, 0), site: null, plantedAt: 0, explodeAt: 0, planter: null, nextBeep: 0, droppedAt: 0,
     };
     this.bus.emit('roundStart', { round: this.round });
     this.director.onRoundStart();
@@ -176,12 +255,19 @@ export class Match implements SimContext {
   private respawn(c: Combatant, pos: Vector3, yaw: number, resetGear: boolean): void {
     const survived = c.alive && !resetGear;
     const old = c.arms;
-    c.arms = createArms(c.team);
+    c.arms = createArms(c.team, c.loadout);
     if (survived) {
       c.arms.primary = old.primary;
-      c.arms.secondary = old.secondary ?? freshGun(startPistol(c.team));
+      c.arms.secondary = old.secondary ?? freshGun(startPistol(c.team), c.loadout);
       c.arms.nades = old.nades;
-      for (const g of [c.arms.primary, c.arms.secondary]) if (g) Object.assign(g, freshGun(g.id));
+      c.arms.taser = old.taser;
+      for (const s of GUN_SLOTS) {
+        const g = c.arms[s];
+        if (g) {
+          g.ammo = GUNS[g.id].mag;
+          g.reserve = GUNS[g.id].reserve;
+        }
+      }
       c.arms.active = bestWeapon(c);
     } else {
       c.armor = 0;
@@ -191,7 +277,9 @@ export class Match implements SimContext {
     if (c.team === 'T') c.kit = false;
     c.arms.drawStart = this.now;
     c.arms.readyAt = this.now + 0.5;
+    this.modeGear(c);
     c.alive = true;
+    c.respawnAt = 0;
     c.hp = 100;
     c.body = createBody();
     c.body.pos.copy(pos);
@@ -200,12 +288,125 @@ export class Match implements SimContext {
     c.yaw = yaw;
     c.pitch = 0;
     c.damageFrom.clear();
+    c.receipts.length = 0;
     c.roundKills = 0;
     c.roundDamage = 0;
     c.flashUntil = 0;
     c.planting = 0;
     c.defusing = 0;
     c.spottedUntil = 0;
+  }
+
+  // --- tryby z odradzaniem -----------------------------------------------------
+
+  /** Wyposażenie narzucone przez tryb gry. */
+  private modeGear(c: Combatant): void {
+    const { id } = this.mode;
+    if (this.mode.freeBuy) c.money = MAX_MONEY;
+    if (id === 'armsrace') {
+      raceArms(c, this.now);
+      c.armor = 100;
+      c.helmet = true;
+    } else if (id === 'deathmatch') {
+      if (!c.human) c.wish = { primary: dmWeapon((l) => this.rng.pick(l as GunId[])), secondary: null };
+      if (c.wish.primary && GUNS[c.wish.primary].slot === 'secondary') c.wish = { primary: null, secondary: c.wish.primary };
+      dmArms(c, this.now);
+    } else if (id === 'training') {
+      if (c.human) {
+        dmArms(c, this.now);
+        this.refill(c);
+      } else {
+        c.arms.secondary = null;
+        c.arms.active = 'knife';
+      }
+      if (!c.human) c.armor = c.id % 2 ? 100 : 0;
+      c.helmet = c.armor > 0 && c.id % 4 > 1;
+    }
+  }
+
+  /** Najbezpieczniejszy punkt odrodzenia: daleko od wrogów i poza ich wzrokiem. */
+  private safeSpawn(c: Combatant): Spawn {
+    const list = this.mode.id === 'training' && c.human ? this.map.spawns[c.team] : this.map.respawns;
+    let best = list[0];
+    let bestScore = -Infinity;
+    for (const s of list) {
+      let score = this.rng.range(0, 9);
+      v2.copy(s.pos).setY(s.pos.y + 1.5);
+      for (const o of this.combatants) {
+        if (o === c || !o.alive) continue;
+        const d = o.body.pos.distanceTo(s.pos);
+        if (d < 1.2) score -= 500;
+        if (o.team === c.team || this.mode.id === 'training') continue;
+        score -= Math.max(0, 30 - d);
+        if (d < 45 && this.world.clear(eyePos(o, v1), v2, SOLID_SIGHT)) score -= 40;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  private updateRespawns(): void {
+    for (const c of this.combatants) {
+      if (c.alive || c.respawnAt === 0 || this.now < c.respawnAt) continue;
+      const s = this.safeSpawn(c);
+      this.respawn(c, s.pos, s.yaw, true);
+      this.bus.emit('respawn', { who: c });
+      this.director.onRespawn(c);
+    }
+  }
+
+  /** Strzelnica: amunicja i granaty się nie kończą. */
+  private refill(c: Combatant): void {
+    const a = c.arms;
+    for (const s of GUN_SLOTS) {
+      const g = a[s];
+      if (g) g.reserve = GUNS[g.id].reserve;
+    }
+    if (a.taser && a.taser.ammo === 0) a.taserAt = Math.min(a.taserAt, this.now + 1);
+    for (const n of NADE_ORDER) if (a.nades[n] === 0) a.nades[n] = 1;
+    c.hp = 100;
+  }
+
+  /** Punktacja trybów bez rund; zwraca true, gdy mecz się skończył. */
+  private scoreKill(victim: Combatant, attacker: Combatant | null, weapon: DamageInfo['weapon']): void {
+    const { mode } = this;
+    victim.respawnAt = this.now + mode.respawn;
+    if (!attacker || attacker === victim || attacker.team === victim.team) return;
+    if (mode.id === 'deathmatch') {
+      this.score[attacker.team]++;
+      if (mode.target && this.score[attacker.team] >= mode.target) this.finishMatch(attacker.team);
+    } else if (mode.id === 'armsrace') {
+      const need = raceWeapon(attacker.level);
+      if (weapon === 'knife' && need !== 'knife') {
+        // Nóż upokarza: ofiara traci poziom, a napastnik awansuje.
+        if (victim.level > 0) this.setLevel(victim, victim.level - 1);
+        this.setLevel(attacker, attacker.level + 1);
+      } else if (weapon === need) {
+        if (attacker.level >= LADDER.length - 1) {
+          this.lastEnd = { winner: attacker.team, reason: 'elimination', mvp: attacker };
+          attacker.level = LADDER.length;
+          this.finishMatch(attacker.team);
+        } else this.setLevel(attacker, attacker.level + 1);
+      }
+      for (const t of ['T', 'CT'] as Team[]) this.score[t] = Math.max(...this.team(t).map((c) => c.level));
+    }
+  }
+
+  private setLevel(c: Combatant, level: number): void {
+    const up = level > c.level;
+    c.level = level;
+    if (c.alive) raceArms(c, this.now);
+    this.bus.emit('level', { who: c, level, up });
+  }
+
+  private finishMatch(winner: Team | null): void {
+    this.winner = winner;
+    this.phase = 'matchEnd';
+    this.phaseEnd = Infinity;
+    this.bus.emit('matchEnd', { winner });
   }
 
   private endRound(winner: Team, reason: RoundEndReason): void {
@@ -222,6 +423,8 @@ export class Match implements SimContext {
       }
     }
     if (reason === 'defuse') mvp = this.bomb.carrier;
+    // Bot prowadzony przez gracza gra na jego konto.
+    mvp = mvp?.pilot ?? mvp;
     if (mvp) mvp.stats.mvps++;
     this.lossStreak = settleRound(this.combatants, winner, reason, this.wasPlanted, this.lossStreak);
     this.lastEnd = { winner, reason, mvp };
@@ -230,28 +433,26 @@ export class Match implements SimContext {
 
   private nextRound(): void {
     if (Math.max(this.score.T, this.score.CT) >= this.roundsToWin) {
-      this.winner = this.score.T > this.score.CT ? 'T' : 'CT';
-      this.phase = 'matchEnd';
-      this.phaseEnd = Infinity;
-      this.bus.emit('matchEnd', { winner: this.winner });
+      this.finishMatch(this.score.T > this.score.CT ? 'T' : 'CT');
       return;
     }
     const played = this.round;
     this.round++;
-    const regular = HALF * 2;
-    let swap = played === HALF;
+    const { half, otHalf } = this.mode;
+    const regular = half * 2;
+    let swap = played === half;
     let money = START_MONEY;
     if (played >= regular) {
       const ot = played - regular;
-      if (ot % (OT_HALF * 2) === 0) {
+      if (ot % (otHalf * 2) === 0) {
         // Remis po pełnej liczbie rund — kolejna dogrywka (bez zmiany stron na jej starcie).
-        this.otIndex++;
+        this.overtime++;
         money = OVERTIME_MONEY;
         this.resetGearAll(money);
         this.startRound(true);
         return;
       }
-      if (ot % OT_HALF === 0) {
+      if (ot % otHalf === 0) {
         swap = true;
         money = OVERTIME_MONEY;
       }
@@ -279,12 +480,16 @@ export class Match implements SimContext {
     if (this.now >= this.phaseEnd) {
       if (this.phase === 'freeze') {
         this.phase = 'live';
-        this.phaseEnd = this.now + ROUND_TIME;
+        this.phaseEnd = this.now + this.mode.roundTime;
         this.liveStart = this.now;
         this.bus.emit('roundLive', { round: this.round });
       } else if (this.phase === 'over') {
         this.nextRound();
         if (this.winner) return;
+      } else if (this.mode.respawn > 0) {
+        const { T, CT } = this.score;
+        this.finishMatch(T === CT ? null : T > CT ? 'T' : 'CT');
+        return;
       } else if (this.bomb.state !== 'planted') this.endRound('CT', 'time');
     }
 
@@ -295,24 +500,49 @@ export class Match implements SimContext {
     for (const c of this.combatants) {
       c.prevPos.copy(c.body.pos);
       c.prevHeight = c.body.height;
-      if (!c.alive) continue;
-      const cmd = c.human ? this.humanCmd : this.director.command(c, dt);
-      c.yaw = cmd.yaw;
-      c.pitch = cmd.pitch;
-      this.moveCombatant(c, cmd, dt, frozen);
-      updateWeapon(this, c, cmd, dt, frozen);
-      this.updateBombActions(c, cmd, dt);
-      if (cmd.use) this.tryPickup(c);
+      if (c.alive) this.act(c, dt, frozen);
+      else this.idle(c);
     }
-    // Jednorazowe żądania gracza zużywamy po jednym ticku.
-    this.humanCmd.select = null;
-    this.humanCmd.drop = false;
 
+    if (this.mode.respawn > 0) this.updateRespawns();
+    if (this.mode.id === 'training') for (const c of this.combatants) if (c.human && c.alive) this.refill(c);
     this.separate();
     this.grenades.update(this, dt);
     this.updateDrops(dt);
     this.updateBomb();
     this.checkElimination();
+  }
+
+  /** Tick martwego zawodnika. */
+  protected idle(_c: Combatant): void {}
+
+  /** Ruch i akcje jednego zawodnika w tym ticku. */
+  protected act(c: Combatant, dt: number, frozen: boolean): void {
+    if (!c.human) {
+      this.runCommand(c, this.director.command(c, dt), dt, frozen);
+      return;
+    }
+    this.runCommand(c, this.humanCmd, dt, frozen);
+    // Jednorazowe żądania gracza zużywamy po jednym ticku.
+    this.humanCmd.select = null;
+    this.humanCmd.drop = false;
+  }
+
+  /** Wykonuje jedną komendę. Ten sam kod liczy serwer i przewidujący klient. */
+  protected runCommand(c: Combatant, cmd: UserCmd, dt: number, frozen: boolean): void {
+    c.yaw = cmd.yaw;
+    c.pitch = cmd.pitch;
+    this.moveCombatant(c, cmd, dt, frozen);
+    // Upadek mógł zabić.
+    if (!c.alive) return;
+    updateWeapon(this, c, cmd, dt, frozen);
+    this.updateBombActions(c, cmd, dt);
+    if (cmd.use) this.tryPickup(c);
+  }
+
+  /** Czy zawodnik nadal trzyma klawisz użycia. */
+  protected usingNow(c: Combatant): boolean {
+    return c.human ? this.humanCmd.use : this.director.lastCommand(c).use;
   }
 
   private moveCombatant(c: Combatant, cmd: UserCmd, dt: number, frozen: boolean): void {
@@ -324,10 +554,11 @@ export class Match implements SimContext {
     const ev = this.movement.step(c.body, move, max, dt);
     if (ev.jumped) this.bus.emit('jump', { who: c });
     if (ev.landed > 2.2) {
+      landPenalty(c, ev.landed);
       this.bus.emit('land', { who: c, speed: ev.landed, mat: c.body.groundMat });
-      if (ev.landed > 13) {
+      if (ev.landed > SAFE_FALL) {
         this.damage(c, null, {
-          amount: (ev.landed - 13) * 9, group: 'legs', armorPen: 1, weapon: 'fall', dir: new Vector3(0, -1, 0),
+          amount: (ev.landed - SAFE_FALL) * 8.9, group: 'legs', armorPen: 1, weapon: 'fall', dir: new Vector3(0, -1, 0),
         });
       }
     }
@@ -345,37 +576,33 @@ export class Match implements SimContext {
   /** Miękkie rozpychanie postaci — nikt nie blokuje się na koledze w przejściu. */
   private separate(): void {
     const list = this.combatants;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) this.pushApart(list[i], list[j], true);
+  }
+
+  /** `both` = false: ustępuje tylko `p` (przewidywanie u klienta, gdzie inni są odtwarzani z serwera). */
+  protected pushApart(p: Combatant, q: Combatant, both: boolean): void {
+    if (!p.alive || !q.alive || Math.abs(p.body.pos.y - q.body.pos.y) > 1.3) return;
     const min = HULL_RADIUS * 2 - 0.06;
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      if (!p.alive) continue;
-      for (let j = i + 1; j < list.length; j++) {
-        const q = list[j];
-        if (!q.alive || Math.abs(p.body.pos.y - q.body.pos.y) > 1.3) continue;
-        let dx = q.body.pos.x - p.body.pos.x;
-        let dz = q.body.pos.z - p.body.pos.z;
-        const d = Math.hypot(dx, dz);
-        if (d >= min) continue;
-        if (d < 1e-4) {
-          dx = 1;
-          dz = 0;
-        } else {
-          dx /= d;
-          dz /= d;
-        }
-        const push = Math.min(0.05, (min - d) * 0.5);
-        this.movement.nudge(p.body, -dx * push, -dz * push);
-        this.movement.nudge(q.body, dx * push, dz * push);
-      }
+    let dx = q.body.pos.x - p.body.pos.x;
+    let dz = q.body.pos.z - p.body.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= min) return;
+    if (d < 1e-4) {
+      dx = 1;
+      dz = 0;
+    } else {
+      dx /= d;
+      dz /= d;
     }
+    const push = Math.min(0.05, (min - d) * 0.5);
+    this.movement.nudge(p.body, -dx * push, -dz * push);
+    if (both) this.movement.nudge(q.body, dx * push, dz * push);
   }
 
   // --- bomba ---------------------------------------------------------------
 
   siteAt(p: Vector3): SiteId | null {
-    if (inRect(this.map.sites.A, p.x, p.z)) return 'A';
-    if (inRect(this.map.sites.B, p.x, p.z)) return 'B';
-    return null;
+    return this.map.siteIds.find((s) => inRect(this.map.sites[s], p.x, p.z)) ?? null;
   }
 
   canPlant(c: Combatant): boolean {
@@ -418,21 +645,23 @@ export class Match implements SimContext {
     if (cmd.use && this.canDefuse(c)) {
       if (c.defusing === 0) this.bus.emit('defuseStart', { who: c });
       c.defusing += dt;
-      if (c.defusing >= this.defuseTime(c)) {
-        c.defusing = 0;
-        this.bomb.state = 'defused';
-        this.bomb.carrier = c;
-        c.stats.defuses++;
-        addMoney(c, DEFUSE_REWARD);
-        this.bus.emit('bombDefused', { who: c });
-        this.endRound('CT', 'defuse');
-      }
+      if (c.defusing >= this.defuseTime(c)) this.defused(c);
       return;
     }
     c.defusing = 0;
   }
 
-  private plant(c: Combatant): void {
+  protected defused(c: Combatant): void {
+    c.defusing = 0;
+    this.bomb.state = 'defused';
+    this.bomb.carrier = c;
+    c.stats.defuses++;
+    addMoney(c, DEFUSE_REWARD);
+    this.bus.emit('bombDefused', { who: c });
+    this.endRound('CT', 'defuse');
+  }
+
+  protected plant(c: Combatant): void {
     const site = this.siteAt(c.body.pos)!;
     c.planting = 0;
     c.arms.c4 = false;
@@ -496,6 +725,7 @@ export class Match implements SimContext {
   private explodeBomb(): void {
     const b = this.bomb;
     b.state = 'exploded';
+    this.grenades.blowSmoke(this, b.pos, 14);
     this.bus.emit('bombExploded', { pos: b.pos.clone() });
     this.bus.emit('explosion', { pos: b.pos.clone(), big: true });
     const over = this.phase === 'over';
@@ -535,6 +765,71 @@ export class Match implements SimContext {
     this.bus.emit('bombDropped', { pos: b.pos.clone() });
   }
 
+  // --- radio -------------------------------------------------------------------
+
+  private readonly orderAt = new Map<number, number>();
+  private readonly pointAt = new Map<number, number>();
+
+  /** Meldunek dla drużyny; `at` to miejsce, o którym mowa (domyślnie bez nazwy). */
+  radio(who: Combatant, line: RadioLine, at?: Vector3): void {
+    this.bus.emit('radio', { who, line, place: at ? calloutAt(this.map, at.x, at.z) : '' });
+  }
+
+  private mayTalk(who: Combatant, last: Map<number, number>, gap: number): boolean {
+    if (!who.alive || !who.human || this.now < (last.get(who.id) ?? 0)) return false;
+    last.set(who.id, this.now + gap);
+    return true;
+  }
+
+  /** Rozkaz gracza dla botów z jego drużyny. */
+  order(who: Combatant, order: RadioOrder): boolean {
+    if (!this.mayTalk(who, this.orderAt, 0.8)) return false;
+    this.radio(who, order);
+    if (order === 'drop') this.handOver(who);
+    else this.director.onOrder(who, order);
+    return true;
+  }
+
+  /** Znacznik w miejscu, na które patrzy gracz; boty traktują go jak meldunek o wrogu. */
+  point(who: Combatant): boolean {
+    if (!this.mayTalk(who, this.pointAt, 0.35)) return false;
+    eyePos(who, v1);
+    v2.copy(v1).addScaledVector(dirFromAngles(who.yaw, who.pitch, v2), 90);
+    this.world.raycast(v1, v2, SOLID_SIGHT, tr);
+    const pos = tr.end.clone();
+    let enemy = false;
+    for (const e of this.combatants) {
+      if (e.team === who.team || !e.alive || e.spottedUntil <= this.now) continue;
+      const d = v2.copy(e.body.pos).setY(e.body.pos.y + 1).sub(v1);
+      const len = d.length();
+      if (len > pos.distanceTo(v1) + 1 || Math.acos(Math.min(1, d.dot(dirFromAngles(who.yaw, who.pitch, new Vector3())) / len)) > 0.05) continue;
+      pos.copy(e.body.pos).setY(e.body.pos.y + 1.2);
+      enemy = true;
+      break;
+    }
+    this.bus.emit('point', { who, pos, enemy });
+    this.director.onPoint(who, pos, enemy);
+    return true;
+  }
+
+  /** Najbogatszy bot kupuje karabin i rzuca go proszącemu pod nogi. */
+  private handOver(who: Combatant): void {
+    const id: GunId = who.team === 'T' ? 'ak47' : 'm4a4';
+    const { price } = GUNS[id];
+    const rich = this.team(who.team)
+      .filter((c) => !c.human && c.alive && this.canBuy(c) && c.money >= price + (c.arms.primary ? 0 : price))
+      .sort((a, b) => b.money - a.money)[0];
+    if (!rich || !this.canBuy(who)) {
+      const any = this.team(who.team).find((c) => !c.human && c.alive);
+      if (any) this.radio(any, 'negative');
+      return;
+    }
+    rich.money -= price;
+    // Rzut od darczyńcy, ale zawsze pod nogi proszącego: przez tłok na spawnie broń nie może przepaść.
+    this.dropGun(who, freshGun(id, rich.loadout));
+    this.radio(rich, 'roger');
+  }
+
   // --- broń na ziemi ---------------------------------------------------------
 
   dropGun(c: Combatant, gun: GunState): void {
@@ -552,7 +847,7 @@ export class Match implements SimContext {
     this.drops.push(d);
   }
 
-  private updateDrops(dt: number): void {
+  protected updateDrops(dt: number): void {
     for (const d of this.drops) {
       if (d.resting) continue;
       d.vel.y -= 14 * dt;
@@ -597,7 +892,7 @@ export class Match implements SimContext {
   }
 
   private useHeld = new Set<number>();
-  private tryPickup(c: Combatant): void {
+  protected tryPickup(c: Combatant): void {
     if (this.useHeld.has(c.id) || c.planting > 0 || c.defusing > 0) return;
     this.useHeld.add(c.id);
     const i = this.dropInReach(c);
@@ -617,6 +912,7 @@ export class Match implements SimContext {
     const slot = GUNS[d.gun.id].slot;
     c.arms[slot] = d.gun;
     this.bus.emit('pickup', { who: c, weapon: d.gun.id });
+    if (slot === 'taser') return;
     const act = c.arms.active;
     const upgrade = slot === 'primary' || !isGun(act);
     if ((!isGun(act) && act !== 'knife' && act !== 'c4') || c.planting > 0) return;
@@ -626,9 +922,12 @@ export class Match implements SimContext {
   // --- zakupy ----------------------------------------------------------------
 
   inBuyZone(c: Combatant): boolean {
+    if (this.mode.freeBuy) return true;
     return inRect(this.map.buyZones[c.team], c.body.pos.x, c.body.pos.z);
   }
   get buyTimeLeft(): number {
+    if (this.mode.id === 'armsrace') return 0;
+    if (this.mode.freeBuy) return this.phase === 'freeze' || this.phase === 'live' ? Infinity : 0;
     if (this.phase === 'freeze') return this.phaseEnd - this.now + BUY_TIME;
     if (this.phase === 'live') return Math.max(0, this.liveStart + BUY_TIME - this.now);
     return 0;
@@ -640,15 +939,29 @@ export class Match implements SimContext {
     if (!this.canBuy(c) || denyReason(c, id)) return false;
     const { ok, replaced } = purchase(c, id);
     if (!ok) return false;
-    if (replaced) this.dropGun(c, replaced);
+    if (replaced && !this.mode.freeBuy) this.dropGun(c, replaced);
+    if (this.mode.freeBuy) {
+      c.money = MAX_MONEY;
+      if (isGun(id) && GUNS[id].slot !== 'taser') c.wish[GUNS[id].slot as 'primary' | 'secondary'] = id;
+    }
     if (isGun(id)) {
       const act = c.arms.active;
-      if (GUNS[id].slot === 'primary' || act !== c.arms.primary?.id) {
+      if (GUNS[id].slot === 'primary' || (GUNS[id].slot === 'secondary' && act !== c.arms.primary?.id)) {
         c.arms.active = 'knife';
         switchTo(this, c, id);
       }
     }
     this.bus.emit('buy', { who: c, item: id });
+    return true;
+  }
+
+  /** Zwrot nieużywanej rzeczy kupionej w tej rundzie. */
+  refund(c: Combatant, id: ItemId): boolean {
+    if (this.mode.freeBuy || !this.canBuy(c) || !refund(c, id)) return false;
+    if (!ownedWeapons(c.arms).includes(c.arms.active)) {
+      c.arms.active = 'knife';
+      switchTo(this, c, bestWeapon(c));
+    }
     return true;
   }
 
@@ -675,11 +988,11 @@ export class Match implements SimContext {
     const dealt = Math.min(victim.hp, dmg);
     victim.hp -= dealt;
     if (attacker && attacker !== victim) {
-      attacker.stats.damage += dealt;
+      (attacker.pilot ?? attacker).stats.damage += dealt;
       attacker.roundDamage += dealt;
       victim.damageFrom.set(attacker.id, (victim.damageFrom.get(attacker.id) ?? 0) + dealt);
     }
-    if (info.weapon !== 'fall') victim.body.velModifier = Math.min(victim.body.velModifier, dmg > 40 ? 0.45 : 0.62);
+    if (info.tag !== undefined) victim.body.velModifier = Math.min(victim.body.velModifier, info.tag);
     this.bus.emit('hurt', { victim, attacker, damage: dealt, group: info.group, armorHit, weapon: info.weapon });
     this.director.onHurt(victim, attacker);
     if (victim.hp <= 0) this.kill(victim, attacker, info);
@@ -699,18 +1012,23 @@ export class Match implements SimContext {
     if (assist) assist.stats.assists++;
     if (attacker && attacker !== victim) {
       if (attacker.team !== victim.team) {
-        attacker.stats.kills++;
+        const credit = attacker.pilot ?? attacker;
+        credit.stats.kills++;
         attacker.roundKills++;
-        if (info.group === 'head') attacker.stats.headshots++;
+        if (info.group === 'head') credit.stats.headshots++;
         const w = info.weapon;
         addMoney(attacker, w === 'knife' ? 1500 : w !== 'bomb' && w !== 'fall' && isGun(w) ? GUNS[w].killReward : 300);
+        if (attacker.team === 'CT') for (const c of this.team('CT')) addMoney(c, CT_TEAM_REWARD);
       } else attacker.stats.kills--;
     }
     const a = victim.arms;
-    if (a.primary) this.dropGun(victim, a.primary);
+    if (this.mode.respawn > 0) {
+      // Bez zbierania z ziemi: każdy wraca z własną bronią, a mapa nie zarasta złomem.
+    } else if (a.primary) this.dropGun(victim, a.primary);
     else if (a.secondary && a.secondary.id !== startPistol(victim.team)) this.dropGun(victim, a.secondary);
     a.primary = null;
     a.secondary = null;
+    a.taser = null;
     a.zoom = 0;
     this.dropBomb(victim);
     victim.kit = false;
@@ -723,15 +1041,15 @@ export class Match implements SimContext {
       dir: info.dir,
     });
     this.director.onKill(victim, attacker);
+    if (this.mode.respawn > 0) this.scoreKill(victim, attacker, info.weapon);
   }
 
   private checkElimination(): void {
     for (const id of this.useHeld) {
       const c = this.combatants[id];
-      const held = c.human ? this.humanCmd.use : this.director.lastCommand(c).use;
-      if (!held || !c.alive) this.useHeld.delete(id);
+      if (!this.usingNow(c) || !c.alive) this.useHeld.delete(id);
     }
-    if (this.phase !== 'live') return;
+    if (this.phase !== 'live' || this.mode.respawn > 0) return;
     const t = this.aliveCount('T');
     const ct = this.aliveCount('CT');
     const planted = this.bomb.state === 'planted';

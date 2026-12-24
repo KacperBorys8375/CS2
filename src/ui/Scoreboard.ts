@@ -1,64 +1,116 @@
-/** Tabela wyników pod TAB oraz historia rund. */
+/** Tabela wyników pod TAB, oś rund i ranking — wspólne z pauzą i ekranem końca meczu. */
 import type { Team } from '../map/MapData';
 import type { Combatant } from '../state/Combatant';
-import { HALF, type Match } from '../state/Match';
-import { ICON, el, svg } from './dom';
-import { TEAM_NAME } from './Hud';
+import type { Match } from '../state/Match';
+import { TEAM_NAME, avatar, emblem, playerColor } from './Avatar';
+import { ICON, el, setClass, svg } from './dom';
+import { REASON, REASON_ICON } from './Hud';
+
+const REFRESH_MS = 250;
 
 export function rankOf(list: Combatant[]): Combatant[] {
   return [...list].sort((a, b) => b.stats.kills - a.stats.kills || b.stats.damage - a.stats.damage || a.stats.deaths - b.stats.deaths);
 }
 
-export function teamTable(match: Match, team: Team, rounds: number, showMoney: boolean): HTMLElement {
+/** Liczba rund, przez którą dzieli się obrażenia (bieżąca liczy się od startu). */
+export function roundsPlayed(match: Match): number {
+  return match.history.length + (match.phase === 'live' ? 1 : 0);
+}
+
+export function adr(c: Combatant, rounds: number): number {
+  return rounds > 0 ? Math.round(c.stats.damage / rounds) : 0;
+}
+
+export function hsRate(c: Combatant): string {
+  return c.stats.kills > 0 ? `${Math.min(100, Math.round((c.stats.headshots / c.stats.kills) * 100))}%` : '–';
+}
+
+/** Wiersze jednej drużyny. `own` odsłania pieniądze, bombę i zestaw. */
+export function teamTable(match: Match, team: Team, own: boolean, final = false): HTMLElement {
+  const rounds = roundsPlayed(match);
+  const online = match.combatants.some((c) => c.ping !== undefined);
+  // Bez rund nie ma średniej na rundę ani gwiazdek; wyścig zbrojeń pokazuje za to poziom.
+  const endless = match.mode.respawn > 0;
+  const race = match.mode.id === 'armsrace';
+  const cash = !final && !match.mode.freeBuy && !race;
+  const cell = (v: string, cls = ''): HTMLElement => el('td', cls, v);
   const body = el('tbody');
   for (const c of rankOf(match.team(team))) {
     const s = c.stats;
-    const cell = (v: string, cls = ''): HTMLElement => el('td', cls, v);
-    const name = el('td', 'name', c.alive ? '' : svg(ICON.skull), c.arms.c4 && showMoney ? svg(ICON.bomb) : '', c.name);
-    const row = el('tr', `${c.human ? 'me ' : ''}${c.alive ? '' : 'dead'}`, name, cell(showMoney ? `$${c.money}` : '—', 'dim'), cell(String(s.kills), 'k'), cell(String(s.deaths)), cell(String(s.assists)),
-      cell(s.kills > 0 ? `${Math.round((s.headshots / s.kills) * 100)}%` : '—', 'dim'), cell(rounds > 0 ? String(Math.round(s.damage / rounds)) : '—'), cell(s.mvps ? `★${s.mvps}` : '', 'mvp'));
+    const dead = !c.alive && !final;
+    const stars = s.mvps > 0 ? el('td', 'mvp', svg(ICON.star), String(s.mvps)) : cell('', 'mvp');
+    const name = el('td', 'name', el('div', '', avatar(c), el('span', 'nick', c.name), dead && svg(ICON.skull), own && c.arms.c4 && svg(ICON.bomb, 'ico c4'), own && c.kit && svg(ICON.kit)));
+    const row = el('tr', `${c === match.me ? 'me ' : ''}${dead ? 'dead' : ''}`, name,
+      ...(cash ? [cell(own ? `$${c.money}` : '', 'cash')] : []), ...(race ? [cell(String(c.level + 1), 'k')] : []),
+      cell(String(s.kills), 'k'), cell(String(s.deaths)), cell(String(s.assists)), cell(hsRate(c)), ...(endless ? [cell(String(Math.round(s.damage)))] : [cell(String(adr(c, rounds))), stars]), ...(online ? [cell(c.human ? `${c.ping ?? 0}` : 'BOT', c.human ? 'ping' : 'ping bot')] : []));
+    if (own && !final) row.style.setProperty('--pc', playerColor(c));
     body.append(row);
   }
-  const head = el('tr', '', el('th', 'name', TEAM_NAME[team]), ...['Kasa', 'Z', 'Ś', 'A', 'HS', 'ADR', 'MVP'].map((h) => el('th', '', h)));
-  return el('table', `team-table ${team.toLowerCase()}`, el('thead', '', head), body);
+  const heads: [string, string][] = [['Z', 'Zabójstwa'], ['Ś', 'Śmierci'], ['A', 'Asysty'], ['HS%', 'Zabójstwa w głowę'], ...(endless ? [['OBR', 'Zadane obrażenia'] as [string, string]] : [['ADR', 'Średnie obrażenia na rundę'], ['MVP', 'Gwiazdki za rundy']] as [string, string][])];
+  if (race) heads.unshift(['Poziom', 'Poziom wyścigu zbrojeń']);
+  if (online) heads.push(['PING', 'Opóźnienie w milisekundach']);
+  if (cash) heads.unshift([own ? 'Kasa' : '', '']);
+  const alive = match.aliveCount(team);
+  const head = el('tr', '', el('th', 'name', TEAM_NAME[team], !final && el('small', '', `${alive} / ${match.team(team).length} żywych`)), ...heads.map(([h, t]) => {
+    const th = el('th', '', h);
+    if (t) th.title = t;
+    return th;
+  }));
+  return el('table', `team-table ${team.toLowerCase()}${final ? ' final' : ''}`, el('thead', '', head), body);
 }
 
-export function historyStrip(match: Match): HTMLElement {
+/** Oś rund: ikona powodu w rzędzie zwycięzcy, przerwa w połowie i przed dogrywkami. */
+export function historyStrip(match: Match, final = false): HTMLElement {
+  const played = match.history.length;
+  const { half, otHalf } = match.mode;
+  const regular = half * 2;
+  const total = played < regular || !otHalf ? regular : Math.max(regular, Math.ceil((played - regular) / otHalf) * otHalf + regular);
   const strip = el('div', 'history');
-  const icon = { elimination: ICON.skull, bomb: ICON.bomb, defuse: ICON.kit, time: ICON.clock };
-  const total = Math.max(HALF * 2, match.history.length);
   for (let i = 0; i < total; i++) {
+    if (i > 0 && (i < regular ? i === half : (i - regular) % otHalf === 0)) strip.append(el('div', 'half'));
     const h = match.history[i];
     // Kolor według obecnych barw drużyny, która wygrała tę rundę.
     const w = h ? (h.swapped ? (h.winner === 'T' ? 'CT' : 'T') : h.winner) : null;
-    const cell = el('div', `r ${w ? w.toLowerCase() : ''}`, h ? svg(icon[h.reason]) : el('small', '', String(i + 1)));
-    if (i === HALF) strip.append(el('div', 'half'));
+    const now = !final && i === match.round - 1 && !h;
+    const mark = (t: Team): HTMLElement => (h && w === t ? svg(REASON_ICON[h.reason], `ico ${t.toLowerCase()}`) : el('i', h ? 'lost' : ''));
+    const cell = el('div', `r${now ? ' now' : ''}`, mark('CT'), el('small', '', String(i + 1)), mark('T'));
+    if (h) cell.title = `Runda ${i + 1}: ${REASON[h.reason]}`;
     strip.append(cell);
   }
   return strip;
 }
 
+/** Treść tabeli: drużyny z wynikami po bokach i oś rund pośrodku. */
+export function boardBody(match: Match, final = false): HTMLElement {
+  const my = match.human?.team;
+  const side = (t: Team): HTMLElement =>
+    el('div', `side ${t.toLowerCase()}`, el('div', 'side-score', emblem(t), el('b', '', String(match.score[t]))), teamTable(match, t, !my || my === t, final));
+  return el('div', 'board-body', side('CT'), match.mode.respawn > 0 ? el('div', 'board-gap') : historyStrip(match, final), side('T'));
+}
+
 export class Scoreboard {
   readonly root = el('div', 'board');
   private next = 0;
+  private key = '';
 
   update(match: Match | null, on: boolean): void {
-    this.root.classList.toggle('on', on && match !== null);
+    setClass(this.root, 'on', on && match !== null);
     if (!on || !match) {
       this.next = 0;
+      this.key = '';
       return;
     }
     const t = performance.now();
     if (t < this.next) return;
-    this.next = t + 250;
-    const rounds = match.history.length + (match.phase === 'live' || match.phase === 'freeze' ? 1 : 0);
-    const my = match.human?.team;
+    this.next = t + REFRESH_MS;
+    let key = `${match.round}${match.phase}${match.history.length}`;
+    for (const c of match.combatants) key += `|${c.alive ? 1 : 0}${c.money}.${c.stats.kills}.${c.stats.assists}.${c.stats.damage}.${c.arms.c4 ? 1 : 0}${c.kit ? 1 : 0}${c.name}${c.ping ?? ''}`;
+    if (key === this.key) return;
+    this.key = key;
     this.root.replaceChildren(
       el('div', 'board-panel',
-        el('header', '', el('span', 'dim', `de_piaskowiec · MR${HALF}`), el('div', 'big', el('b', 't', String(match.score.T)), el('i', '', ':'), el('b', 'ct', String(match.score.CT))), el('span', 'dim', `Runda ${match.round}`)),
-        teamTable(match, 'CT', rounds, !my || my === 'CT'),
-        historyStrip(match),
-        teamTable(match, 'T', rounds, !my || my === 'T')),
+        el('header', '', el('b', '', match.map.name), el('span', '', match.mode.respawn > 0 ? match.mode.name : `${match.mode.name} · do ${match.roundsToWin} wygranych`), !match.mode.respawn && el('span', 'right', `Runda ${match.round}`)),
+        boardBody(match)),
     );
   }
 }

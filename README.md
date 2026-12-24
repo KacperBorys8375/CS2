@@ -1,26 +1,61 @@
 # PIASKOWIEC
 
-Taktyczny FPS 5 na 5 w przeglądarce w stylu Counter-Strike: Bomb Defusal, pierwsi do 13 rund, ekonomia, 8 broni palnych, nóż, granaty i boty na czterech poziomach. TypeScript, Vite, Three.js. Modele, tekstury i dźwięki powstają w kodzie — w repo nie ma żadnych plików graficznych ani audio.
+Taktyczny FPS w przeglądarce w stylu Counter-Strike 2: sześć trybów, dwie mapy, 35 broni palnych, 18 noży, pięć rodzajów granatów, skiny, boty na czterech poziomach i gra przez sieć. TypeScript, Vite, Three.js. Modele, tekstury i dźwięki powstają w kodzie — w repo nie ma żadnych plików graficznych ani audio.
 
 ## Uruchomienie
 
-Wymagany Node.js 20 lub nowszy.
+Wymagany Node.js 22.12 lub nowszy.
 
 ```powershell
 npm install
+```
+
+```powershell
 npm run dev
 ```
 
 Gra otwiera się pod adresem http://localhost:5173. Najlepiej działa w Chrome lub Edge.
 
-Wersja produkcyjna:
+Wersja produkcyjna z serwerem gry sieciowej, pod adresem http://localhost:8080:
 
 ```powershell
 npm run build
-npm run preview
 ```
 
-Katalog `dist` to statyczne pliki — można je wystawić na dowolnym serwerze, także w podkatalogu.
+```powershell
+npm start
+```
+
+Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to statyczne pliki: na zwykłym serwerze WWW działa gra z botami, a multiplayer wymaga `npm start`.
+
+## Tryby
+
+| Tryb | Zasady |
+| --- | --- |
+| Klasyczny 5 na 5 | Bomba, ekonomia, pierwsi do 13 rund, dogrywka |
+| Skrzydłowi 2 na 2 | Arena z jednym bombsite'em, do 9 rund |
+| Pojedynek 1 na 1 | Ty przeciw jednemu botowi na arenie, do 9 rund |
+| Deathmatch | 10 minut, odradzanie, każda broń za darmo |
+| Wyścig zbrojeń | Każdy frag daje następną broń, wygrywa zabójstwo nożem |
+| Strzelnica | Nieskończona amunicja, ślady serii, tor lotu granatów, gotowe rzuty |
+
+**Przejmowanie botów:** po śmierci oglądasz kolegów. Klawisz E przejmuje oglądanego bota do końca rundy; zabójstwa idą na Twoje konto.
+
+**Rozkazy:** klawisz Z otwiera listę (za mną, atak na A lub B, trzymać pozycję, rozejść się, rzuć broń), a środkowy przycisk myszy pokazuje drużynie miejsce.
+
+**Profil i ekwipunek:** poziom, statystyki, osiągnięcia, celownik, noże, rękawice i skiny (ze stanem, ułożeniem wzoru i licznikiem zabójstw, w trzech zestawach) zapisują się w przeglądarce. Są tylko ozdobą, nie dają przewagi.
+
+## Multiplayer
+
+1. Jedna osoba uruchamia `npm start` (albo `npm run dev -- --host`).
+2. W menu wybiera **MULTIPLAYER**, zakłada pokój i wysyła link znajomym.
+3. Link prowadzi prosto do pokoju. Można też wpisać kod albo wybrać pokój z listy. Dołączyć da się w trakcie meczu.
+
+Pokój ma wybór trybu i mapy (wszystkie poza strzelnicą). Do 10 graczy i kilku obserwatorów, wolne miejsca zajmują boty. Po odświeżeniu strony gracz wraca na swoje miejsce.
+
+- **Sieć lokalna:** zapora Windows pyta przy pierwszym uruchomieniu, czy przepuścić Node.js. Trzeba się zgodzić dla sieci prywatnej.
+- **Internet:** potrzebny jest serwer z publicznym adresem albo przekierowanie portu. Za reverse proxy trzeba przepuścić WebSocket pod ścieżką `/mp`.
+- **Oszukiwanie:** o ruchu, trafieniach i pieniądzach decyduje serwer, ale pozycje wszystkich graczy trafiają do każdej przeglądarki. Zmodyfikowany klient mógłby więc pokazać wrogów za ścianą.
 
 ## Sterowanie
 
@@ -28,16 +63,20 @@ Katalog `dist` to statyczne pliki — można je wystawić na dowolnym serwerze, 
 | --- | --- |
 | W A S D, mysz | Ruch i rozglądanie |
 | Shift | Cichy chód |
-| Ctrl lub C | Kucanie |
+| C lub Ctrl | Kucanie |
 | Spacja | Skok |
 | LPM | Strzał, cięcie nożem, rzut granatem |
-| PPM | Luneta AWP, pchnięcie nożem, podrzut granatu |
-| 1 2 3 4 5 | Broń główna, pistolet, nóż, granaty, bomba |
+| PPM | Luneta, tryb serii (Glock, FAMAS), pchnięcie nożem, podrzut granatu |
+| 1 2 3 4 5 | Broń główna, pistolet, nóż i Zeus, granaty, bomba |
+| 6 7 8 9 0 | Granat HE, flash, dymny, zapalający, pozorujący |
 | Q, kółko | Poprzednia broń, przewijanie |
-| R, G | Przeładowanie, wyrzucenie broni |
-| E | Podłożenie lub rozbrojenie bomby, podniesienie broni |
-| B | Sklep (cyfry wybierają kategorię i przedmiot, F kupuje zestaw) |
+| R, G, F | Przeładowanie, wyrzucenie broni, obejrzenie broni |
+| E | Podłożenie lub rozbrojenie bomby, podniesienie broni, po śmierci przejęcie bota |
+| Z, środkowy przycisk | Rozkazy dla botów, wskazanie miejsca drużynie |
+| B | Sklep: cyfry wybierają kategorię i przedmiot, F kupuje zestaw, R powtarza zakup, PPM zwraca |
+| Y, U | Czat do wszystkich, czat do drużyny (gra sieciowa) |
 | Tab, Esc | Tabela wyników, pauza |
+| N, H, X | Strzelnica: następny rzut, czyszczenie śladów, cele stoją lub chodzą |
 
 Ctrl+W zamyka kartę przeglądarki. W trybie pełnoekranowym gra blokuje ten skrót, a poza nim kucaj klawiszem C.
 
@@ -51,6 +90,15 @@ npm test
 npm run e2e
 ```
 
-`npm test` sprawdza ruch, broń, granaty, rundy, ekonomię, mapę, dźwięk i mecze botów. `npm run e2e` wymaga działającego `npm run dev` i przechodzi grę w Chrome lub Edge bez okna: menu, sklep, strzał, pauza, pomiar FPS.
+`npm test` sprawdza ruch, broń, granaty, rundy, ekonomię, mapę, dźwięk, postacie, mecze botów i sieć. `npm run e2e` wymaga działającego `npm run dev` i przechodzi grę w Chrome lub Edge bez okna: menu, sklep, strzał, pauza, pomiar FPS.
 
-`npm run sim -- hard 1,2,3` rozgrywa całe mecze botów bez grafiki i drukuje statystyki balansu.
+| Polecenie | Do czego służy |
+| --- | --- |
+| `npm run sim -- hard 1,2,3 24 wingman arena` | Całe mecze botów bez grafiki i statystyki balansu: poziom, ziarna, a opcjonalnie rundy (albo sekundy), tryb i mapa |
+| `npx tsx tools/lineups.ts arena` | Dobiera kąty rzutów do nauki i sprawdza granaty botów po zmianach mapy |
+| `node tools/e2e-modes.mjs` | Każdy tryb uruchomiony w przeglądarce, przejęcie bota, strzał z każdej broni, profil |
+| `node tools/e2e-net.mjs` | Dwóch graczy w dwóch kartach: pokój, link, ruch, strzały, czat, powrót po odświeżeniu |
+| `node tools/e2e-net-modes.mjs` | Dwóch graczy w każdym trybie sieciowym i na obu mapach |
+| `npx tsx tools/net-load.ts 10` | Obciążenie serwera przez podaną liczbę pokoi |
+| `node tools/shots.mjs katalog` | Seria zrzutów z ustalonych miejsc do porównywania wyglądu |
+| `node tools/bake-hands.mjs` | Ponowne ułożenie dłoni po zmianie kształtu broni |

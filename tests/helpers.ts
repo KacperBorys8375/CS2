@@ -5,7 +5,7 @@ import { NavGrid } from '../src/map/NavGrid';
 import { Match, type MatchConfig } from '../src/state/Match';
 import { createCmd, eyePos, freshGun, type Combatant, type UserCmd } from '../src/state/Combatant';
 import { headPos } from '../src/weapons/Ballistics';
-import type { GunId } from '../src/weapons/WeaponDefs';
+import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
 
 export const DT = 1 / 64;
 export const map = buildMap();
@@ -45,8 +45,7 @@ export function place(c: Combatant, x: number, z: number, yaw = 0, y = 0): void 
 export function arm(m: Match, c: Combatant, id: GunId): void {
   const g = freshGun(id);
   c.arms.primary = null;
-  if (['glock', 'usp', 'deagle'].includes(id)) c.arms.secondary = g;
-  else c.arms.primary = g;
+  c.arms[GUNS[id].slot] = g;
   Object.assign(c.arms, { active: id, readyAt: m.now, nextAttack: m.now, recoilIndex: 0, inaccFire: 0, zoom: 0, triggerHeld: false });
 }
 

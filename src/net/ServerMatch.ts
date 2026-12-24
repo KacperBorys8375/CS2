@@ -1,0 +1,322 @@
+/** Mecz na serwerze: komendy wielu graczy, cofanie przeciwników do chwili strzału i migawki stanu dla klientów. */
+import { Rng, lerp, wrapAngle } from '../engine/math';
+import type { MapDef } from '../map/MapData';
+import type { NavGrid } from '../map/NavGrid';
+import { createCmd, type Combatant, type UserCmd } from '../state/Combatant';
+import type { ItemId } from '../state/Economy';
+import { Match, type MatchConfig } from '../state/Match';
+import { Writer } from './bytes';
+import { PUBLIC, SELF, sample, writeDelta } from './fields';
+import {
+  EVENT_NAMES, MSG_SNAP, PREDICTED, SNAP_EVERY, TICK, cmdSeed, writeDrops, writeEvent, writeProjectiles, writeWorld, writeZones, type NetCmd,
+} from './wire';
+
+/** Tyle ticków komend może czekać; nadmiar oznacza zerwane łącze albo próbę przyspieszenia. */
+const QUEUE_MAX = 48;
+/** Powyżej tylu oczekujących komend serwer wykonuje po dwie na tick, żeby zjeść opóźnienie. */
+const QUEUE_CATCH_UP = 5;
+/** Ile ticków zaległości wolno odrobić po przestoju łącza. */
+const CREDIT_MAX = 32;
+/** Po tylu tickach bez komend postać nie wisi w powietrzu, tylko stoi bezczynnie. */
+const STARVE_IDLE = 16;
+const HISTORY = 40;
+/** Najdalsze cofnięcie przeciwników (s). */
+const MAX_REWIND = 0.4;
+
+interface Pilot {
+  c: Combatant;
+  queue: NetCmd[];
+  last: UserCmd;
+  ack: number;
+  credit: number;
+  starved: number;
+  /** Najmniejszy zapas komend w bieżącym oknie — klient dostraja do niego swój zegar. */
+  low: number;
+  lowPrev: number;
+}
+
+interface Past {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  height: number;
+  duck: number;
+  yaw: number;
+  alive: boolean;
+}
+
+interface Recorded {
+  bytes: Uint8Array;
+  /** Zawodnik, którego komenda wywołała zdarzenie; -1 = nikt. */
+  actor: number;
+  predicted: boolean;
+}
+
+/** Co dany klient już wie — baza kompresji różnicowej. */
+export interface ClientView {
+  id: number | null;
+  pub: Float64Array;
+  self: Float64Array;
+  blobs: (Uint8Array | null)[];
+}
+
+const BLOBS = [writeWorld, writeDrops, writeProjectiles, writeZones] as const;
+
+export class ServerMatch extends Match {
+  override readonly step = TICK;
+  private readonly pilots = new Map<number, Pilot>();
+  private readonly past: Past[][];
+  private actor = -1;
+  private events: Recorded[] = [];
+  private readonly scratch = new Writer();
+  private readonly out = new Writer();
+  private readonly pub: Float64Array;
+  private readonly own = new Float64Array(SELF.length);
+  private ticks = 0;
+  private readonly cmdRng = new Rng(1);
+
+  constructor(map: MapDef, nav: NavGrid, config: Omit<MatchConfig, 'playerTeam' | 'playerName'>) {
+    super(map, nav, { ...config, playerTeam: null, playerName: '' });
+    this.pub = new Float64Array(this.combatants.length * PUBLIC.length);
+    this.past = this.combatants.map(() => []);
+    for (const type of EVENT_NAMES) {
+      this.bus.on(type, (e) => {
+        this.scratch.reset();
+        writeEvent(this.scratch, type, e);
+        this.events.push({ bytes: this.scratch.done(), actor: this.actor, predicted: PREDICTED.has(type) });
+      });
+    }
+  }
+
+  // --- gracze ------------------------------------------------------------------
+
+  join(c: Combatant, name: string): void {
+    this.seatHuman(c, name);
+    this.pilots.set(c.id, { c, queue: [], last: { ...createCmd(), yaw: c.yaw }, ack: 0, credit: 4, starved: 0, low: 9, lowPrev: 1 });
+  }
+
+  /** Zwalnia miejsce gracza i oddaje je botom; zwraca jego własnego zawodnika. */
+  leave(c: Combatant): Combatant {
+    const own = c.pilot ?? c;
+    if (c.pilot) this.unpilot(c);
+    this.pilots.delete(own.id);
+    if (own.human) this.seatBot(own);
+    return own;
+  }
+
+  /** Gracz prowadzi odtąd inne ciało: przejął bota albo wraca do siebie. */
+  onBody: (from: number, to: number) => void = () => {};
+
+  private movePilot(from: Combatant, to: Combatant): void {
+    const p = this.pilots.get(from.id);
+    if (!p) return;
+    this.pilots.delete(from.id);
+    p.c = to;
+    p.queue.length = 0;
+    p.last = { ...createCmd(), yaw: to.yaw, pitch: to.pitch };
+    this.pilots.set(to.id, p);
+    this.onBody(from.id, to.id);
+  }
+
+  protected override possess(who: Combatant, bot: Combatant): void {
+    const own = who.pilot ?? who;
+    super.possess(who, bot);
+    this.movePilot(own, bot);
+  }
+
+  protected override unpilot(body: Combatant): void {
+    const own = body.pilot!;
+    super.unpilot(body);
+    this.movePilot(body, own);
+  }
+
+  /** Prośba gracza prowadzącego `from` o ciało bota. */
+  requestBody(from: Combatant, id: number): boolean {
+    const bot = this.combatants[id];
+    if (!bot || !this.pilots.has(from.id) || !this.canTakeOver(from, bot)) return false;
+    this.possess(from, bot);
+    return true;
+  }
+
+  push(id: number, cmd: NetCmd): void {
+    const p = this.pilots.get(id);
+    if (!p || cmd.body !== id) return;
+    const newest = p.queue.length ? p.queue[p.queue.length - 1].seq : p.ack;
+    if (cmd.seq <= newest) return;
+    p.queue.push(cmd);
+    if (p.queue.length > QUEUE_MAX) {
+      // Zaległości nie do odrobienia: porzucamy najstarsze, klient dostanie poprawkę pozycji.
+      p.ack = p.queue.splice(0, p.queue.length - QUEUE_CATCH_UP).at(-1)!.seq;
+    }
+  }
+
+  protected override usingNow(c: Combatant): boolean {
+    return this.pilots.get(c.id)?.last.use ?? super.usingNow(c);
+  }
+
+  /** Ile komend wykonać w tym ticku. Średnio nie więcej niż jedna na tick, więc nie da się przyspieszyć. */
+  private take(p: Pilot): number {
+    p.credit = Math.min(CREDIT_MAX, p.credit + 1);
+    const n = Math.min(p.queue.length > QUEUE_CATCH_UP ? 2 : 1, p.queue.length, p.credit);
+    p.credit -= n;
+    return n;
+  }
+
+  private settle(p: Pilot, n: number): void {
+    p.starved = n ? 0 : p.starved + 1;
+    p.low = Math.min(p.low, n ? p.queue.length : 0);
+    if (this.ticks % 32 === 0) {
+      p.lowPrev = p.low;
+      p.low = 9;
+    }
+  }
+
+  protected override act(c: Combatant, dt: number, frozen: boolean): void {
+    const p = this.pilots.get(c.id);
+    if (!p) {
+      super.act(c, dt, frozen);
+      return;
+    }
+    const n = this.take(p);
+    this.actor = c.id;
+    for (let i = 0; i < n && c.alive; i++) {
+      const net = p.queue.shift()!;
+      p.ack = net.seq;
+      p.last = net.cmd;
+      for (const id of net.buys) this.buy(c, id as ItemId);
+      this.execute(c, net, dt, frozen);
+    }
+    this.actor = -1;
+    this.settle(p, n);
+    if (!n && p.starved > STARVE_IDLE && c.alive) {
+      this.runCommand(c, { ...createCmd(), yaw: c.yaw, pitch: c.pitch, crouch: p.last.crouch }, dt, frozen);
+    }
+  }
+
+  protected override idle(c: Combatant): void {
+    const p = this.pilots.get(c.id);
+    if (!p) return;
+    const n = this.take(p);
+    for (let i = 0; i < n; i++) {
+      const net = p.queue.shift()!;
+      p.ack = net.seq;
+      p.last = net.cmd;
+    }
+    this.settle(p, n);
+  }
+
+  private execute(c: Combatant, net: NetCmd, dt: number, frozen: boolean): void {
+    const rng = this.rng;
+    this.cmdRng.reseed(cmdSeed(c.id, net.seq));
+    this.rng = this.cmdRng;
+    const saved = net.cmd.attack || net.cmd.attack2 ? this.rewind(c, net.view) : null;
+    this.runCommand(c, net.cmd, dt, frozen);
+    if (saved) {
+      for (const s of saved) {
+        s.c.body.pos.set(s.x, s.y, s.z);
+        s.c.body.height = s.height;
+        s.c.body.duck = s.duck;
+        s.c.yaw = s.yaw;
+      }
+    }
+    this.rng = rng;
+  }
+
+  /** Ustawia przeciwników tam, gdzie strzelający widział ich na swoim ekranie. */
+  private rewind(shooter: Combatant, view: number): (Past & { c: Combatant })[] {
+    const t = Math.min(this.now, Math.max(this.now - MAX_REWIND, view));
+    const saved: (Past & { c: Combatant })[] = [];
+    for (const c of this.combatants) {
+      if (c === shooter || !c.alive || c.team === shooter.team) continue;
+      const list = this.past[c.id];
+      let i = list.length - 1;
+      while (i > 0 && list[i].t > t) i--;
+      const a = list[i];
+      if (!a || !a.alive || a.t > t) continue;
+      const b = list[i + 1] ?? { ...a, t: this.now, x: c.body.pos.x, y: c.body.pos.y, z: c.body.pos.z, height: c.body.height, duck: c.body.duck, yaw: c.yaw };
+      const k = b.t > a.t ? Math.min(1, (t - a.t) / (b.t - a.t)) : 0;
+      const p = c.body.pos;
+      saved.push({ c, t: 0, x: p.x, y: p.y, z: p.z, height: c.body.height, duck: c.body.duck, yaw: c.yaw, alive: true });
+      p.set(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
+      c.body.height = lerp(a.height, b.height, k);
+      c.body.duck = lerp(a.duck, b.duck, k);
+      c.yaw = a.yaw + wrapAngle(b.yaw - a.yaw) * k;
+    }
+    return saved;
+  }
+
+  protected override startRound(resetGear: boolean): void {
+    // Po odrodzeniu nie wolno cofać nikogo na miejsce z poprzedniej rundy.
+    for (const l of this.past ?? []) l.length = 0;
+    super.startRound(resetGear);
+  }
+
+  // --- tick i migawki --------------------------------------------------------------
+
+  override tick(dt: number): void {
+    this.ticks++;
+    super.tick(dt);
+    if (this.phase === 'matchEnd') for (const p of this.pilots.values()) this.idle(p.c);
+    for (const c of this.combatants) {
+      const l = this.past[c.id];
+      const p = c.body.pos;
+      l.push({ t: this.now, x: p.x, y: p.y, z: p.z, height: c.body.height, duck: c.body.duck, yaw: c.yaw, alive: c.alive });
+      if (l.length > HISTORY) l.shift();
+    }
+  }
+
+  get snapshotDue(): boolean {
+    return this.ticks % SNAP_EVERY === 0;
+  }
+
+  createView(id: number | null): ClientView {
+    return { id, pub: new Float64Array(this.pub.length), self: new Float64Array(SELF.length), blobs: BLOBS.map(() => null) };
+  }
+
+  /** Wspólna część migawki; wołać raz przed `encode` dla wszystkich klientów. */
+  capture(): void {
+    this.combatants.forEach((c, i) => sample(PUBLIC, c, this.pub, i * PUBLIC.length));
+  }
+
+  /** Migawka dla jednego klienta: tylko to, co się dla niego zmieniło. */
+  encode(v: ClientView): Uint8Array<ArrayBuffer> {
+    const w = this.out.reset();
+    const p = v.id === null ? undefined : this.pilots.get(v.id);
+    w.u8(MSG_SNAP);
+    w.f64(this.now);
+    w.u32(p?.ack ?? 0);
+    w.u8(p ? Math.min(p.low, p.lowPrev, 9) : 1);
+    w.u8(v.id === null ? 0 : v.id + 1);
+    for (let i = 0; i < this.combatants.length; i++) writeDelta(w, PUBLIC, this.pub, v.pub, i * PUBLIC.length);
+    if (v.id !== null) {
+      sample(SELF, this.combatants[v.id], this.own, 0);
+      writeDelta(w, SELF, this.own, v.self, 0);
+    }
+    BLOBS.forEach((write, i) => {
+      const s = this.scratch.reset();
+      write(s, this);
+      const bytes = s.peek();
+      const same = v.blobs[i] !== null && equal(v.blobs[i]!, bytes);
+      w.u8(same ? 0 : 1);
+      if (same) return;
+      w.raw(bytes);
+      v.blobs[i] = bytes.slice();
+    });
+    const list = this.events.filter((e) => !(e.predicted && e.actor >= 0 && e.actor === v.id));
+    w.u16(list.length);
+    for (const e of list) w.raw(e.bytes);
+    return w.done();
+  }
+
+  /** Po rozesłaniu migawek zdarzenia są nieaktualne. */
+  flush(): void {
+    this.events = [];
+  }
+}
+
+function equal(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}

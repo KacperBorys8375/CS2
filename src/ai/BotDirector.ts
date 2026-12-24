@@ -2,51 +2,32 @@
 import { Vector3 } from 'three';
 import type { Combatant, UserCmd } from '../state/Combatant';
 import { createCmd } from '../state/Combatant';
-import { HALF, type Match } from '../state/Match';
-import type { SiteId, Spot, Team } from '../map/MapData';
+import type { Match } from '../state/Match';
+import type { RadioOrder } from '../state/Radio';
+import type { Area, SiteId, Spot, Strategy, Team } from '../map/MapData';
 import { inRect } from '../map/MapData';
 import { SOLID_SIGHT } from '../physics/CollisionWorld';
-import { GUNS } from '../weapons/WeaponDefs';
+import { GUNS, type NadeId } from '../weapons/WeaponDefs';
 import { U } from '../physics/PlayerMovement';
 import { Bot, type Order } from './Bot';
 import { botBuy, planTeamBuy, type BuyPlan } from './BotBuy';
-
-interface Strategy {
-  name: string;
-  site: SiteId;
-  /** Trasy przydzielane kolejnym botom (cyklicznie). */
-  routes: string[];
-  /** Najpóźniejszy moment wejścia na site (s od startu rundy). */
-  executeAt: [number, number];
-  weight: number;
-}
-
-/** Indeks punktu trasy, na którym grupa czeka na sygnał do wejścia. */
-const STAGING: Record<string, number> = { long: 3, short: 3, tunnels: 3, midB: 3, lower: 4 };
-
-const STRATEGIES: Strategy[] = [
-  { name: 'Rush B', site: 'B', routes: ['tunnels'], executeAt: [0, 0], weight: 1.1 },
-  { name: 'Split A', site: 'A', routes: ['long', 'short', 'long', 'short', 'long'], executeAt: [22, 38], weight: 1.4 },
-  { name: 'Long A', site: 'A', routes: ['long', 'long', 'long', 'long', 'short'], executeAt: [18, 34], weight: 1.0 },
-  { name: 'Short A', site: 'A', routes: ['short', 'short', 'short', 'long', 'short'], executeAt: [12, 28], weight: 1.0 },
-  { name: 'Split B', site: 'B', routes: ['tunnels', 'midB', 'tunnels', 'midB', 'tunnels'], executeAt: [24, 40], weight: 1.1 },
-  { name: 'Tunele B', site: 'B', routes: ['tunnels', 'tunnels', 'lower', 'tunnels', 'tunnels'], executeAt: [16, 36], weight: 1.0 },
-  { name: 'Default', site: 'A', routes: ['short', 'long', 'tunnels', 'short', 'long'], executeAt: [38, 52], weight: 0.9 },
-];
-
-const DEFENCE: Spot['area'][][] = [
-  ['A', 'B', 'MID', 'B', 'A'],
-  ['B', 'A', 'A', 'B', 'MID'],
-  ['A', 'B', 'B', 'A', 'A'],
-  ['MID', 'A', 'B', 'A', 'B'],
-];
+import { Comms } from './Comms';
+import { Orders } from './Orders';
+import { PathFinder } from './PathFinder';
 
 const v = new Vector3();
 const e1 = new Vector3();
+/** Odbicie bombsite’u zaczyna się wspólnie z tej odległości (metry trasy do bomby). */
+const GATHER = 15;
+
+function isSniper(c: Combatant): boolean {
+  const g = c.arms.primary;
+  return !!g && GUNS[g.id].kind === 'sniper';
+}
 
 export class BotDirector {
   readonly bots = new Map<number, Bot>();
-  strategy: Strategy = STRATEGIES[0];
+  strategy: Strategy;
   executing = false;
   stuckEvents = 0;
   /** Mapa zagrożenia per drużyna — koszt A* w miejscach, gdzie ginęli koledzy. */
@@ -60,13 +41,39 @@ export class BotDirector {
   /** CT odpuścili odbicie i chronią broń na następną rundę; decyzja zapada przy każdej zmianie składu. */
   private saving = false;
   private savingKey = '';
-  private sightings: { site: Spot['area']; time: number; id: number }[] = [];
+  private sightings: { site: Area; time: number; id: number }[] = [];
   private readonly idleCmd = createCmd();
   private readonly nadeUse = new Map<string, number>();
   private readonly spotOf = new Map<number, Spot>();
-  private readonly homeArea = new Map<number, Spot['area']>();
+  private readonly homeArea = new Map<number, Area>();
+  /** Trasy wszystkich botów liczone po kolei, w porcjach. */
+  readonly paths: PathFinder;
+  readonly comms: Comms;
+  readonly orders: Orders;
+  /** Boty, których ciała prowadzą teraz ludzie; wracają z tym samym charakterem. */
+  private readonly shelf = new Map<number, Bot>();
+  /** Przed wejściem: do kiedy najpóźniej lecą granaty; 0 = ta faza jeszcze się nie zaczęła. */
+  private utilUntil = 0;
+  /** Boty udające atak na drugi bombsite. */
+  private readonly fakers = new Set<number>();
+  private fakeSite: SiteId | null = null;
+  private fakeAt = 0;
+  /** Powodzenie planów w tej połowie: przegrane rzadziej wracają. */
+  private readonly record = new Map<string, number>();
+  private savingT = false;
+  private saveKeyT = '';
+  /** Odbicie: czy grupa już ruszyła. */
+  private retake = false;
+  /** Kiedy obrońca zmieni stanowisko. */
+  private readonly shiftAt = new Map<number, number>();
+  /** Tryby z odradzaniem: do kiedy bot pilnuje obecnego miejsca. */
+  private readonly roamAt = new Map<number, number>();
 
   constructor(private readonly match: Match) {
+    this.paths = new PathFinder(match.nav);
+    this.comms = new Comms(match);
+    this.orders = new Orders(match, this);
+    this.strategy = match.map.tactics.strategies[0];
     this.danger = { T: new Float32Array(match.nav.walkable.length), CT: new Float32Array(match.nav.walkable.length) };
     for (const c of match.combatants) if (!c.human) this.bots.set(c.id, new Bot(c, match));
     const bus = match.bus;
@@ -74,10 +81,144 @@ export class BotDirector {
       if (loud >= 1) this.noise(who, 1, 2);
     });
     bus.on('shot', ({ who, weapon }) => this.noise(who, GUNS[weapon].silenced ? 1.1 : 2.8, 2.5));
+    bus.on('decoyShot', ({ who, pos }) => this.noise(who, 2.4, 2.5, pos));
     bus.on('land', ({ who }) => this.noise(who, 1, 2));
     bus.on('reload', ({ who }) => this.noise(who, 0.6, 1.5));
-    bus.on('plantStart', ({ who }) => this.noise(who, 1, 1));
-    bus.on('defuseStart', ({ who }) => this.noise(who, 1.6, 0.6));
+    bus.on('plantStart', ({ who }) => {
+      this.noise(who, 1, 1);
+      this.askCover(who);
+    });
+    bus.on('defuseStart', ({ who }) => {
+      this.noise(who, 1.6, 0.6);
+      this.askCover(who);
+    });
+    bus.on('bombDropped', ({ pos }) => {
+      const near = this.alive('T').sort((p, q) => p.c.body.pos.distanceToSquared(pos) - q.c.body.pos.distanceToSquared(pos))[0];
+      if (near) this.comms.say(near, 'bombDown', pos, 0.8);
+    });
+    bus.on('roundEnd', ({ winner }) => {
+      const k = this.record.get(this.strategy.name) ?? 1;
+      this.record.set(this.strategy.name, winner === 'T' ? Math.min(1.5, k * 1.15) : Math.max(0.45, k * 0.75));
+    });
+    bus.on('halfTime', () => this.record.clear());
+  }
+
+  private askCover(who: Combatant): void {
+    const b = this.bots.get(who.id);
+    if (b && this.match.aliveCount(who.team) > 1) this.comms.say(b, 'cover', null, 0.2);
+  }
+
+  /** Miejsce bota zajął człowiek. */
+  release(c: Combatant): void {
+    const b = this.bots.get(c.id);
+    if (!b) return;
+    this.bots.delete(c.id);
+    this.shelf.set(c.id, b);
+    this.orders.forget(c);
+    this.paths.cancel(c.id);
+    if (this.defuser === b) this.defuser = null;
+    this.spotOf.delete(c.id);
+    this.homeArea.delete(c.id);
+  }
+
+  /** Człowiek wyszedł z meczu — jego miejsce przejmuje bot i od razu dostaje zadanie. */
+  adopt(c: Combatant): void {
+    const { match } = this;
+    const b = this.shelf.get(c.id) ?? new Bot(c, match);
+    this.shelf.delete(c.id);
+    this.bots.set(c.id, b);
+    b.reset();
+    b.bought = match.phase !== 'freeze';
+    b.buyAt = match.now + 0.5;
+    b.sniper = isSniper(c);
+    if (!c.alive || match.phase === 'over') return;
+    this.resume(b);
+  }
+
+  /** Bot wraca do taktyki drużyny: po rozkazie gracza albo po przejęciu miejsca w trakcie rundy. */
+  resume(b: Bot): void {
+    const { match } = this;
+    const { bomb } = match;
+    if (match.mode.respawn > 0) return this.roam(b);
+    if (b.c.team === 'T') {
+      if (bomb.state === 'planted' && bomb.site) this.giveSpot(b, bomb.site, 'post');
+      else if (this.executing && this.nearSite(b, this.strategy.site)) this.goSite(b, this.strategy.site);
+      else this.joinRoute(b, this.strategy.routes, this.strategy.site);
+    } else if (bomb.state === 'planted') this.sendRetake(b);
+    else {
+      let area = this.homeArea.get(b.c.id);
+      if (!area) this.homeArea.set(b.c.id, (area = match.rng.pick(match.rng.pick(match.map.tactics.defence))));
+      this.giveSpot(b, area, 'hold');
+    }
+  }
+
+  /** Rozkaz gracza przez radio. */
+  onOrder(who: Combatant, order: RadioOrder): void {
+    this.orders.order(who, order);
+  }
+
+  /** Gracz pokazał drużynie miejsce. */
+  onPoint(who: Combatant, pos: Vector3, enemy: boolean): void {
+    this.orders.point(who, pos, enemy);
+  }
+
+  /** Meldunek gracza o wrogu: trafia do pamięci drużyny tak samo jak meldunek bota. */
+  tip(who: Combatant, pos: Vector3): void {
+    for (const b of this.alive(who.team)) if (!b.target && b.c.body.pos.distanceTo(pos) < 40) b.hear(pos, false, 1);
+    if (who.team !== 'CT') return;
+    const foe = this.match.combatants.find((e) => e.team === 'T' && e.alive && e.body.pos.distanceTo(pos) < 6);
+    if (foe) this.report(foe, pos);
+  }
+
+  /** Gracz zmienia cel ataku: trasy zaczynają się tam, gdzie boty teraz stoją. */
+  redirect(site: SiteId): void {
+    const { match } = this;
+    const list = match.map.tactics.strategies.filter((s) => s.site === site);
+    if (!list.length) return;
+    const early = match.phase === 'freeze' || match.now - match.liveStart < 4;
+    this.strategy = match.rng.pick(list);
+    this.switched = true;
+    this.executing = !early;
+    for (const b of this.alive('T')) this.joinRoute(b, this.strategy.routes, site);
+  }
+
+  /** Gracz przesuwa obronę na wskazany bombsite; przy licznej drużynie ktoś zostaje na drugim. */
+  shiftDefence(site: SiteId): void {
+    const { match } = this;
+    const bots = this.alive('CT');
+    const c = match.map.plantSpots[site][0];
+    bots.sort((p, q) => p.c.body.pos.distanceToSquared(c) - q.c.body.pos.distanceToSquared(c));
+    const stay = match.map.siteIds.length > 1 && match.aliveCount('CT') >= 4 ? 1 : 0;
+    bots.forEach((b, i) => {
+      if (i >= bots.length - stay) return;
+      this.homeArea.set(b.c.id, site);
+      if (!(b.order.kind === 'hold' && b.order.spot.area === site)) this.giveSpot(b, site, 'hold');
+    });
+  }
+
+  /** Dołącza do jednej z tras w miejscu, z którego do celu jest najbliżej. */
+  private joinRoute(b: Bot, names: string[], site: SiteId): void {
+    const { match } = this;
+    const p = b.c.body.pos;
+    let best = Infinity;
+    let name = names[0];
+    let index = 0;
+    for (const n of new Set(names)) {
+      const pts = match.map.routes[n];
+      let rest = 0;
+      for (let i = pts.length - 1; i >= 0; i--) {
+        if (i < pts.length - 1) rest += pts[i].distanceTo(pts[i + 1]);
+        const d = rest + p.distanceTo(pts[i]) * 1.2 + match.rng.range(0, 3);
+        if (d < best) [best, name, index] = [d, n, i];
+      }
+    }
+    const points = match.map.routes[name];
+    const stage = match.map.tactics.staging[name] ?? points.length - 1;
+    b.setOrder({ kind: 'route', points, index, hold: this.executing ? points.length - 1 : Math.max(index, stage), site });
+  }
+
+  private humansIn(team: Team): Combatant[] {
+    return this.match.combatants.filter((c) => c.human && c.alive && c.team === team);
   }
 
   lastCommand(c: Combatant): UserCmd {
@@ -88,7 +229,7 @@ export class BotDirector {
     return this.bots.get(c.id)?.update(dt) ?? this.idleCmd;
   }
 
-  private alive(team: Team): Bot[] {
+  alive(team: Team): Bot[] {
     const out: Bot[] = [];
     for (const b of this.bots.values()) if (b.c.team === team && b.c.alive) out.push(b);
     return out;
@@ -105,10 +246,20 @@ export class BotDirector {
     this.saving = false;
     this.savingKey = '';
     this.rotatedAt = 0;
+    this.utilUntil = 0;
+    this.fakers.clear();
+    this.fakeSite = null;
+    this.savingT = false;
+    this.saveKeyT = '';
+    this.retake = false;
+    this.shiftAt.clear();
     this.sightings = [];
     this.spotOf.clear();
     this.nadeUse.clear();
     this.homeArea.clear();
+    this.paths.clear();
+    this.comms.reset();
+    this.orders.reset();
     for (const t of ['T', 'CT'] as Team[]) {
       const d = this.danger[t];
       for (let i = 0; i < d.length; i++) d[i] *= 0.45;
@@ -118,47 +269,128 @@ export class BotDirector {
       b.reset();
       b.bought = false;
       b.buyAt = match.now + rng.range(0.6, Math.min(6, Math.max(1, match.timeLeft - 1)));
-      b.sniper = b.c.arms.primary?.id === 'awp';
+      b.sniper = isSniper(b.c);
+    }
+    if (match.mode.respawn > 0) {
+      for (const b of this.bots.values()) this.roam(b);
+      return;
     }
     for (const t of ['T', 'CT'] as Team[]) {
       // Jeden snajper na drużynę: ten, kogo na to stać.
       const list = this.alive(t);
       if (!list.some((b) => b.sniper)) {
         const rich = list.filter((b) => b.c.money >= 5750 && !b.c.arms.primary);
-        if (rich.length && rng.chance(0.8)) rng.pick(rich).sniper = true;
+        const poor = list.filter((b) => b.c.money >= 2350 && b.c.money < 4400 && !b.c.arms.primary);
+        if (rich.length) {
+          if (rng.chance(list.length === 1 ? 0.3 : 0.8)) rng.pick(rich).sniper = true;
+        } else if (poor.length && this.plan[t] === 'force' && rng.chance(0.4)) rng.pick(poor).sniper = true;
       }
     }
+    this.bombSeen = false;
     this.pickStrategy();
     this.assignDefence();
   }
 
+  /** Zawodnik wrócił do gry w trybie z odradzaniem. */
+  onRespawn(c: Combatant): void {
+    const b = this.bots.get(c.id);
+    if (!b) return;
+    b.reset();
+    b.bought = true;
+    b.sniper = isSniper(c);
+    this.roam(b);
+  }
+
+  /** Tryby bez bomby: krąży między stanowiskami, chętnie tam, gdzie ostatnio widziano wroga. */
+  private roam(b: Bot): void {
+    const { match } = this;
+    const { rng } = match;
+    const from = b.c.body.pos;
+    this.roamAt.set(b.c.id, match.now + rng.range(9, 14));
+    if (b.contact && match.now - b.contact.time < 6 && !b.sniper && rng.chance(0.6)) {
+      const i = match.nav.nearest(b.contact.pos.x, b.contact.pos.z, b.contact.pos.y);
+      if (i >= 0) return b.setOrder({ kind: 'goto', pos: match.nav.centerOf(i, new Vector3()), look: null, quiet: false });
+    }
+    let best: Spot | null = null;
+    let bestScore = Infinity;
+    const { x0, x1, z0, z1 } = match.map.bounds;
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    for (let i = 0; i < 7; i++) {
+      const s = rng.pick(match.map.spots);
+      if (s.sniperOnly && !b.sniper) continue;
+      // Środek mapy i średni dystans: strzelanina ma się kręcić, a nie rozchodzić po kątach.
+      const score = Math.abs(s.pos.distanceTo(from) - 20) + Math.hypot(s.pos.x - cx, s.pos.z - cz) * 0.5 + rng.range(0, 14);
+      if (score < bestScore) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    if (!best) return;
+    // Snajper przysiada na chwilę, reszta mija punkt i biegnie dalej.
+    if (b.sniper && rng.chance(0.6)) b.setOrder({ kind: 'hold', spot: best });
+    else b.setOrder({ kind: 'goto', pos: best.pos.clone(), look: best.look[0] ?? null, quiet: false, pass: true });
+  }
+
+  private updateRoam(): void {
+    const { match } = this;
+    for (const b of this.bots.values()) {
+      if (!b.c.alive || b.busy) continue;
+      const until = this.roamAt.get(b.c.id) ?? 0;
+      const passing = b.order.kind === 'goto';
+      if (b.lost || match.now > until || (passing && (b.arrived || b.left < 3))) this.roam(b);
+      // Po dojściu snajper stoi tylko chwilę.
+      else if (b.arrived && until > match.now + 4) this.roamAt.set(b.c.id, match.now + match.rng.range(1, 3));
+    }
+  }
+
   private pickStrategy(): void {
     const rng = this.match.rng;
+    const { strategies } = this.match.map.tactics;
+    const weight = (s: Strategy) => (this.plan.T === 'full' ? (s.full ?? s.weight) : s.weight) * (this.record.get(s.name) ?? 1);
     let sum = 0;
-    for (const s of STRATEGIES) sum += s.weight;
+    for (const s of strategies) sum += weight(s);
     let r = rng.next() * sum;
-    this.strategy = STRATEGIES[STRATEGIES.length - 1];
-    for (const s of STRATEGIES) {
-      r -= s.weight;
+    this.strategy = strategies[strategies.length - 1];
+    for (const s of strategies) {
+      r -= weight(s);
       if (r <= 0) {
         this.strategy = s;
         break;
       }
     }
-    this.executeTime = rng.range(this.strategy.executeAt[0], this.strategy.executeAt[1]);
+    // Plany są pisane pod rundę 5 na 5; krótsza runda przyspiesza wszystko.
+    this.executeTime = rng.range(this.strategy.executeAt[0], this.strategy.executeAt[1]) * Math.min(1, this.match.mode.roundTime / 115);
     const ts = this.alive('T').sort(() => rng.next() - 0.5);
     ts.forEach((b, i) => this.sendRoute(b, this.strategy.routes[i % this.strategy.routes.length], this.strategy.site));
+    this.planFake(ts);
+  }
+
+  /** Jeden lub dwóch hałasuje na drugim bombsite’cie, a reszta wchodzi chwilę później. */
+  private planFake(ts: Bot[]): void {
+    const { match, strategy } = this;
+    const { rng } = match;
+    if (ts.length < 4 || strategy.executeAt[1] < 10 || !rng.chance(0.2)) return;
+    const others = match.map.tactics.strategies.filter((s) => s.site !== strategy.site);
+    if (!others.length) return;
+    const other = rng.pick(others);
+    this.fakeSite = other.site;
+    this.fakeAt = this.executeTime - rng.range(5, 9);
+    for (const b of ts.filter((x) => !x.c.arms.c4).slice(0, rng.chance(0.5) ? 1 : 2)) {
+      this.fakers.add(b.c.id);
+      this.sendRoute(b, rng.pick(other.routes), other.site);
+    }
   }
 
   private sendRoute(b: Bot, name: string, site: SiteId): void {
     const points = this.match.map.routes[name];
-    b.setOrder({ kind: 'route', points, index: 0, hold: STAGING[name], site });
+    b.setOrder({ kind: 'route', points, index: 0, hold: this.match.map.tactics.staging[name], site });
   }
 
   private assignDefence(): void {
     const rng = this.match.rng;
     const cts = this.alive('CT').sort(() => rng.next() - 0.5);
-    const layout = rng.pick(DEFENCE);
+    const layout = rng.pick(this.match.map.tactics.defence);
     // Snajper dostaje pierwszeństwo do pozycji z długą linią strzału.
     cts.sort((a, b) => Number(b.sniper) - Number(a.sniper));
     cts.forEach((b, i) => {
@@ -166,23 +398,62 @@ export class BotDirector {
       this.homeArea.set(b.c.id, area);
       this.giveSpot(b, area, 'hold');
     });
+    // Czasem ktoś od razu zajmuje kąt na trasie rywala i wraca, gdy nikt nie przyszedł.
+    const bold = cts.find((b) => !b.sniper && b.nerve > 0.45);
+    if (bold && cts.length > 3 && rng.chance(0.3)) {
+      this.prowl(bold, false);
+      this.shiftAt.set(bold.c.id, this.match.phaseEnd + rng.range(16, 24));
+    }
   }
 
-  private giveSpot(b: Bot, area: Spot['area'], use: 'hold' | 'post'): void {
+  private giveSpot(b: Bot, area: Area, use: 'hold' | 'post'): void {
     const taken = new Set([...this.spotOf.entries()].filter(([id]) => id !== b.c.id && this.match.combatants[id].alive).map(([, s]) => s.id));
     let list = this.match.map.spots.filter((s) => s.area === area && s.use.includes(use) && !taken.has(s.id) && (b.sniper || !s.sniperOnly));
     if (b.sniper && list.some((s) => s.sniper)) list = list.filter((s) => s.sniper);
     if (!list.length) list = this.match.map.spots.filter((s) => s.area === area && s.use.includes(use) && !s.sniperOnly);
     if (use === 'post') {
       list.sort((p, q) => p.pos.distanceToSquared(b.c.body.pos) - q.pos.distanceToSquared(b.c.body.pos));
-      list = list.slice(0, 3);
+      list = list.slice(0, 4);
     }
-    const s = this.match.rng.pick(list);
+    if (!list.length) list = this.match.map.spots.filter((s) => s.use.includes(use) && !taken.has(s.id) && !s.sniperOnly);
+    if (!list.length) list = this.match.map.spots;
+    const s = this.pickSpot(list, b, use);
     this.spotOf.set(b.c.id, s);
     b.setOrder({ kind: 'hold', spot: s });
   }
 
+  /** Krzyżowy ogień: stanowisko z dala od kolegów, patrzące z innej strony; przy bombie takie, z którego ją widać. */
+  private pickSpot(list: Spot[], b: Bot, use: 'hold' | 'post'): Spot {
+    const { match } = this;
+    const { rng, bomb } = match;
+    const planted = use === 'post' && bomb.state === 'planted';
+    let best = list[0];
+    let bestScore = -Infinity;
+    for (const s of list) {
+      let score = rng.next();
+      let near = 14;
+      for (const [id, o] of this.spotOf) {
+        const mate = match.combatants[id];
+        if (id === b.c.id || !mate.alive || mate.team !== b.c.team || o.area !== s.area) continue;
+        near = Math.min(near, o.pos.distanceTo(s.pos));
+        if (planted) {
+          const turn = Math.atan2(o.pos.z - bomb.pos.z, o.pos.x - bomb.pos.x) - Math.atan2(s.pos.z - bomb.pos.z, s.pos.x - bomb.pos.x);
+          score += (1 - Math.cos(turn)) * 0.25;
+        }
+      }
+      score += near * 0.05;
+      if (planted) {
+        const d = s.pos.distanceTo(bomb.pos);
+        if (d < 4) score -= 0.6;
+        if (d < 24 && match.world.clear(v.copy(s.pos).setY(s.pos.y + 1.6), e1.copy(bomb.pos).setY(bomb.pos.y + 0.7), SOLID_SIGHT)) score += 0.7;
+      }
+      if (score > bestScore) [bestScore, best] = [score, s];
+    }
+    return best;
+  }
+
   onBombPlanted(site: SiteId): void {
+    this.orders.onPlanted();
     for (const b of this.alive('T')) this.giveSpot(b, site, 'post');
     this.defuser = null;
     for (const b of this.alive('CT')) this.sendRetake(b);
@@ -192,7 +463,7 @@ export class BotDirector {
   onHurt(victim: Combatant, attacker: Combatant | null): void {
     if (!attacker || attacker === victim) return;
     const b = this.bots.get(victim.id);
-    if (b && !b.target) b.hear(attacker.body.pos, true, 1.2);
+    b?.hurt(attacker.body.pos);
   }
 
   onKill(victim: Combatant, attacker: Combatant | null): void {
@@ -214,6 +485,23 @@ export class BotDirector {
         if (!b.target && b.c.body.pos.distanceTo(victim.body.pos) < 26) b.hear(attacker.body.pos, false, 3);
       }
       if (victim.team === 'CT') this.report(attacker);
+      this.trade(victim, attacker);
+      const foe = this.bots.get(attacker.id);
+      if (foe && this.match.aliveCount(victim.team) === 1 && this.match.aliveCount(attacker.team) > 1) this.comms.say(foe, 'lastOne', null, 0.7);
+    }
+  }
+
+  /** Odwet: najbliższy kolega wychyla się na strzelca, zanim ten zdąży zmienić pozycję. */
+  private trade(victim: Combatant, attacker: Combatant): void {
+    const { match } = this;
+    if (match.mode.respawn > 0) return;
+    const pushing = victim.team === 'T' ? this.executing || match.bomb.state === 'planted' : this.retake;
+    let sent = 0;
+    for (const b of this.alive(victim.team).sort((p, q) => p.c.body.pos.distanceToSquared(victim.body.pos) - q.c.body.pos.distanceToSquared(victim.body.pos))) {
+      if (sent >= (pushing ? 2 : 1) || b.c.body.pos.distanceTo(victim.body.pos) > 13) return;
+      if (b.busy || b.sniper || b.c.hp < 30 || this.orders.has(b) || !match.rng.chance((pushing ? 0.42 : 0.15) + 0.3 * b.nerve)) continue;
+      b.swing(attacker.body.pos, 2.4, sent * 0.4 + 0.15);
+      sent++;
     }
   }
 
@@ -224,28 +512,28 @@ export class BotDirector {
   /** Hak diagnostyczny dla narzędzi (tools/sim.ts). */
   stuckLog: ((c: Combatant) => void) | null = null;
 
-  private noise(who: Combatant, range: number, spread: number): void {
+  /** `at` — skąd dobiega dźwięk, gdy nie od samego zawodnika (granat pozorujący). */
+  private noise(who: Combatant, range: number, spread: number, at = who.body.pos): void {
     const { match } = this;
     if (match.phase !== 'live') return;
     for (const b of this.bots.values()) {
       if (!b.c.alive || b.c.team === who.team || b.target) continue;
-      const d = b.c.body.pos.distanceTo(who.body.pos);
+      const d = b.c.body.pos.distanceTo(at);
       const hear = b.diff.hearing * range;
       if (d > hear) continue;
-      b.hear(who.body.pos, false, spread * (0.4 + d / hear));
-      if (who.team === 'T' && d < hear * 0.7) this.report(who);
+      b.hear(at, false, spread * (0.4 + d / hear));
+      if (who.team === 'T' && d < hear * 0.7) this.report(who, at);
     }
   }
 
-  private areaOf(p: Vector3): Spot['area'] | null {
-    if (inRect({ x0: 14, z0: -42, x1: 44, z1: 14 }, p.x, p.z)) return 'A';
-    if (inRect({ x0: -42, z0: -40, x1: -12, z1: 24 }, p.x, p.z)) return 'B';
-    if (inRect({ x0: -12, z0: -32, x1: 14, z1: 16 }, p.x, p.z)) return 'MID';
+  areaOf(p: Vector3): Area | null {
+    const { areas } = this.match.map.tactics;
+    for (const a of ['A', 'B', 'MID'] as const) if (areas[a] && inRect(areas[a], p.x, p.z)) return a;
     return null;
   }
 
-  private report(enemy: Combatant): void {
-    const area = this.areaOf(enemy.body.pos);
+  private report(enemy: Combatant, at = enemy.body.pos): void {
+    const area = this.areaOf(at);
     if (!area) return;
     const s = this.sightings.find((x) => x.id === enemy.id);
     if (s) {
@@ -259,18 +547,26 @@ export class BotDirector {
   update(_dt: number): void {
     const { match } = this;
     const now = match.now;
-    if (match.phase === 'freeze' || match.buyTimeLeft > 0) {
+    this.paths.step();
+    this.orders.tick();
+    this.comms.update();
+    if (match.mode.respawn === 0 && (match.phase === 'freeze' || match.buyTimeLeft > 0)) {
       for (const b of this.bots.values()) {
         if (b.bought || !b.c.alive || now < b.buyAt) continue;
         b.bought = true;
-        botBuy(match, b.c, this.plan[b.c.team], b.sniper);
-        b.sniper = b.c.arms.primary?.id === 'awp';
+        botBuy(match, b.c, this.plan[b.c.team], b.sniper, b.taste);
+        b.sniper = isSniper(b.c);
       }
     }
     if (match.phase !== 'live' || now < this.thinkAt) return;
     this.thinkAt = now + 0.25;
     for (const c of match.combatants) if (c.team === 'T' && c.alive && c.spottedUntil > now + 1) this.report(c);
     this.shareIntel();
+    this.orders.update();
+    if (match.mode.respawn > 0) {
+      this.updateRoam();
+      return;
+    }
     if (match.bomb.state === 'planted') {
       this.updatePostPlant();
       this.updateRetake();
@@ -304,7 +600,7 @@ export class BotDirector {
   private updateAttack(): void {
     const { match } = this;
     const rng = match.rng;
-    const bots = this.alive('T');
+    const bots = this.alive('T').filter((b) => !this.orders.has(b));
     if (!bots.length) return;
     const t = match.now - match.liveStart;
     const bomb = match.bomb;
@@ -325,25 +621,35 @@ export class BotDirector {
         near.setOrder({ kind: 'goto', pos: bomb.pos.clone(), look: null, quiet: false });
     }
 
-    const routed = bots.filter((b) => b.order.kind === 'route');
+    if (this.saveT(bots)) return;
+    this.updateFake(bots, t);
+    const routed = bots.filter((b) => b.order.kind === 'route' && !this.fakers.has(b.c.id));
     if (!this.executing) {
       const staged = routed.filter((b) => b.arrived);
       const contact = match.combatants.some((c) => c.team === 'T' && !c.alive);
       const all = routed.length > 0 && staged.length === routed.length;
-      const late = match.timeLeft < 48;
-      if (t > this.executeTime + 14 || late || (t > this.executeTime && (all || contact)) || (contact && staged.length >= 2 && t > this.executeTime * 0.6)) {
-        this.executing = true;
+      const late = match.timeLeft < Math.min(48, match.mode.roundTime * 0.42);
+      if (this.utilUntil > 0) {
+        // Granaty przed wejściem: chwila na dym i flash, potem wszyscy naraz.
+        if (match.now < this.utilUntil && !late) this.softenSite(staged, site);
+        if (match.now > this.utilUntil || late || (match.now > this.utilUntil - 1.8 && !staged.some((b) => b.busy))) this.breach(routed);
+      } else if (t > this.executeTime + 14 || late || (t > this.executeTime && (all || contact)) || (contact && staged.length >= 2 && t > this.executeTime * 0.6)) {
+        if (late || this.strategy.executeAt[1] < 5 || !staged.length) this.breach(routed);
+        else this.utilUntil = match.now + 3;
       }
     }
-    if (this.executing) this.throwSupport(bots);
+    if (this.executing) {
+      this.throwSupport(bots, 'T', site);
+      this.burnCorners(bots, site);
+    }
     // Zmiana site’u, gdy atak się załamał, a czas pozwala.
     const carrier = bomb.carrier;
-    if (this.executing && !this.switched && bots.length <= 3 && match.timeLeft > 50 && carrier && !carrier.human && rng.chance(0.03)) {
+    if (this.executing && !this.switched && match.map.siteIds.length > 1 && bots.length <= 3 && match.timeLeft > 50 && carrier && !carrier.human && rng.chance(0.03)) {
       const seen = this.enemiesNear(site);
       if (seen >= 2 && match.siteAt(carrier.body.pos) === null) {
         this.switched = true;
-        const other: SiteId = site === 'A' ? 'B' : 'A';
-        this.strategy = STRATEGIES.find((s) => s.site === other) ?? this.strategy;
+        const other = this.match.map.siteIds.find((s) => s !== site) ?? site;
+        this.strategy = match.map.tactics.strategies.find((s) => s.site === other) ?? this.strategy;
         for (const b of bots) this.goSite(b, other);
         return;
       }
@@ -361,6 +667,12 @@ export class BotDirector {
     }
 
     for (const b of bots) {
+      this.flushOut(b);
+      if (this.fakers.has(b.c.id)) continue;
+      if (b.lost) {
+        this.goSite(b, site);
+        continue;
+      }
       const o = b.order;
       const isCarrier = b.c.arms.c4;
       if (o.kind === 'route') {
@@ -375,6 +687,78 @@ export class BotDirector {
       else if (o.kind === 'idle') this.goSite(b, site);
       else if (o.kind === 'plant' && !isCarrier) this.goSite(b, site);
     }
+  }
+
+  /** Wejście: przodem najbliższy z karabinem, za nim kolejni w odstępie na odwet, na końcu snajper i bomba. */
+  private breach(routed: Bot[]): void {
+    const { match } = this;
+    this.executing = true;
+    const rank = (b: Bot): number => {
+      const o = b.order;
+      const next = o.kind === 'route' ? o.points[Math.min(o.index + 1, o.points.length - 1)] : b.c.body.pos;
+      return b.c.body.pos.distanceTo(next) + (b.c.arms.c4 ? 30 : 0) + (b.sniper ? 15 : 0) - b.nerve * 3;
+    };
+    routed.sort((p, q) => rank(p) - rank(q)).forEach((b, i) => (b.goAt = match.now + i * 0.3));
+  }
+
+  /** Dymy i flashe z miejsca zbiórki na bombsite. */
+  private softenSite(staged: Bot[], site: SiteId): void {
+    const { match } = this;
+    const goal = match.map.plantSpots[site][0];
+    for (const n of match.map.nades) {
+      if (n.team === 'CT' || (n.site ?? site) !== site || n.to.distanceTo(goal) > 22 || (this.nadeUse.get(n.id) ?? 0) >= (n.kind ? 1 : 2)) continue;
+      for (const b of staged) {
+        const d = b.c.body.pos.distanceTo(n.to);
+        if (b.busy || d < 9 || d > 32 || !match.rng.chance(0.5 * b.diff.nadeChance)) continue;
+        const kind = n.kind ? (b.canNade(n.kind) ? n.kind : null) : b.canNade('smoke') ? 'smoke' : this.flashOrHe(b);
+        if (kind && this.throwCounted(b, kind, n.to, n.id)) break;
+      }
+    }
+  }
+
+  /** Pozorowany atak: hałas i granaty na drugim bombsite’cie, potem powrót do właściwego. */
+  private updateFake(bots: Bot[], t: number): void {
+    if (!this.fakers.size || !this.fakeSite) return;
+    const { match, fakeSite } = this;
+    for (const b of bots) {
+      if (!this.fakers.has(b.c.id)) continue;
+      const o = b.order;
+      if (this.executing && t > this.executeTime + 5 && !b.busy) {
+        this.fakers.delete(b.c.id);
+        this.joinRoute(b, this.strategy.routes, this.strategy.site);
+        continue;
+      }
+      if (t < this.fakeAt || o.kind !== 'route') continue;
+      if (o.hold < o.points.length - 2) {
+        o.hold = o.points.length - 2;
+        b.arrived = false;
+      }
+      const to = match.map.plantSpots[fakeSite][0];
+      if (b.busy || b.c.body.pos.distanceTo(to) > 34 || !match.rng.chance(0.4)) continue;
+      const kind = (['decoy', 'flash', 'smoke', 'he'] as const).find((k) => b.canNade(k));
+      if (kind) b.throwAt(kind, to);
+    }
+  }
+
+  /** Beznadziejna końcówka bez bomby: lepiej donieść karabin do następnej rundy. */
+  private saveT(bots: Bot[]): boolean {
+    const { match } = this;
+    const ct = match.aliveCount('CT');
+    const key = `T${bots.length}:${ct}`;
+    if (key !== this.saveKeyT) {
+      this.saveKeyT = key;
+      const decisive = match.score.CT >= match.roundsToWin - 1 || match.round === match.mode.half;
+      const worth = bots.some((b) => b.c.arms.primary && GUNS[b.c.arms.primary.id].price > 2500);
+      this.savingT = !decisive && worth && ct - bots.length >= 3 && match.aliveCount('T') === bots.length && (this.savingT || match.rng.chance(0.55));
+      if (this.savingT) this.comms.say(bots[0], 'save');
+    }
+    if (!this.savingT) return false;
+    for (const b of bots) {
+      if (b.order.kind === 'goto' && !b.lost) continue;
+      const home = match.rng.pick(match.map.spawns.T).pos;
+      b.setOrder({ kind: 'goto', pos: home.clone(), look: null, quiet: true });
+    }
+    return true;
   }
 
   private nearSite(b: Bot, site: SiteId): boolean {
@@ -399,43 +783,133 @@ export class BotDirector {
     return n;
   }
 
-  /** Granaty wspierające wejście: rzuca najbliższy bot, który je ma. */
-  private throwSupport(bots: Bot[]): void {
+  /** Granaty z opisu mapy: rzuca stojący blisko bot, który ma właściwy. T przy wejściu na `site`, CT gdy rywale na niego napierają. */
+  private throwSupport(bots: Bot[], team: Team, site: SiteId): void {
     const { match } = this;
     for (const n of match.map.nades) {
-      if ((this.nadeUse.get(n.id) ?? 0) >= 2) continue;
+      if ((n.team ?? 'T') !== team || (n.site ?? site) !== site || (this.nadeUse.get(n.id) ?? 0) >= (n.kind ? 1 : 2)) continue;
       for (const b of bots) {
         if (b.c.body.pos.distanceTo(n.from) > 4.5 || !match.rng.chance(0.6 * b.diff.nadeChance)) continue;
-        const kind = b.canNade('smoke') && match.rng.chance(0.5) ? 'smoke' : b.canNade('flash') ? 'flash' : b.canNade('he') ? 'he' : null;
-        if (kind && b.requestNade(kind, n.to)) {
-          this.nadeUse.set(n.id, (this.nadeUse.get(n.id) ?? 0) + 1);
-          break;
-        }
+        const kind = n.kind ? (b.canNade(n.kind) ? n.kind : null) : b.canNade('smoke') && match.rng.chance(0.5) ? 'smoke' : this.flashOrHe(b);
+        if (kind && this.throwCounted(b, kind, n.to, n.id)) break;
       }
+    }
+  }
+
+  /** Pierwsze sekundy rundy: obrońca rzuca na trasę, którą może iść rywal. Miejsce zna z mapy, nie z podglądu. */
+  private openers(bots: Bot[]): void {
+    const { match } = this;
+    const { rng, map } = match;
+    const t = match.now - match.liveStart;
+    if (t < 4 || t > 20 || (this.nadeUse.get('open') ?? 0) >= 3) return;
+    for (const b of bots) {
+      if (b.busy || !b.arrived || !rng.chance(0.09 * b.diff.nadeChance)) continue;
+      const here = b.c.body.pos;
+      const lanes: Vector3[] = [];
+      for (const s of map.tactics.strategies)
+        for (const r of s.routes) {
+          const p = map.routes[r][map.tactics.staging[r] ?? 1];
+          const d = p.distanceTo(here);
+          if (d > 11 && d < 30) lanes.push(p);
+        }
+      const kind = (['smoke', 'he', 'molotov', 'flash'] as const).find((k) => b.canNade(k) && rng.chance(0.6));
+      if (lanes.length && kind && this.throwCounted(b, kind, rng.pick(lanes), 'open')) return;
+    }
+  }
+
+  /** Atakujący wie o obrońcy za rogiem: flash albo HE, zanim ktoś wyjdzie. */
+  private flushOut(b: Bot): void {
+    const { match } = this;
+    const ct = b.contact;
+    if (!ct || b.busy) return;
+    const age = match.now - ct.time;
+    const d = ct.pos.distanceTo(b.c.body.pos);
+    if (age < 0.4 || age > 4 || d < 8 || d > 27 || !match.rng.chance(0.07 * b.diff.nadeChance)) return;
+    const kind = this.flashOrHe(b) ?? (b.canNade('molotov') && !match.grenades.fireAt(ct.pos, 2) ? 'molotov' : null);
+    if (kind) b.throwAt(kind, ct.pos);
+  }
+
+  /** Rzut z limitem na rundę; nieudane szukanie kąta oddaje miejsce następnym. */
+  private throwCounted(b: Bot, kind: NadeId, to: Vector3, key: string): boolean {
+    const { nadeUse } = this;
+    if (!b.throwAt(kind, to, () => nadeUse.set(key, (nadeUse.get(key) ?? 1) - 1))) return false;
+    nadeUse.set(key, (nadeUse.get(key) ?? 0) + 1);
+    return true;
+  }
+
+  private flashOrHe(b: Bot): 'flash' | 'he' | null {
+    const he = b.canNade('he');
+    if (he && (!b.canNade('flash') || this.match.rng.chance(0.4))) return 'he';
+    return b.canNade('flash') ? 'flash' : null;
+  }
+
+  /** Koktajl w typową pozycję obrońcy tuż przed wejściem na bombsite. */
+  private burnCorners(bots: Bot[], site: SiteId): void {
+    const { match } = this;
+    if ((this.nadeUse.get('fire') ?? 0) >= 2) return;
+    for (const b of bots) {
+      if (b.busy || !b.canNade('molotov') || !match.rng.chance(0.35 * b.diff.nadeChance)) continue;
+      const here = b.c.body.pos;
+      const spots = match.map.spots.filter((s) => {
+        const d = s.pos.distanceTo(here);
+        return s.area === site && s.use.includes('hold') && d > 8 && d < 21 && !match.grenades.fireAt(s.pos, 1.5);
+      });
+      if (spots.length && this.throwCounted(b, 'molotov', match.rng.pick(spots).pos, 'fire')) return;
     }
   }
 
   private updatePostPlant(): void {
     const { match } = this;
     const defusing = match.combatants.find((c) => c.team === 'CT' && c.defusing > 0);
-    const bots = this.alive('T');
+    const bots = this.alive('T').filter((b) => !this.orders.has(b));
     const left = match.bomb.explodeAt - match.now;
+    const at = v.copy(match.bomb.pos).setY(match.bomb.pos.y + 0.8).clone();
     for (const b of bots) {
       if (left < 6.5 && !b.busy && !defusing) {
         // Ucieczka przed wybuchem.
         if (b.order.kind !== 'goto') {
-          const away = match.map.spawns.T[b.c.id % 5].pos;
+          const away = match.map.spawns.T[b.c.id % this.match.map.spawns.T.length].pos;
           b.setOrder({ kind: 'goto', pos: away.clone(), look: null, quiet: false });
         }
         continue;
       }
+      if (defusing && !b.busy && match.defuseTime(defusing) - defusing.defusing > 1.6 && this.delayDefuse(b)) continue;
       if (defusing && b.c.body.pos.distanceTo(match.bomb.pos) < 32) {
-        if (b.order.kind !== 'goto' && !b.target) {
+        // Kto widzi bombę ze swojego stanowiska, strzela stamtąd; reszta musi podejść.
+        if (!b.target && match.world.clear(e1.copy(b.c.body.pos).setY(b.c.body.pos.y + 1.6), at, SOLID_SIGHT)) {
+          b.hear(defusing.body.pos, true, 0.3);
+          b.glance(at, 1.5);
+        } else if (b.order.kind !== 'goto' && !b.target) {
           b.setOrder({ kind: 'goto', pos: match.bomb.pos.clone(), look: match.bomb.pos.clone(), quiet: false });
           b.hear(defusing.body.pos, true, 0.5);
         }
-      } else if (b.order.kind !== 'hold' && !defusing) this.giveSpot(b, match.bomb.site!, 'post');
+      } else if (!defusing && (b.order.kind !== 'hold' || b.lost || this.stale(b, 9, 16))) this.giveSpot(b, match.bomb.site!, 'post');
     }
+  }
+
+  /** Czy bot stoi już dość długo i pora zmienić stanowisko; w małych trybach dzieje się to znacznie częściej. */
+  private stale(b: Bot, min: number, max: number): boolean {
+    const { match } = this;
+    if (b.busy || !b.arrived || (b.contact && match.now - b.contact.time < 3)) return false;
+    const at = this.shiftAt.get(b.c.id);
+    if (at === undefined) {
+      const k = match.mode.teamSize <= 2 ? 1 : 2.4;
+      this.shiftAt.set(b.c.id, match.now + match.rng.range(min * k, max * k));
+      return false;
+    }
+    if (match.now < at) return false;
+    this.shiftAt.delete(b.c.id);
+    return true;
+  }
+
+  /** Słychać rozbrajanie: ogień na bombę, a w ostateczności HE. */
+  private delayDefuse(b: Bot): boolean {
+    const { match } = this;
+    const at = match.bomb.pos;
+    if (match.grenades.fireAt(at, 0.4) || b.c.body.pos.distanceTo(at) > 24) return false;
+    const doused = match.grenades.smokeDensityAt(v.copy(at).setY(at.y + 0.35)) > 0.3;
+    if (!doused && b.throwAt('molotov', at)) return true;
+    return match.rng.chance(0.4 * b.diff.nadeChance) && b.throwAt('he', at);
   }
 
   // --- antyterroryści ---------------------------------------------------------------------
@@ -443,11 +917,13 @@ export class BotDirector {
   private updateDefence(): void {
     const { match } = this;
     const now = match.now;
-    const bots = this.alive('CT');
+    const bots = this.alive('CT').filter((b) => !this.orders.has(b));
     if (!bots.length) return;
     this.sightings = this.sightings.filter((s) => now - s.time < 9 && match.combatants[s.id].alive);
-    const count: Record<Spot['area'], number> = { A: 0, B: 0, MID: 0 };
+    const small = match.mode.teamSize <= 2;
+    const count: Record<Area, number> = { A: 0, B: 0, MID: 0 };
     for (const s of this.sightings) count[s.site]++;
+    this.openers(bots);
 
     for (const b of bots) {
       // Granat w stronę podchodzących rywali.
@@ -455,15 +931,44 @@ export class BotDirector {
       if (ct && !b.busy && b.arrived && now - ct.time < 1.5) {
         const d = ct.pos.distanceTo(b.c.body.pos);
         if (d > 9 && d < 27 && match.rng.chance(0.3 * b.diff.nadeChance)) {
-          const kind = b.canNade('he') ? 'he' : b.canNade('flash') ? 'flash' : b.canNade('smoke') ? 'smoke' : null;
-          if (kind) b.requestNade(kind, ct.pos);
+          // Kilku rywali naraz zatrzymuje ogień, pojedynczego — HE albo flash.
+          const push = this.sightings.filter((s) => now - s.time < 3).length >= 2;
+          const kind =
+            push && b.canNade('molotov') && !match.grenades.fireAt(ct.pos, 2) ? 'molotov'
+            : b.canNade('he') ? 'he'
+            : b.canNade('flash') ? 'flash'
+            : b.canNade('smoke') ? 'smoke'
+            : b.canNade('molotov') ? 'molotov'
+            : null;
+          if (kind) b.throwAt(kind, ct.pos);
         }
       }
-      if (b.order.kind === 'defuse' || b.order.kind === 'idle' || b.order.kind === 'goto') this.giveSpot(b, this.homeArea.get(b.c.id) ?? 'MID', 'hold');
+      const o = b.order;
+      if (o.kind === 'goto' && !b.lost) {
+        // Wypad: po dojściu chwila nasłuchu i z powrotem.
+        const until = this.shiftAt.get(b.c.id) ?? 0;
+        if (b.arrived && until > now + 3.6) this.shiftAt.set(b.c.id, now + match.rng.range(1.5, 3.5));
+        if (now < until) continue;
+        this.shiftAt.delete(b.c.id);
+        if (small && this.prowl(b, true)) continue;
+      }
+      if (o.kind !== 'hold' || b.lost) this.giveSpot(b, this.homeArea.get(b.c.id) ?? 'MID', 'hold');
+      else if (this.stale(b, 8, 14)) {
+        // Zmiana stanowiska; w małej drużynie coraz częściej wyjście na spotkanie rywala.
+        const age = (now - match.liveStart) / match.mode.roundTime;
+        const alone = bots.length === 1;
+        if (small && (alone || !bots.some((x) => x !== b && x.order.kind === 'goto')) && match.rng.chance(alone ? 0.35 + age : age * 0.5) && this.prowl(b, true)) continue;
+        this.giveSpot(b, small ? match.rng.pick(match.rng.pick(match.map.tactics.defence)) : (this.homeArea.get(b.c.id) ?? 'MID'), 'hold');
+      }
+      if (match.bomb.state === 'dropped' && !this.bombSeen && !b.busy) this.lookForBomb(b);
     }
 
     // Rotacja: przewaga wrogów po jednej stronie ściąga obrońców z pozostałych stref.
+    // Gracz wskazał bombsite: drużyna trzyma się rozkazu, póki nie ma wyraźnego ataku gdzie indziej.
+    const ordered = this.orders.site.CT;
+    if (ordered && count[ordered === 'A' ? 'B' : 'A'] < 3) return;
     const hot: SiteId | null = count.A >= 2 && count.A > count.B ? 'A' : count.B >= 2 && count.B > count.A ? 'B' : null;
+    if (hot) this.throwSupport(bots, 'CT', hot);
     if (hot && now - this.rotatedAt > 2) {
       const away = bots.filter((b) => b.order.kind === 'hold' && b.order.spot.area !== hot && !b.busy);
       const anchor = count[hot] >= 4 ? 0 : 1;
@@ -483,22 +988,76 @@ export class BotDirector {
     }
   }
 
+  /** Wypad na trasę rywala: zadziorne zajęcie kąta na początku rundy albo szukanie go w małych trybach. */
+  private prowl(b: Bot, hunt: boolean): boolean {
+    const { match } = this;
+    const { rng } = match;
+    const { strategies, staging } = match.map.tactics;
+    const area = this.homeArea.get(b.c.id);
+    const list = strategies.filter((s) => hunt || s.site === area);
+    if (!list.length) return false;
+    const name = rng.pick(rng.pick(list).routes);
+    const points = match.map.routes[name];
+    const stage = staging[name] ?? 1;
+    // Im później, tym dalej w stronę rywala.
+    const age = (match.now - match.liveStart) / match.mode.roundTime;
+    const i = Math.max(1, Math.min(points.length - 1, stage + 1 - (hunt ? Math.round(age * 2 + rng.next()) : 0)));
+    const to = points[Math.max(0, i - 1)].clone();
+    to.y += 1.5;
+    this.shiftAt.set(b.c.id, match.now + (hunt ? rng.range(10, 15) : rng.range(14, 22)));
+    b.setOrder({ kind: 'goto', pos: points[i].clone(), look: to, quiet: hunt && rng.chance(0.4) });
+    return true;
+  }
+
+  private bombSeen = false;
+  /** Upuszczona bomba w polu widzenia: warto powiedzieć reszcie. */
+  private lookForBomb(b: Bot): void {
+    const { match } = this;
+    const p = b.c.body.pos;
+    const q = match.bomb.pos;
+    const d = q.distanceTo(p);
+    if (d > 32 || (-Math.sin(b.c.yaw) * (q.x - p.x) - Math.cos(b.c.yaw) * (q.z - p.z)) / d < 0.6) return;
+    if (match.world.clear(e1.copy(p).setY(p.y + 1.6), v.copy(q).setY(q.y + 0.25), SOLID_SIGHT)) this.bombSeen = this.comms.say(b, 'bombDown', q);
+  }
+
   private sendRetake(b: Bot): void {
     const site = this.match.bomb.site!;
     const spots = this.match.map.plantSpots[site];
     const p = this.match.rng.pick(spots).clone();
     const look = this.match.rng.pick(this.match.map.spots.filter((s) => s.area === site && s.use.includes('post'))).pos.clone();
     look.y += 1.5;
-    b.setOrder({ kind: 'goto', pos: p, look, quiet: false } satisfies Order);
+    b.setOrder({ kind: 'goto', pos: p, look, quiet: false, gather: this.retake ? undefined : GATHER } satisfies Order);
+  }
+
+  /** Odbijamy razem: kto pierwszy, czeka przed bombsite’em, aż dojdzie reszta albo skończy się zapas czasu. */
+  private gather(bots: Bot[], left: number): void {
+    const { match } = this;
+    if (this.retake) return;
+    const at = match.bomb.pos;
+    let ready = 0;
+    let fight = false;
+    let need = Infinity;
+    for (const b of bots) {
+      const d = b.c.body.pos.distanceTo(at);
+      if (b.waiting || d < 11) ready++;
+      if (b.target && d < 22) fight = true;
+      need = Math.min(need, match.defuseTime(b.c));
+    }
+    const spare = left - need - 5;
+    const human = this.humansIn('CT').some((c) => c.body.pos.distanceTo(at) < 14);
+    if (ready < bots.length && spare > 8 && !fight && !human && !(ready >= 3 && spare < 16)) return;
+    this.retake = true;
+    for (const b of bots) if (b.order.kind === 'goto') b.order.gather = undefined;
   }
 
   private updateRetake(): void {
     const { match } = this;
-    const bots = this.alive('CT');
+    const bots = this.alive('CT').filter((b) => !this.orders.has(b));
     if (!bots.length) return;
     const b0 = match.bomb;
     const left = b0.explodeAt - match.now;
-    const humanDefusing = match.human?.alive && match.human.team === 'CT' && match.human.defusing > 0;
+    this.gather(bots, left);
+    const humanDefusing = this.humansIn('CT').some((c) => c.defusing > 0);
 
     if (humanDefusing) {
       if (this.defuser) {
@@ -536,17 +1095,25 @@ export class BotDirector {
       }
       if (b === this.defuser) {
         const quiet = alone || left < match.defuseTime(b.c) + 7 || !b.contact || match.now - b.contact.time > 2.2;
-        if (d < 14 && quiet) {
+        if (d < 14 && quiet && this.retake) {
           if (b.order.kind !== 'defuse') b.setOrder({ kind: 'defuse' });
         } else if (b.order.kind !== 'goto' && b.order.kind !== 'defuse') this.sendRetake(b);
         else if (b.order.kind === 'defuse' && !quiet && b.c.defusing === 0) this.sendRetake(b);
-      } else if (b.order.kind !== 'goto') this.sendRetake(b);
-      if (!b.busy && d > 10 && d < 26 && match.rng.chance(0.05 * b.diff.nadeChance)) {
+      } else if (b.order.kind === 'goto' && b.arrived && this.retake) this.giveSpot(b, b0.site!, 'post');
+      else if (b.lost || (b.order.kind !== 'goto' && !(b.order.kind === 'hold' && b.order.spot.area === b0.site && this.retake))) this.sendRetake(b);
+      if (!b.busy && d > 10 && d < 26 && match.rng.chance(0.09 * b.diff.nadeChance)) {
         v.copy(b0.pos);
         e1.copy(b.c.body.pos);
         e1.y += 1.6;
-        const kind = b.canNade('flash') ? 'flash' : b.canNade('he') ? 'he' : null;
-        if (kind && !match.world.clear(e1, v.setY(v.y + 1), SOLID_SIGHT)) b.requestNade(kind, b0.pos);
+        const kind = this.flashOrHe(b);
+        const hidden = !match.world.clear(e1, v.setY(v.y + 1), SOLID_SIGHT);
+        if (kind && hidden) b.throwAt(kind, b0.pos);
+        // Dym na bombę osłania rozbrojenie i gasi ogień rywali.
+        else if (b !== this.defuser && b.canNade('smoke')) b.throwAt('smoke', b0.pos);
+        else if (b.canNade('molotov')) {
+          const post = match.map.spots.filter((s) => s.area === b0.site && s.use.includes('post') && s.pos.distanceTo(b0.pos) > 6);
+          if (post.length) b.throwAt('molotov', match.rng.pick(post).pos);
+        }
       }
     }
   }
@@ -559,15 +1126,18 @@ export class BotDirector {
     if (key === this.savingKey) return this.saving;
     this.savingKey = key;
     const behind = t - bots.length;
-    const decisive = match.score.T >= match.roundsToWin - 1 || match.round === HALF;
+    const decisive = match.score.T >= match.roundsToWin - 1 || match.round === match.mode.half;
     const worth = bots.some((b) => b.c.arms.primary && GUNS[b.c.arms.primary.id].price > 2000);
-    if (decisive || !worth || behind < 2 || match.human?.alive && match.human.team === 'CT') this.saving = false;
-    else this.saving ||= match.rng.chance(behind >= 3 ? 0.85 : 0.5);
+    if (decisive || !worth || behind < 2 || this.humansIn('CT').length) this.saving = false;
+    else if (!this.saving && match.rng.chance(behind >= 3 ? 0.85 : 0.5)) {
+      this.saving = true;
+      this.comms.say(bots[0], 'save');
+    }
     return this.saving;
   }
 
   private runAway(b: Bot): void {
-    const p = this.match.map.spawns.CT[b.c.id % 5].pos;
+    const p = this.match.map.spawns.CT[b.c.id % this.match.map.spawns.CT.length].pos;
     const far = p.distanceTo(this.match.bomb.pos) > 25 ? p : this.match.map.spawns.T[b.c.id % 5].pos;
     b.setOrder({ kind: 'goto', pos: far.clone(), look: null, quiet: false });
   }

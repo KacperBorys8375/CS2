@@ -1,0 +1,15 @@
+/* Celownik optyczny karabinu: cienka obudowa pośrodku, świat widać także dookoła. */
+.sight { inset: 0; display: none; pointer-events: none; }
+.sight.on { display: block; animation: sight-in 0.13s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.sight .dim { position: absolute; inset: 0; background: radial-gradient(circle at center, transparent 0, transparent 33vh, rgba(6, 9, 11, 0.3) 37vh, rgba(6, 9, 11, 0.6) 100vh); }
+.sight .housing, .sight .reticle { position: absolute; left: 50%; top: 50%; width: 88vh; height: 88vh; margin: -44vh 0 0 -44vh; }
+.sight svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.sight .far { fill: #131516; stroke: #2c3033; stroke-width: 3; }
+.sight .side { fill: #1a1d1f; stroke: #34393c; stroke-width: 3; }
+.sight .edge { fill: none; stroke: #0b0c0d; stroke-width: 6; }
+.sight .coat { fill: none; stroke: #9fd0e0; stroke-opacity: 0.16; stroke-width: 10; stroke-linecap: round; }
+.sight .coat.low { stroke: #e0b48a; stroke-opacity: 0.12; }
+.sight .dark { fill: none; stroke: rgba(8, 10, 11, 0.78); stroke-width: 2.4; }
+.sight .glow { --lit: #ff4a2a; fill: var(--lit); stroke: rgba(20, 0, 0, 0.45); stroke-width: 1; filter: drop-shadow(0 0 0.5vh var(--lit)); }
+.sight.aug .glow { --lit: #3dff8f; stroke: rgba(0, 24, 10, 0.55); }
+@keyframes sight-in { from { opacity: 0; transform: scale(1.35) translateY(9vh); } }

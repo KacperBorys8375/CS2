@@ -1,7 +1,7 @@
 /** Narzędzie dev: dla spotów bez linii wzroku proponuje najbliższe dobre pozycje. */
-import { buildMap } from '../src/map/MapData';
+import { buildMap, type MapId } from '../src/map/MapData';
 import { NavGrid } from '../src/map/NavGrid';
-const map = buildMap();
+const map = buildMap(process.argv.includes('arena') ? ('arena' satisfies MapId) : 'piaskowiec');
 const nav = new NavGrid(map);
 for (const s of map.spots) {
   const sees = (x: number, z: number, y: number) =>

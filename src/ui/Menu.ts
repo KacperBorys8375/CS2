@@ -1,14 +1,26 @@
-/** Menu główne, pauza, ustawienia, sterowanie i ekran końca meczu. */
+/** Menu główne i pauza w układzie CS2: pasek zakładek u góry, panel trybu, ustawienia z podzakładkami, sterowanie. */
 import { DIFFICULTIES, type Difficulty } from '../ai/Difficulty';
 import type { Quality } from '../engine/Renderer';
+import { MAPS, type MapId } from '../map/MapData';
 import type { Match } from '../state/Match';
+import { MODES, MODE_IDS, mapFor, type ModeId } from '../state/Modes';
+import type { Profile } from '../state/Profile';
 import type { WeaponId } from '../weapons/WeaponDefs';
-import { drawCrosshair } from './Crosshair';
-import { ICON, el, svg } from './dom';
-import { TEAM_NAME } from './Hud';
-import { historyStrip, rankOf, teamTable } from './Scoreboard';
-import type { CrosshairStyle, Settings, SettingsStore } from './Settings';
+import { TEAM_NAME, emblem } from './Avatar';
+import { levelBadge, profilePage } from './ProfilePage';
+import { crosshairUnit, drawCrosshair } from './Crosshair';
+import { PRESETS, decodeCrosshair, encodeCrosshair, type CrosshairSettings } from './CrosshairCode';
+import { ICON, copyText, el, svg } from './dom';
+import { boardBody } from './Scoreboard';
+import type { NetClient } from '../net/NetClient';
+import type { Side } from '../net/messages';
+import type { Inventory } from './Inventory';
+import { Lobby } from './Lobby';
+import { DEFAULTS, type CrosshairStyle, type Settings, type SettingsStore } from './Settings';
+import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
+
+export { EndScreen } from './EndScreen';
 
 export interface MenuActions {
   play(): void;
@@ -16,44 +28,91 @@ export interface MenuActions {
   quit(): void;
   click(): void;
   hover(): void;
+  /** Bieżący mecz do podglądu wyniku w pauzie. */
+  match(): Match;
+  /** Czy bieżący mecz toczy się na serwerze — wtedy pauza niczego nie zatrzymuje. */
+  online(): boolean;
+  /** Plan mapy z góry na kartę trybu. */
+  plan(id: MapId): HTMLCanvasElement;
 }
 
-type Tab = 'main' | 'settings' | 'controls';
+type Tab = 'main' | 'multi' | 'gear' | 'profile' | 'settings' | 'controls';
+type Section = 'game' | 'crosshair' | 'video' | 'audio' | 'mouse';
+type NumberKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
 
-const KEYS: [string, string][] = [
-  ['W A S D', 'Ruch'],
-  ['Mysz', 'Rozglądanie'],
-  ['LPM / PPM', 'Strzał / luneta AWP, pchnięcie nożem, podrzut granatu'],
-  ['Shift', 'Cichy chód'],
-  ['C lub Ctrl', 'Kucanie'],
-  ['Spacja', 'Skok'],
-  ['1 2 3 4 5', 'Główna, pistolet, nóż, granaty, bomba'],
-  ['Q / kółko', 'Poprzednia broń / przewijanie'],
-  ['R', 'Przeładowanie'],
-  ['E', 'Podłóż lub rozbrój bombę, podnieś broń'],
-  ['G', 'Wyrzuć broń'],
-  ['B', 'Sklep'],
-  ['F', 'Obejrzyj broń (w sklepie: kup zestaw)'],
-  ['Tab', 'Tabela wyników'],
-  ['Esc', 'Pauza'],
+const MODE_ICON: Record<ModeId, string> = {
+  classic: ICON.bomb, wingman: ICON.person, duel: ICON.head, deathmatch: ICON.skull, armsrace: ICON.star, training: ICON.clock,
+};
+/** Krótkie zasady na karcie mapy. */
+const MODE_TAGS: Record<ModeId, string[]> = {
+  classic: ['5 na 5', 'Do 13 rund', 'Dogrywka'],
+  wingman: ['2 na 2', 'Do 9 rund', 'Bombsite A'],
+  duel: ['1 na 1', 'Do 9 rund', 'Bombsite A'],
+  deathmatch: ['5 na 5', '10 minut', 'Odradzanie'],
+  armsrace: ['4 na 4', '17 broni', 'Odradzanie'],
+  training: ['Sam', 'Bez limitu', 'Ruchome cele'],
+};
+type FlagKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
+const KEYS: [string, [string[], string][]][] = [
+  ['Ruch', [
+    [['W', 'A', 'S', 'D'], 'Ruch'],
+    [['Shift'], 'Cichy chód'],
+    [['C', 'Ctrl'], 'Kucanie'],
+    [['Spacja'], 'Skok'],
+  ]],
+  ['Walka', [
+    [['LPM'], 'Strzał, cięcie nożem, rzut granatem'],
+    [['PPM'], 'Luneta, tryb serii, pchnięcie, podrzut granatu'],
+    [['R'], 'Przeładowanie'],
+    [['1', '2', '3'], 'Broń główna, pistolet, nóż i Zeus'],
+    [['4', '5'], 'Granaty, bomba'],
+    [['6', '7', '8'], 'Granat HE, flash, dymny'],
+    [['9', '0'], 'Granat zapalający, pozorujący'],
+    [['Q', 'Kółko'], 'Poprzednia broń, przewijanie'],
+    [['F'], 'Obejrzyj broń'],
+    [['G'], 'Wyrzuć broń'],
+  ]],
+  ['Mecz', [
+    [['E'], 'Podłóż lub rozbrój bombę, podnieś broń'],
+    [['E'], 'Po śmierci: przejmij oglądanego bota'],
+    [['Z'], 'Rozkazy dla botów'],
+    [['ŚPM'], 'Pokaż miejsce drużynie'],
+    [['B'], 'Sklep: cyfra kategorii, potem przedmiotu'],
+    [['F', 'R'], 'W sklepie: kup zestaw, powtórz zakup'],
+    [['PPM'], 'W sklepie: zwróć zakup z tej rundy'],
+    [['Tab'], 'Tabela wyników i cała mapa'],
+    [['Y', 'U'], 'Czat: do wszystkich, do drużyny'],
+    [['Esc'], 'Pauza'],
+  ]],
 ];
 
-const COLORS = ['#35ff6b', '#39f0ff', '#fff04a', '#ff4ad8', '#ffffff', '#ff4b3a'];
-const STYLES: [CrosshairStyle, string][] = [['cross', 'Krzyż'], ['crossdot', 'Krzyż + kropka'], ['tee', 'T'], ['dot', 'Kropka'], ['circle', 'Okrąg']];
+const SECTIONS: [Section, string][] = [['game', 'Gra'], ['crosshair', 'Celownik'], ['video', 'Obraz'], ['audio', 'Dźwięk'], ['mouse', 'Mysz']];
+const COLORS: [string, string][] = [['#32fa6e', 'Zielony'], ['#32fafa', 'Cyjan'], ['#fafa32', 'Żółty'], ['#fa3232', 'Czerwony'], ['#fa5af0', 'Różowy'], ['#ffffff', 'Biały']];
+const STYLES: [CrosshairStyle, string][] = [['dynamic', 'Dynamiczny'], ['static', 'Statyczny'], ['split', 'Dzielony']];
+
+const percent = (v: number): string => `${Math.round(v * 100)}%`;
+const fixed = (d: number) => (v: number): string => v.toFixed(d);
 
 export class Menu {
   readonly root = el('div', 'menu');
-  private readonly body = el('div', 'menu-body');
   private mode: 'main' | 'pause' = 'main';
   private tab: Tab = 'main';
+  private section: Section = 'game';
   private resumeBtn: HTMLButtonElement | null = null;
+  private playBtn: HTMLButtonElement | null = null;
+  private readonly lobby: Lobby;
+  /** Ekran ekwipunku; tylko w menu głównym. */
+  gear: Inventory | null = null;
 
   constructor(
     private readonly store: SettingsStore,
     private readonly icons: WeaponIcons,
     private readonly act: MenuActions,
+    private readonly net: NetClient,
+    private readonly profile: Profile,
   ) {
-    this.root.append(this.body);
+    this.lobby = new Lobby(net, store, (t, c, fn) => this.btn(t, c, fn), () => this.act.resume());
   }
 
   get visible(): boolean {
@@ -64,29 +123,57 @@ export class Menu {
     this.mode = 'main';
     this.open('main');
   }
+  showLobby(): void {
+    this.mode = 'main';
+    this.open('multi');
+  }
+  /** Stan sieci się zmienił: odświeżamy tylko to, co go pokazuje. */
+  netChanged(): void {
+    if (!this.visible) return;
+    if (this.tab === 'multi') this.lobby.update();
+    else if (this.tab === 'main' && this.mode === 'pause' && this.act.online() && this.pauseKey !== this.netKey()) this.render();
+  }
+  private pauseKey = '';
+  private netKey(): string {
+    return `${this.net.me?.side}|${this.net.retrying}`;
+  }
+  get chat(): Lobby['chat'] {
+    return this.lobby.chat;
+  }
   showPause(): void {
     this.mode = 'pause';
     this.open('main');
   }
   hide(): void {
+    this.gear?.close();
     this.root.classList.remove('on');
   }
 
   /** Przeglądarka blokuje ponowne przejęcie myszy tuż po ESC — pokazujemy to na przycisku. */
   setBusy(on: boolean): void {
-    if (!this.resumeBtn) return;
-    this.resumeBtn.disabled = on;
-    this.resumeBtn.textContent = on ? 'Przejmuję mysz…' : 'Wznów';
+    for (const [b, text] of [[this.resumeBtn, this.act.online() ? 'Graj' : 'Wznów'], [this.playBtn, 'Graj']] as const) {
+      if (!b) continue;
+      b.disabled = on;
+      b.textContent = on ? 'Przejmuję mysz…' : text;
+    }
   }
 
   private open(tab: Tab): void {
     this.tab = tab;
-    this.root.className = `menu on ${this.mode}`;
+    this.net.watching = tab === 'multi';
+    if (tab === 'multi') this.net.connect(this.store.data.name);
+    this.root.className = `menu on ${this.mode} tab-${tab}`;
     this.render();
+    if (tab === 'gear') this.gear?.open();
+    else this.gear?.close();
   }
 
   private btn(text: string, cls: string, fn: () => void): HTMLButtonElement {
     const b = el('button', `btn ${cls}`, text);
+    return this.wire(b, fn);
+  }
+
+  private wire<T extends HTMLButtonElement>(b: T, fn: () => void): T {
     b.type = 'button';
     b.addEventListener('click', () => {
       this.act.click();
@@ -97,78 +184,99 @@ export class Menu {
   }
 
   private render(): void {
-    const nav = el('nav', '');
-    const items: [Tab, string][] = [['main', this.mode === 'main' ? 'Mecz' : 'Pauza'], ['settings', 'Ustawienia'], ['controls', 'Sterowanie']];
+    this.resumeBtn = this.playBtn = null;
+    const nav = el('nav');
+    const items: [Tab, string][] = [['main', this.mode === 'main' ? 'GRAJ' : 'MECZ'], ...(this.mode === 'main' ? [['multi', 'MULTIPLAYER'], ['gear', 'EKWIPUNEK'], ['profile', 'PROFIL']] as [Tab, string][] : []), ['settings', 'USTAWIENIA'], ['controls', 'STEROWANIE']];
     for (const [id, label] of items) nav.append(this.btn(label, `tab${this.tab === id ? ' on' : ''}`, () => this.open(id)));
-    const page = this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.mode === 'main' ? this.mainPage() : this.pausePage();
-    this.body.replaceChildren(
-      el('header', 'brand', el('h1', '', 'PIASKOWIEC'), el('p', '', 'Taktyczny FPS 5 na 5. Podłóż bombę albo jej broń — pierwsi do 13 rund.')),
-      nav, page,
+    if (this.tab === 'multi') this.lobby.update();
+    const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons) : this.mode === 'main' ? this.mainPage() : this.pausePage();
+    this.root.replaceChildren(
+      el('header', 'm-top', el('div', 'brand', el('i'), 'PIASKOWIEC'), nav, this.wire(el('button', 'm-user', levelBadge(this.profile.rank.level), el('span', '', this.store.data.name)), () => this.mode === 'main' && this.open('profile'))),
+      page,
     );
   }
+
+  // --- gra --------------------------------------------------------------------
 
   private mainPage(): HTMLElement {
     const s = this.store.data;
-    const team = (id: Settings['team'], name: string, desc: string, gun: WeaponId | null): HTMLElement => {
-      const b = el('button', `team ${id.toLowerCase()}${s.team === id ? ' on' : ''}`);
-      if (gun) {
-        const art = el('span', 'wico');
-        art.style.setProperty('--m', `url(${this.icons[gun].mask})`);
-        art.style.aspectRatio = String(this.icons[gun].ratio);
-        b.append(art);
-      }
-      b.append(el('strong', '', name), el('span', '', desc));
-      b.type = 'button';
-      b.addEventListener('click', () => {
-        this.act.click();
-        this.store.set('team', id);
+    const pick = <K extends keyof Settings>(key: K, value: Settings[K], b: HTMLButtonElement): HTMLButtonElement =>
+      this.wire(b, () => {
+        this.store.set(key, value);
         this.render();
       });
-      b.addEventListener('pointerenter', () => this.act.hover());
-      return b;
-    };
-    const diffs = el('div', 'seg');
-    for (const [id, d] of Object.entries(DIFFICULTIES) as [Difficulty, (typeof DIFFICULTIES)['easy']][]) {
-      const b = this.btn(d.label, s.difficulty === id ? 'on' : '', () => {
-        this.store.set('difficulty', id);
-        this.render();
-      });
-      diffs.append(b);
-    }
-    const name = el('input', 'text');
-    name.value = s.name;
-    name.maxLength = 14;
-    name.spellcheck = false;
-    name.setAttribute('aria-label', 'Twój nick');
-    name.addEventListener('input', () => this.store.set('name', name.value.trim() || 'Gracz'));
-    return el('div', 'page',
-      el('div', 'teams', team('T', TEAM_NAME.T, 'Podłóż bombę na A lub B', 'ak47'), team('CT', TEAM_NAME.CT, 'Broń bombsite\'ów, rozbrajaj', 'm4a4')),
-      this.field('Boty', diffs, DIFFICULTIES[s.difficulty].desc),
-      this.slider('Czułość myszy', 'sensitivity', 0.2, 8, 0.05, (v) => v.toFixed(2)),
-      this.field('Nick', name),
-      el('div', 'row', this.btn('Graj', 'primary', () => this.act.play()), this.btn(s.team === 'spec' ? 'Wybrano: tylko obserwuj' : 'Tylko obserwuj boty', `ghost${s.team === 'spec' ? ' on' : ''}`, () => {
-        this.store.set('team', s.team === 'spec' ? 'CT' : 'spec');
-        this.render();
-      })),
-    );
+    const team = (id: Settings['team'], name: string, desc: string, art: HTMLElement, guns: WeaponId[]): HTMLElement =>
+      pick('team', id, el('button', `team ${id === 'spec' ? 'watch' : id.toLowerCase()}${s.team === id ? ' on' : ''}`, art, el('strong', '', name), el('span', 'dim', desc), el('span', 'guns', ...guns.map((g) => weaponIcon(this.icons, g)))));
+    const diffs = (Object.entries(DIFFICULTIES) as [Difficulty, (typeof DIFFICULTIES)['easy']][]).map(([id, d], i) =>
+      pick('difficulty', id, el('button', `level${s.difficulty === id ? ' on' : ''}`, el('span', 'rank', ...[0, 1, 2, 3].map((k) => el('i', k <= i ? 'on' : ''))), el('strong', '', d.label), el('span', 'dim', d.desc))));
+
+    const mode = MODES[s.mode];
+    const map = mapFor(s.mode, s.map);
+    const shot = el('canvas');
+    shot.width = shot.height = 640;
+    shot.getContext('2d')!.drawImage(this.act.plan(map), 0, 0, 640, 640);
+    const maps = mode.maps.length > 1 && el('div', 'seg map-pick', ...mode.maps.map((id) => pick('map', id, el('button', `btn small${id === map ? ' on' : ''}`, MAPS[id].name))));
+    const modes = MODE_IDS.map((id) => pick('mode', id, el('button', `mode${s.mode === id ? ' on' : ''}`, svg(MODE_ICON[id]), el('strong', '', MODES[id].name), el('span', 'dim', MODES[id].desc))));
+    this.playBtn = this.btn('Graj', 'go', () => this.act.play());
+    return el('main', 'm-play',
+      el('div', 'm-cols',
+        el('section', 'map-card', el('div', 'map-art', shot), el('div', 'map-info', el('small', '', mode.name), el('strong', '', MAPS[map].name), el('span', 'tags', ...MODE_TAGS[s.mode].map((t) => el('span', '', t))), maps)),
+        el('div', 'm-side',
+          el('section', '', el('h3', '', 'Tryb gry'), el('div', 'modes', ...modes)),
+          el('section', '', el('h3', '', 'Drużyna'), el('div', 'teams',
+            team('CT', TEAM_NAME.CT, !mode.bomb ? 'Grasz w niebieskich' : map === 'arena' ? 'Broń bombsite\'u i rozbrajaj' : 'Broń bombsite\'ów i rozbrajaj', emblem('CT'), ['m4a4', 'awp']),
+            team('T', TEAM_NAME.T, !mode.bomb ? 'Grasz w żółtych' : map === 'arena' ? 'Podłóż bombę na A' : 'Podłóż bombę na A lub B', emblem('T'), ['ak47', 'galil']),
+            team('spec', 'Obserwator', 'Oglądaj mecz samych botów', svg(ICON.eye, 'emblem eye'), []))),
+          el('section', '', el('h3', '', 'Poziom botów'), el('div', 'levels', ...diffs)),
+          el('section', 'quick', this.nickField(), this.slider('Czułość myszy', 'sensitivity', 0.2, 8, 0.05, fixed(2)))),
+      ),
+      el('footer', 'm-bottom', el('div', '', el('b', '', `${mode.name}, ${MAPS[map].name}`), el('span', '', s.team === 'spec' ? 'Obserwator' : TEAM_NAME[s.team]), el('span', '', `Boty: ${DIFFICULTIES[s.difficulty].label}`)), this.playBtn));
   }
 
   private pausePage(): HTMLElement {
-    this.resumeBtn = this.btn('Wznów', 'primary', () => this.act.resume());
-    return el('div', 'page', el('div', 'col', this.resumeBtn, this.btn('Zakończ mecz i wróć do menu', 'ghost', () => this.act.quit())));
+    const online = this.act.online();
+    this.resumeBtn = this.btn(online ? 'Graj' : 'Wznów', 'go', () => this.act.resume());
+    const m = this.act.match();
+    this.pauseKey = this.netKey();
+    const sides = el('div', 'seg pause-sides');
+    if (online)
+      for (const [id, name] of [['CT', 'CT'], ['T', 'T'], ['spec', 'Obserwator']] as [Side, string][])
+        sides.append(this.btn(name, this.net.me?.side === id ? 'on' : '', () => this.net.side(id)));
+    return el('main', 'm-pause',
+      el('div', 'pause-col', el('h2', '', online ? 'Mecz trwa' : 'Gra wstrzymana'),
+        online && el('p', 'dim', this.net.retrying ? 'Zerwane połączenie. Próbuję wrócić…' : `Pokój ${this.net.room?.code ?? ''}`),
+        this.resumeBtn, online && sides,
+        this.btn('Ustawienia', 'wide', () => this.open('settings')), this.btn(online ? 'Wyjdź z pokoju' : 'Zakończ mecz i wróć do menu', 'wide quit', () => this.act.quit())),
+      el('div', 'board-panel', el('header', '', el('b', '', m.map.name), el('span', '', m.mode.respawn ? m.mode.name : `Do ${m.roundsToWin} wygranych`), !m.mode.respawn && el('span', 'right', `Runda ${m.round}`)), boardBody(m)));
   }
 
   private controlsPage(): HTMLElement {
-    const t = el('dl', 'keys');
-    for (const [k, d] of KEYS) t.append(el('dt', '', el('kbd', '', k)), el('dd', '', d));
-    return el('div', 'page', t, el('p', 'note', 'Ctrl + W zamyka kartę przeglądarki. W trybie pełnoekranowym gra blokuje ten skrót, a poza nim kucaj klawiszem C.'));
+    return el('main', 'm-panel', el('div', 'keys', ...KEYS.map(([title, list]) =>
+      el('section', '', el('h3', '', title), ...list.map(([k, d]) => el('div', 'key-row', el('span', 'combo', ...k.map((x) => el('kbd', '', x))), el('span', '', d)))))),
+      el('p', 'note', 'Ctrl + W zamyka kartę przeglądarki. W trybie pełnoekranowym gra blokuje ten skrót, a poza nim kucaj klawiszem C.'));
   }
+
+  // --- pola -------------------------------------------------------------------
 
   private field(label: string, control: HTMLElement, note = ''): HTMLElement {
-    return el('div', 'field', el('span', 'lbl', label), el('div', 'ctl', control, note ? el('small', '', note) : ''));
+    return el('div', 'field', el('span', 'lbl', label, note && el('small', '', note)), el('div', 'ctl', control));
   }
 
-  private slider(label: string, key: 'sensitivity' | 'zoomSensitivity' | 'fov' | 'volume' | 'chSize' | 'chGap' | 'chThickness', min: number, max: number, step: number, fmt: (v: number) => string, after?: () => void): HTMLElement {
+  private nickField(): HTMLElement {
+    const i = el('input', 'text');
+    i.value = this.store.data.name;
+    i.maxLength = 14;
+    i.spellcheck = false;
+    i.setAttribute('aria-label', 'Twój nick');
+    i.addEventListener('input', () => {
+      this.store.set('name', i.value.trim() || 'Gracz');
+      this.net.rename(this.store.data.name);
+      this.root.querySelector('.m-user span')!.textContent = this.store.data.name;
+    });
+    return this.field('Nick', i);
+  }
+
+  private slider(label: string, key: NumberKey, min: number, max: number, step: number, fmt: (v: number) => string, note = ''): HTMLElement {
     const i = el('input', 'range');
     i.type = 'range';
     i.min = String(min);
@@ -183,114 +291,161 @@ export class Menu {
       this.store.set(key, Number(i.value));
       out.textContent = fmt(Number(i.value));
       paint();
-      after?.();
     });
-    return this.field(label, el('div', 'slide', i, out));
+    return this.field(label, el('div', 'slide', i, out), note);
   }
 
-  private toggle(label: string, key: 'fullscreen' | 'dynRes' | 'showFps' | 'chDynamic' | 'chOutline', after?: () => void): HTMLElement {
+  private toggle(label: string, key: FlagKey, note = ''): HTMLElement {
     const b = el('button', `switch${this.store.data[key] ? ' on' : ''}`, el('i'));
-    b.type = 'button';
     b.setAttribute('role', 'switch');
     b.setAttribute('aria-label', label);
     b.setAttribute('aria-checked', String(this.store.data[key]));
-    b.addEventListener('click', () => {
-      this.act.click();
+    this.wire(b, () => {
       this.store.set(key, !this.store.data[key]);
       b.classList.toggle('on', this.store.data[key]);
       b.setAttribute('aria-checked', String(this.store.data[key]));
-      after?.();
     });
-    return this.field(label, b);
+    return this.field(label, b, note);
   }
 
-  private settingsPage(): HTMLElement {
-    const s = this.store.data;
-    const pv = el('canvas', 'ch-preview');
-    pv.width = 320;
-    pv.height = 200;
-    const paint = (): void => {
-      const c = pv.getContext('2d')!;
-      drawCrosshair(c, 320, 200, this.store.data, 0, 1);
-    };
-    paint();
-    const styles = el('div', 'seg');
-    const colors = el('div', 'swatches');
-    for (const [id, label] of STYLES)
-      styles.append(this.btn(label, s.chStyle === id ? 'on' : '', () => {
-        this.store.set('chStyle', id);
+  private choice<K extends keyof Settings>(label: string, key: K, list: [Settings[K], string][], note = ''): HTMLElement {
+    const seg = el('div', 'seg');
+    for (const [id, name] of list)
+      seg.append(this.btn(name, this.store.data[key] === id ? 'on' : '', () => {
+        this.store.set(key, id);
         this.render();
       }));
-    for (const c of COLORS) {
-      const b = this.btn('', `sw${s.chColor === c ? ' on' : ''}`, () => {
-        this.store.set('chColor', c);
+    return this.field(label, seg, note);
+  }
+
+  // --- ustawienia ---------------------------------------------------------------
+
+  private settingsPage(): HTMLElement {
+    const nav = el('nav', 'sub');
+    for (const [id, label] of SECTIONS)
+      nav.append(this.btn(label, `tab${this.section === id ? ' on' : ''}`, () => {
+        this.section = id;
+        this.render();
+      }));
+    const body = this.section === 'game' ? [
+      this.nickField(),
+      this.slider('Skala HUD-u', 'hudScale', 0.8, 1.2, 0.05, percent),
+      this.slider('Przybliżenie radaru', 'radarZoom', 0.6, 1.6, 0.05, percent),
+      this.toggle('Obracaj radar z graczem', 'radarRotate'),
+      this.toggle('Znacznik trafienia', 'hitmarker', 'Krzyżyk na celowniku po trafieniu. CS2 go nie pokazuje.'),
+    ] : this.section === 'video' ? [
+      this.choice<'quality'>('Jakość grafiki', 'quality', [['low', 'Niska'], ['medium', 'Średnia'], ['high', 'Wysoka']] as [Quality, string][]),
+      this.slider('Pole widzenia', 'fov', 75, 105, 1, (v) => `${v}°`),
+      this.slider('Pole widzenia broni', 'vmFov', 50, 62, 1, (v) => `${v}°`, 'Większa wartość odsuwa i zmniejsza broń.'),
+      this.choice<'vmPos'>('Położenie broni', 'vmPos', [['desktop', 'Z boku'], ['couch', 'Bliżej środka'], ['classic', 'Klasyczne']]),
+      this.toggle('Pilnuj 60 FPS', 'dynRes', 'Obniża rozdzielczość, gdy karta nie nadąża.'),
+      this.toggle('Pełny ekran w grze', 'fullscreen'),
+      this.toggle('Licznik FPS', 'showFps'),
+    ] : this.section === 'audio' ? [
+      this.slider('Głośność', 'volume', 0, 1, 0.01, percent),
+    ] : this.section === 'mouse' ? [
+      this.slider('Czułość', 'sensitivity', 0.2, 8, 0.05, fixed(2), 'Ta sama skala co w CS2.'),
+      this.slider('Czułość w lunecie', 'zoomSensitivity', 0.3, 2, 0.05, fixed(2)),
+    ] : this.crosshairFields();
+    return el('main', 'm-panel', nav, el('div', `fields${this.section === 'crosshair' ? ' two' : ''}`, ...body));
+  }
+
+  private crosshairFields(): HTMLElement[] {
+    const s = this.store.data;
+    const colors = el('div', 'swatches');
+    for (const [c, name] of COLORS) {
+      const b = this.btn('', `sw${s.xhColor === c ? ' on' : ''}`, () => {
+        this.store.set('xhColor', c);
         this.render();
       });
       b.style.setProperty('--c', c);
-      b.setAttribute('aria-label', `Kolor ${c}`);
+      b.setAttribute('aria-label', name);
+      b.title = name;
       colors.append(b);
     }
-    const quality = el('div', 'seg');
-    for (const [id, label] of [['low', 'Niska'], ['medium', 'Średnia'], ['high', 'Wysoka']] as [Quality, string][])
-      quality.append(this.btn(label, s.quality === id ? 'on' : '', () => {
-        this.store.set('quality', id);
-        this.render();
-      }));
-    return el('div', 'page two',
-      el('section', '',
-        el('h3', '', 'Mysz i obraz'),
-        this.slider('Czułość', 'sensitivity', 0.2, 8, 0.05, (v) => v.toFixed(2)),
-        this.slider('Czułość w lunecie', 'zoomSensitivity', 0.3, 2, 0.05, (v) => v.toFixed(2)),
-        this.slider('Pole widzenia', 'fov', 75, 105, 1, (v) => `${v}°`),
-        this.field('Jakość grafiki', quality),
-        this.slider('Głośność', 'volume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}%`),
-        this.toggle('Pilnuj 60 FPS', 'dynRes'),
-        this.toggle('Pełny ekran w grze', 'fullscreen'),
-        this.toggle('Licznik FPS', 'showFps')),
-      el('section', '',
-        el('h3', '', 'Celownik'),
-        pv,
-        this.field('Styl', styles),
-        this.field('Kolor', colors),
-        this.slider('Długość', 'chSize', 2, 16, 1, (v) => String(v), paint),
-        this.slider('Odstęp', 'chGap', -1, 12, 1, (v) => String(v), paint),
-        this.slider('Grubość', 'chThickness', 1, 5, 1, (v) => String(v), paint),
-        this.toggle('Dynamiczny', 'chDynamic'),
-        this.toggle('Obrys', 'chOutline', paint)),
-    );
-  }
-}
-
-export class EndScreen {
-  readonly root = el('div', 'end');
-
-  show(match: Match, again: () => void, menu: () => void, click: () => void): void {
-    const w = match.winner;
-    const my = match.human?.team;
-    const best = rankOf(match.combatants)[0];
-    const rounds = match.history.length;
-    const btn = (t: string, cls: string, fn: () => void): HTMLElement => {
-      const b = el('button', `btn ${cls}`, t);
-      b.type = 'button';
-      b.addEventListener('click', () => {
-        click();
-        fn();
-      });
-      return b;
+    const custom = el('input', `sw${COLORS.some(([c]) => c === s.xhColor) ? '' : ' on'}`);
+    custom.type = 'color';
+    custom.value = s.xhColor;
+    custom.title = 'Własny kolor';
+    custom.setAttribute('aria-label', 'Własny kolor');
+    custom.addEventListener('input', () => this.store.set('xhColor', custom.value));
+    custom.addEventListener('change', () => this.render());
+    colors.append(custom);
+    const reset = this.btn('Przywróć domyślny', 'small', () => {
+      for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) if (k.startsWith('xh')) this.store.set(k, DEFAULTS[k]);
+      this.render();
+    });
+    const apply = (look: CrosshairSettings): void => {
+      for (const k of Object.keys(look) as (keyof CrosshairSettings)[]) this.store.set(k, look[k]);
+      this.render();
     };
-    const order = my ? ([my, my === 'T' ? 'CT' : 'T'] as const) : (['T', 'CT'] as const);
-    this.root.replaceChildren(
-      el('div', 'end-panel',
-        el('h1', my && w !== my ? 'lost' : 'won', my ? (w === my ? 'Zwycięstwo' : 'Porażka') : `${TEAM_NAME[w ?? 'T']} wygrywają`),
-        el('div', 'end-score', el('b', order[0].toLowerCase(), String(match.score[order[0]])), el('i', '', ':'), el('b', order[1].toLowerCase(), String(match.score[order[1]]))),
-        el('div', 'end-mvp', svg(ICON.star), `Gracz meczu: ${best.name} — ${best.stats.kills} zabójstw, ADR ${Math.round(best.stats.damage / Math.max(1, rounds))}`),
-        teamTable(match, order[0], rounds, false), historyStrip(match), teamTable(match, order[1], rounds, false),
-        el('div', 'row', btn('Zagraj ponownie', 'primary', again), btn('Menu główne', 'ghost', menu))),
-    );
-    this.root.classList.add('on');
+    const now = encodeCrosshair(s);
+    const presets = el('div', 'xh-presets', ...PRESETS.map(({ name, look }) => {
+      const cv = el('canvas');
+      const dpr = window.devicePixelRatio || 1;
+      cv.width = cv.height = Math.round(56 * dpr);
+      drawCrosshair(cv.getContext('2d')!, cv.width, cv.height, look, 0, crosshairUnit(window.innerHeight, dpr));
+      const b = el('button', `btn${encodeCrosshair(look) === now ? ' on' : ''}`, cv, el('span', '', name));
+      return this.wire(b, () => apply(look));
+    }));
+    const code = el('input', 'text');
+    code.value = now;
+    code.spellcheck = false;
+    code.setAttribute('aria-label', 'Kod celownika');
+    code.addEventListener('focus', () => code.select());
+    const load = (): void => {
+      const look = decodeCrosshair(code.value);
+      if (look) return apply(look);
+      code.classList.add('bad');
+      window.setTimeout(() => code.classList.remove('bad'), 900);
+    };
+    code.addEventListener('keydown', (e) => e.key === 'Enter' && load());
+    const copy = this.btn('Kopiuj', 'small', () => void copyText(now).then((ok) => ok && (copy.textContent = 'Skopiowano')));
+    return [
+      el('div', 'xh-top', this.preview(), reset),
+      presets,
+      this.field('Kod celownika', el('div', 'xh-code', code, copy, this.btn('Wczytaj', 'small', load)), 'Wklej kod od kolegi i wczytaj.'),
+      this.choice('Styl', 'xhStyle', STYLES),
+      this.field('Kolor', colors),
+      this.slider('Długość', 'xhLength', 0, 10, 0.5, fixed(1)),
+      this.slider('Odstęp', 'xhGap', -5, 5, 0.5, fixed(1)),
+      this.slider('Grubość', 'xhThickness', 0.5, 4, 0.5, fixed(1)),
+      this.slider('Obrys', 'xhOutline', 0, 2, 0.5, fixed(1)),
+      this.slider('Krycie', 'xhAlpha', 0.2, 1, 0.05, percent),
+      ...(s.xhStyle === 'split' ? [this.slider('Próg podziału', 'xhSplit', 1, 16, 1, fixed(0))] : []),
+      this.toggle('Kropka na środku', 'xhDot'),
+      this.toggle('Kształt T', 'xhTee'),
+      this.toggle('Podążaj za odrzutem', 'xhRecoil'),
+    ];
   }
 
-  hide(): void {
-    this.root.classList.remove('on');
+  /** Podgląd w skali 1:1 z grą; style dynamiczne „oddychają” jak przy strzelaniu. */
+  private preview(): HTMLElement {
+    const cv = el('canvas', 'xh-preview');
+    const dpr = window.devicePixelRatio || 1;
+    const c = cv.getContext('2d')!;
+    const unit = crosshairUnit(window.innerHeight, dpr);
+    let last = '';
+    const tick = (): void => {
+      if (cv.isConnected && this.visible) requestAnimationFrame(tick);
+      else if (last) return;
+      if (!cv.clientWidth) return;
+      // Bufor dokładnie pod rozmiar na ekranie: rozciągnięty pokazywałby większy celownik niż w grze.
+      const w = Math.round(cv.clientWidth * dpr);
+      if (cv.width !== w) {
+        cv.width = w;
+        cv.height = Math.round(cv.clientHeight * dpr);
+        last = '';
+      }
+      const s = this.store.data;
+      const wave = s.xhStyle === 'static' ? 0 : Math.round(Math.max(0, Math.sin(performance.now() / 420)) * 14 * dpr);
+      const key = `${wave}|${s.xhStyle}${s.xhColor}${s.xhAlpha}|${s.xhLength}|${s.xhGap}|${s.xhThickness}|${s.xhOutline}|${s.xhDot}${s.xhTee}|${s.xhSplit}`;
+      if (key === last) return;
+      last = key;
+      drawCrosshair(c, cv.width, cv.height, s, wave, unit);
+    };
+    // Pierwsza klatka dopiero po wstawieniu do dokumentu.
+    requestAnimationFrame(tick);
+    return cv;
   }
 }

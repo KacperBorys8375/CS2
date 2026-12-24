@@ -1,0 +1,88 @@
+/** Górny pasek: czas, wynik, liczba żywych i karty zawodników obu drużyn. */
+import type { Team } from '../map/MapData';
+import type { Combatant } from '../state/Combatant';
+import type { Match } from '../state/Match';
+import { avatar, playerColor } from './Avatar';
+import { ICON, clock, el, setClass, setStyle, setText, svg } from './dom';
+
+interface Card {
+  c: Combatant;
+  root: HTMLElement;
+  bar: HTMLElement;
+}
+
+const rosterKey = (m: Match): string => m.combatants.map((c) => c.name).join('|');
+
+const SIDES: Team[] = ['CT', 'T'];
+
+export class TopBar {
+  readonly root: HTMLElement;
+  private readonly timer = el('div', 'timer');
+  private readonly bomb = svg(ICON.bomb, 'ico timer-bomb');
+  private readonly clockBox = el('div', 'clock', this.timer, this.bomb);
+  private readonly score: Record<Team, HTMLElement> = { T: el('b', 't'), CT: el('b', 'ct') };
+  private readonly alive: Record<Team, HTMLElement> = { T: el('b'), CT: el('b') };
+  private readonly side: Record<Team, HTMLElement> = { T: el('div', 'cards t'), CT: el('div', 'cards ct') };
+  private cards: Card[] = [];
+  private friendly: Team | null = null;
+  private names = '';
+
+  constructor() {
+    this.root = el('div', 'top',
+      this.side.CT, el('div', 'alive ct', svg(ICON.person), this.alive.CT),
+      el('div', 'mid', this.clockBox, el('div', 'scores', this.score.CT, this.score.T)),
+      el('div', 'alive t', svg(ICON.person), this.alive.T), this.side.T);
+  }
+
+  build(match: Match): void {
+    this.friendly = match.human?.team ?? null;
+    this.cards = [];
+    this.names = rosterKey(match);
+    for (const t of SIDES) {
+      const list = match.team(t);
+      // Gracz zawsze najbliżej zegara, po obu stronach lustrzanie.
+      const { me } = match;
+      list.sort((a, b) => Number(b === me) - Number(a === me) || a.id - b.id);
+      if (t === 'CT') list.reverse();
+      const box = this.side[t];
+      box.replaceChildren();
+      for (const c of list) {
+        const bar = el('i');
+        const known = this.friendly === null || this.friendly === t;
+        const root = el('div', `pc${c === match.me ? ' me' : ''}${known ? '' : ' foe'}`, avatar(c), svg(ICON.skull, 'ico skull'), known && el('div', 'pc-hp', bar), svg(ICON.bomb, 'ico pc-c4'));
+        root.style.setProperty('--pc', this.friendly === null ? `var(--${t.toLowerCase()})` : playerColor(c));
+        box.append(root);
+        this.cards.push({ c, root, bar });
+      }
+    }
+  }
+
+  /** Ikona bomby mruga w rytm pikania, więc przyspiesza razem z nim. */
+  beep(): void {
+    this.bomb.animate([{ opacity: 1, transform: 'scale(1.14)' }, { opacity: 0.5, transform: 'scale(1)' }], { duration: 420, easing: 'ease-out' });
+  }
+
+  update(m: Match, target: Combatant | null): void {
+    // W sieci gracz może w trakcie rundy zająć miejsce bota.
+    if (this.names !== rosterKey(m)) this.build(m);
+    const planted = m.bomb.state === 'planted' || m.bomb.state === 'exploded';
+    const running = m.phase === 'live' || m.phase === 'freeze';
+    const left = m.timeLeft;
+    setClass(this.clockBox, 'planted', planted);
+    setClass(this.clockBox, 'low', !planted && m.phase === 'live' && left < 11);
+    setClass(this.clockBox, 'freeze', m.phase === 'freeze');
+    // Po rozstrzygnięciu zegar zostaje na czasie, w którym runda się skończyła.
+    if (!planted && running) setText(this.timer, m.mode.id === 'training' ? '∞' : clock(left));
+    for (const t of SIDES) {
+      setText(this.score[t], String(m.score[t]));
+      setText(this.alive[t], String(m.aliveCount(t)));
+    }
+    for (const { c, root, bar } of this.cards) {
+      setClass(root, 'dead', !c.alive);
+      setClass(root, 'seen', c === target && c !== m.human);
+      setClass(root, 'low', c.hp <= 25);
+      setStyle(bar, 'transform', `scaleX(${c.hp / 100})`);
+      setClass(root, 'c4', c.arms.c4 && this.friendly !== 'CT');
+    }
+  }
+}

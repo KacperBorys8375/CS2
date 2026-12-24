@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { Match, type MatchConfig } from '../src/state/Match';
+import type { Combatant } from '../src/state/Combatant';
+import { Profile, rankFor, type FeatId } from '../src/state/Profile';
+import type { WeaponId } from '../src/weapons/WeaponDefs';
+import { map, nav, run, runUntil } from './helpers';
+
+function store(): { getItem(k: string): string | null; setItem(k: string, v: string): void } {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+}
+function played(p: Profile, cfg: Partial<MatchConfig> = {}): Match {
+  const m = new Match(map, nav, { playerTeam: 'CT', playerName: 'Ja', difficulty: 'normal', seed: 5, freezeTime: 0.2, ...cfg });
+  p.bind(m);
+  m.start();
+  runUntil(m, 20, () => m.phase === 'live');
+  return m;
+}
+const slay = (m: Match, victim: Combatant, attacker: Combatant, weapon: WeaponId = 'ak47', group: 'head' | 'chest' = 'chest'): void =>
+  m.damage(victim, attacker, { amount: 900, group, armorPen: 1, weapon, dir: victim.body.pos.clone().normalize() });
+
+describe('profil gracza', () => {
+  it('liczy zabójstwa, broń i osiągnięcia, a zapis przeżywa odświeżenie', () => {
+    const s = store();
+    const p = new Profile(s);
+    const feats: FeatId[] = [];
+    p.onFeat = (id) => feats.push(id);
+    const m = played(p);
+    const [a, b, c, d, e] = m.team('T');
+    slay(m, a, m.human!, 'ak47', 'head');
+    slay(m, b, m.human!, 'knife');
+    slay(m, c, m.human!, 'zeus');
+    slay(m, d, m.team('CT').find((x) => x !== m.human)!);
+    expect(p.data).toMatchObject({ kills: 3, headshots: 1, guns: { ak47: 1, knife: 1, zeus: 1 } });
+    expect(feats).toEqual(['first', 'knife', 'zeus']);
+    slay(m, e, m.human!);
+    run(m, 0.05);
+    expect(p.data.rounds).toBe(1);
+    p.close();
+    expect(p.data.recent[0]).toMatchObject({ mine: 1, theirs: 0, won: null, kills: 4 });
+    expect(new Profile(s).data).toEqual(p.data);
+    // Drugie zamknięcie niczego nie dolicza.
+    p.close();
+    expect(p.data.matches).toBe(1);
+  });
+
+  it('as i wygrana w pojedynkę przeciw trzem', () => {
+    const p = new Profile(store());
+    const m = played(p);
+    const foes = m.team('T');
+    const mates = m.team('CT').filter((c) => c !== m.human);
+    slay(m, foes[0], m.human!);
+    for (const c of mates) slay(m, c, foes[1]);
+    for (const c of foes.slice(1)) slay(m, c, m.human!);
+    run(m, 0.05);
+    expect(m.phase).toBe('over');
+    expect(p.data.feats.ace).toBeTruthy();
+    expect(p.data.feats.clutch).toBeTruthy();
+  });
+
+  it('strzelnica i mecz samych botów niczego nie zmieniają', () => {
+    const p = new Profile(store());
+    played(p, { mode: 'training' });
+    p.close();
+    const m = played(p, { playerTeam: null });
+    slay(m, m.team('T')[0], m.team('CT')[0]);
+    p.close();
+    expect(p.data.matches + p.data.kills + p.data.xp).toBe(0);
+  });
+
+  it('uszkodzony zapis nie psuje gry, a poziomy rosną', () => {
+    const s = store();
+    s.setItem('strefa13.profile', '{"xp":"dużo","kills":-4,"guns":[],"recent":[null,{"at":1}],"wins":3}');
+    expect(new Profile(s).data).toMatchObject({ xp: 0, kills: 0, wins: 3, recent: [] });
+    s.setItem('strefa13.profile', '{');
+    expect(new Profile(s).data.xp).toBe(0);
+    let last = 0;
+    for (const xp of [0, 600, 3000, 20000, 200000]) {
+      const r = rankFor(xp);
+      expect(r.level).toBeGreaterThan(last);
+      expect(r.have).toBeLessThan(r.need);
+      last = r.level;
+    }
+  });
+});

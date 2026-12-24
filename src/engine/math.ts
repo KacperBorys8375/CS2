@@ -39,6 +39,9 @@ export function yawTo(dx: number, dz: number): number {
 /** Deterministyczny generator (mulberry32) — mapa i tekstury są powtarzalne. */
 export class Rng {
   constructor(private s: number) {}
+  reseed(s: number): void {
+    this.s = s;
+  }
   next(): number {
     this.s = (this.s + 0x6d2b79f5) | 0;
     let t = Math.imul(this.s ^ (this.s >>> 15), 1 | this.s);
