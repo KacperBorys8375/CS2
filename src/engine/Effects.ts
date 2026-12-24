@@ -6,6 +6,7 @@ import {
 import type { LightVolume } from '../map/LightVolume';
 import type { MapDef } from '../map/MapData';
 import { SOLID_BULLET, SOLID_SIGHT, createTrace, type SurfaceMat } from '../physics/CollisionWorld';
+import { BLAST_REACH, BLAST_SPEED, type WavePoint } from '../state/Blast';
 import type { Combatant } from '../state/Combatant';
 import type { Match } from '../state/Match';
 import type { Fire } from '../weapons/Fire';
@@ -260,6 +261,10 @@ interface Blast {
   pos: Vector3;
   age: number;
   stage: number;
+  /** Ściana pyłu biegnąca z falą uderzeniową i pierwszy punkt, do którego jeszcze nie doszła. */
+  wave: readonly WavePoint[];
+  next: number;
+  felt: boolean;
 }
 
 export class Effects {
@@ -273,6 +278,8 @@ export class Effects {
   private decalI = 0;
   private decalN = 0;
   readonly litter: Litter;
+  /** Fala uderzeniowa właśnie minęła kamerę; siła 0–1. */
+  onWave: ((k: number) => void) | null = null;
   private readonly blasts: Blast[] = [];
   /** Ile komórek danego ognia ma już osmalenie. */
   private readonly charred = new Map<number, number>();
@@ -293,7 +300,7 @@ export class Effects {
     this.litter = new Litter(gr.scene, map.collision, volume);
     this.smoke = new SmokeRenderer(gr.scene, map.collision, volume, gr.flashes);
     this.fire = new FireRenderer(gr.scene, this.smoke.noise);
-    this.alpha = new Pool(gr.scene, 460, atlas, false, 6, 0.32);
+    this.alpha = new Pool(gr.scene, 620, atlas, false, 6, 0.32);
     this.glow = new Pool(gr.scene, 200, atlas, true, 7, 0);
     this.streaks = new Pool(gr.scene, 420, atlas, true, 8, 0);
 
@@ -595,15 +602,15 @@ export class Effects {
 
   // --- wybuchy --------------------------------------------------------------
 
-  explosion(pos: Vector3, big: boolean): void {
+  explosion(pos: Vector3, big: boolean, wave: readonly WavePoint[] = []): void {
     const d = this.gr.camera.position.distanceTo(pos);
-    this.addShake(big ? clamp(1.5 - d / 70, 0.25, 1.3) : clamp(0.95 - d / 17, 0, 0.8));
+    this.addShake(big ? clamp(1.2 - d / 60, 0.2, 1) : clamp(0.95 - d / 17, 0, 0.8));
     p2.copy(pos).setY(pos.y - 1);
     p.copy(pos).setY(pos.y + 0.3);
     this.map.collision.raycast(p, p2, SOLID_BULLET, tr);
     if (tr.fraction < 1) this.decal(tr.end, tr.normal, big ? 9 : 2.8, pick(DECAL.scorch));
     if (big) {
-      this.blasts.push({ pos: pos.clone(), age: 0, stage: 0 });
+      this.blasts.push({ pos: pos.clone(), age: 0, stage: 0, wave, next: 0, felt: false });
       return;
     }
     const l = this.tint(pos.x, pos.y + 0.8, pos.z, tint);
@@ -664,6 +671,30 @@ export class Effects {
     }
   }
 
+  /** Czoło fali idzie po korytarzach i wzbija pył; gdy mija gracza, trzęsie kamerą i szumi mu w uszach. */
+  private runWave(b: Blast): void {
+    const front = b.age * BLAST_SPEED;
+    const { position: eye } = this.gr.camera;
+    for (; b.next < b.wave.length && b.wave[b.next].path <= front; b.next++) {
+      const { pos, dx, dz, path } = b.wave[b.next];
+      const k = 1 - path / BLAST_REACH;
+      if (!b.felt && Math.hypot(eye.x - pos.x, eye.z - pos.z) < 2.6 && Math.abs(eye.y - pos.y) < 3) {
+        b.felt = true;
+        this.addShake(0.25 + 0.7 * k);
+        this.onWave?.(k);
+      }
+      // Tuż przy bombie i tak widać tylko ogień.
+      if (path < 5) continue;
+      const dust = tmpC.copy(DUST_C.sand).multiply(this.tint(pos.x, pos.y + 1, pos.z, tint)).multiplyScalar(rnd(0.75, 0.95));
+      for (let i = 0; i < 3; i++) {
+        p.set(pos.x + rnd(-1, 1), pos.y + 0.3 + i * rnd(0.7, 1), pos.z + rnd(-1, 1));
+        const s = rnd(8, 13) * (0.6 + 0.4 * k);
+        v.set(dx * s, 0.3 + i * 0.5, dz * s);
+        this.alpha.spawn(p, v, { life: rnd(0.6, 1.25), size: rnd(1.1, 1.9), grow: 2.5, cell: pick(CELL.puff), color: dust, alpha: (0.72 - i * 0.14) * (0.45 + 0.55 * k), drag: 3.2, spin: rnd(-1, 1), fade: 0.05 });
+      }
+    }
+  }
+
   private updateBlasts(dt: number): void {
     for (let i = this.blasts.length - 1; i >= 0; i--) {
       const b = this.blasts[i];
@@ -671,12 +702,12 @@ export class Effects {
       if (b.stage === 0) {
         b.stage = 1;
         const c = p3.copy(b.pos).setY(b.pos.y + 1.2);
-        this.gr.flash(p.copy(c).setY(c.y + 2), 900, 70, 0xffb060);
-        this.glow.spawn(c, ZERO, { life: 0.16, size: 26, cell: CELL.glare, color: C.white, alpha: 1 });
-        for (let k = 0; k < 46; k++) {
-          v.copy(jitter(1)).normalize().multiplyScalar(rnd(4, 27));
-          v.y = Math.abs(v.y) * 1.15 + 1;
-          const o = { life: rnd(0.45, 1.25), size: rnd(2.6, 5.2), grow: 2.4, cell: pick(CELL.fire), drag: 4.4, cool: 1, spin: rnd(-1.6, 1.6), grav: -2.5 };
+        this.gr.flash(p.copy(c).setY(c.y + 2), 1100, 85, 0xffb060);
+        this.glow.spawn(c, ZERO, { life: 0.16, size: 36, cell: CELL.glare, color: C.white, alpha: 1 });
+        for (let k = 0; k < 52; k++) {
+          v.copy(jitter(1)).normalize().multiplyScalar(rnd(6, 42));
+          v.y = Math.abs(v.y) * 1.3 + 2;
+          const o = { life: rnd(0.4, 1), size: rnd(3.4, 7.2), grow: 2.4, cell: pick(CELL.fire), drag: 4.4, cool: 1, spin: rnd(-1.6, 1.6), grav: -2.5 };
           if (k % 4) this.alpha.spawn(c, v, { ...o, color: C.fireball, alpha: 0.9 });
           else this.glow.spawn(c, v, { ...o, life: rnd(0.14, 0.3), color: C.fire, alpha: 0.3 });
         }
@@ -687,21 +718,22 @@ export class Effects {
         b.stage = 2;
         const c = p3.copy(b.pos).setY(b.pos.y + 1.4);
         for (let k = 0; k < 64; k++) {
-          v.copy(jitter(1)).normalize().multiplyScalar(rnd(3, 19));
-          v.y = Math.abs(v.y) * 1.3 + 1;
-          this.alpha.spawn(c, v, { life: rnd(2.4, 5.5), size: rnd(1.8, 3.2), grow: rnd(2, 3), cell: pick(CELL.puff), color: tmpC.copy(C.smoke).multiply(l).multiplyScalar(rnd(0.7, 2.4)), alpha: 0.78, drag: 3.3, spin: rnd(-0.4, 0.4), grav: -0.9, fade: 0.05 });
+          v.copy(jitter(1)).normalize().multiplyScalar(rnd(4, 30));
+          v.y = Math.abs(v.y) * 1.5 + 2;
+          this.alpha.spawn(c, v, { life: rnd(2.4, 5.5), size: rnd(2.6, 4.8), grow: rnd(2, 3), cell: pick(CELL.puff), color: tmpC.copy(C.smoke).multiply(l).multiplyScalar(rnd(0.7, 2.4)), alpha: 0.78, drag: 3.3, spin: rnd(-0.4, 0.4), grav: -0.9, fade: 0.05 });
         }
         this.gr.flash(p.copy(c).setY(c.y + 2), 400, 50, 0xff8030);
       } else if (b.stage === 2 && b.age > 0.5) {
         b.stage = 3;
         for (let k = 0; k < 26; k++) {
-          p.copy(b.pos).add(jitter(1.6)).setY(b.pos.y + rnd(1, 4));
-          v.set(rnd(-1, 1), rnd(4, 9), rnd(-1, 1));
-          this.alpha.spawn(p, v, { life: rnd(3, 6), size: rnd(2.2, 3.4), grow: 2.3, cell: pick(CELL.puff), color: tmpC.copy(C.smoke).multiply(l).multiplyScalar(rnd(1.1, 2.6)), alpha: 0.6, drag: 1.1, spin: rnd(-0.3, 0.3), fade: 0.1 });
+          p.copy(b.pos).add(jitter(2.4)).setY(b.pos.y + rnd(1, 7));
+          v.set(rnd(-1.4, 1.4), rnd(6, 14), rnd(-1.4, 1.4));
+          this.alpha.spawn(p, v, { life: rnd(3, 6), size: rnd(3, 5), grow: 2.3, cell: pick(CELL.puff), color: tmpC.copy(C.smoke).multiply(l).multiplyScalar(rnd(1.1, 2.6)), alpha: 0.6, drag: 1.1, spin: rnd(-0.3, 0.3), fade: 0.1 });
         }
       }
       b.age += dt;
-      if (b.age > 1) this.blasts.splice(i, 1);
+      this.runWave(b);
+      if (b.age > 1 && b.next >= b.wave.length) this.blasts.splice(i, 1);
     }
   }
 

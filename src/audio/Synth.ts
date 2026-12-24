@@ -415,6 +415,15 @@ export function recipes(): [SoundId, () => Float32Array][] {
   for (const id of Object.keys(GUNS) as GunId[]) for (let i = 0; i < SHOT_TAKES; i++) r.push([take(`shot_${id}`, i), () => (id === 'zeus' ? discharge() : gunshot(i ? vary(VOICES[id]!) : VOICES[id]!))]);
   for (const k of Object.keys(FAR) as GunClass[]) r.push([`far_${k}`, () => distantShot(FAR[k])]);
   r.push(['explosion', () => explosion(2.4, false)], ['bomb', () => explosion(5, true)]);
+  r.push(['blastwave', () => {
+    // Podmuch: ściana powietrza z piaskiem, która narasta, uderza i opada.
+    const d = buf(1.5);
+    burst(d, 0, 0.5, 260, 1500, 0.6, 0.12, 1.1, 'lp', 0.06);
+    burst(d, 0.05, 1.4, 1900, 260, 0.5, 0.36, 0.9, 'lp', 0.05);
+    burst(d, 0.06, 1.1, 4600, 2600, 0.4, 0.3, 0.2, 'bp', 0.08);
+    thump(d, 0.06, 78, 30, 0.12, 0.3, 1.3);
+    return normalize(d, 0.8);
+  }]);
   r.push(['flashbang', () => {
     const d = buf(1.2);
     burst(d, 0, 0.1, 7000, 3000, 0.8, 0.012, 2, 'hp', 0.0001);

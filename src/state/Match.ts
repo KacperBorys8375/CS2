@@ -1061,7 +1061,7 @@ export class Match implements SimContext {
   }
 
   /** Droga fali od podłożonej bomby; liczona raz, przy pierwszym pytaniu. */
-  private blastField(): Blast {
+  blastField(): Blast {
     if (!this.blast || !this.blast.from.equals(this.bomb.pos)) this.blast = new Blast(this.nav, this.bomb.pos.clone());
     return this.blast;
   }
@@ -1077,6 +1077,19 @@ export class Match implements SimContext {
     const front = (this.now - this.blastAt) * BLAST_SPEED;
     if (front > BLAST_REACH + BLAST_SPEED) return;
     const field = this.blastField();
+    // Fala zmiata też broń i granaty leżące na ziemi.
+    for (const d of this.drops) {
+      const key = -1 - d.id;
+      if (this.blasted.has(key)) continue;
+      const path = field.pathTo(d.pos);
+      if (path > front) continue;
+      this.blasted.add(key);
+      const push = 9 * (1 - path / BLAST_REACH);
+      if (push < 0.5) continue;
+      v1.copy(d.pos).sub(this.bomb.pos).setY(0).normalize();
+      d.vel.addScaledVector(v1, push).setY(d.vel.y + push * 0.45);
+      d.resting = false;
+    }
     for (const c of this.combatants) {
       if (!c.alive || this.blasted.has(c.id)) continue;
       const path = field.pathTo(c.body.pos);

@@ -299,6 +299,7 @@ export class Game {
       return at.distanceToSquared(this.gr.camera.position) < 26 * 26 ? at : null;
     };
     this.fx.litter.ejectSide = (c) => (this.firstPerson(c) ? this.vm.hand : 1);
+    this.fx.onWave = (k) => this.audio.play('blastwave', { gain: 0.5 + k });
     this.fx.litter.onLand = (pos, kind, mat, bounce) => this.audio.landed(kind, pos, mat, bounce);
 
     this.input.onKey = (c) => this.onKey(c);
@@ -1070,7 +1071,7 @@ export class Game {
         this.closeBuy();
       }
     });
-    bus.on('explosion', (e) => this.fx.explosion(e.pos, e.big));
+    bus.on('explosion', (e) => this.fx.explosion(e.pos, e.big, e.big ? match.blastField().wave() : []));
     bus.on('flashbang', (e) => this.fx.flashbang(e.pos));
     bus.on('smoke', (e) => this.fx.smokePop(e.pos));
     bus.on('fire', (e) => this.fx.ignite(e.pos));

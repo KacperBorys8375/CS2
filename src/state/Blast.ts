@@ -2,7 +2,7 @@
  * Fala uderzeniowa bomby, jak w CS2 od lipca 2026: rozchodzi się po mapie z ograniczoną prędkością,
  * skręca w korytarze i słabnie z długością drogi, a przez ściany nie przechodzi. Pancerz przed nią nie chroni.
  */
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
 import { NAV_CELL, type NavGrid } from '../map/NavGrid';
 
 /** Metry drogi na sekundę. */
@@ -22,6 +22,16 @@ export function blastDamage(path: number): number {
   if (path <= BLAST_LETHAL) return CENTER - (CENTER - 100) * (path / BLAST_LETHAL);
   return (100 * (BLAST_REACH - path)) / (BLAST_REACH - BLAST_LETHAL);
 }
+
+/** Miejsce, przez które przechodzi czoło fali: kierunek poziomy i droga od bomby w metrach. */
+export interface WavePoint {
+  pos: Vector3;
+  dx: number;
+  dz: number;
+  path: number;
+}
+/** Co ile komórek siatki pokazujemy falę (2,5 m). */
+const WAVE_GAP = 5;
 
 export class Blast {
   /** Droga fali od bomby do każdej komórki siatki. */
@@ -61,6 +71,24 @@ export class Blast {
         }
       }
     }
+  }
+
+  /** Punkty na drodze fali od najbliższych; tylko dla obrazu. */
+  wave(): WavePoint[] {
+    const { cost, nav: { w, h } } = this;
+    const at = (x: number, z: number, or: number): number => (x < 0 || z < 0 || x >= w || z >= h || cost[z * w + x] === FAR ? or : cost[z * w + x]);
+    const out: WavePoint[] = [];
+    for (let z = 0; z < h; z += WAVE_GAP) {
+      // Co drugi rząd przesunięty o pół odstępu, żeby pył nie układał się w kratę.
+      for (let x = (z / WAVE_GAP) % 2 ? 2 : 0; x < w; x += WAVE_GAP) {
+        const i = z * w + x, c = cost[i], path = (c / STRAIGHT) * NAV_CELL;
+        if (c === FAR || path > BLAST_REACH) continue;
+        const dx = at(x + 2, z, c) - at(x - 2, z, c), dz = at(x, z + 2, c) - at(x, z - 2, c);
+        const len = Math.hypot(dx, dz) || 1;
+        out.push({ pos: this.nav.centerOf(i, new Vector3()), dx: dx / len, dz: dz / len, path });
+      }
+    }
+    return out.sort((a, b) => a.path - b.path);
   }
 
   /** Metry drogi fali do tego miejsca; `Infinity`, gdy nie dociera. */
