@@ -158,8 +158,8 @@ export class FireSystem {
       let hot: Fire | null = null;
       if (c.alive) {
         const f = this.fires.length ? this.at(c.body.pos) : null;
-        // Jak przy HE: kolegów z drużyny ogień nie rani, rzucającego tak.
-        if (f && (f.owner === c || f.owner.team !== c.team)) hot = f;
+        // Jak przy HE: rzucającego rani zawsze, a kolegów tylko w trybach z ogniem do swoich.
+        if (f && (f.owner === c || f.owner.team !== c.team || ctx.teamFire)) hot = f;
       }
       if (!hot) {
         const t = this.burning.get(c.id);

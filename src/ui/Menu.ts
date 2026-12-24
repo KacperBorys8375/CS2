@@ -403,6 +403,7 @@ export class Menu {
       this.slider('Przybliżenie radaru', 'radarZoom', 0.6, 1.6, 0.05, percent),
       this.toggle('Obracaj radar z graczem', 'radarRotate'),
       this.toggle('Rozgrzewka i prezentacja drużyn', 'opening', 'Pół minuty z darmową bronią przed meczem i przerwa w połowie. Enter i Spacja je skracają.'),
+      this.toggle('Ogień do swoich', 'friendlyFire', 'Jak w Premier: kula w kolegę zabiera 33% obrażeń, a jego śmierć kosztuje 300 $. Tryby Klasyczny i Skrzydłowi, solo.'),
       this.toggle('Boty z pamięcią', 'botMemory', 'Uczą się, gdzie zwykle stoisz, a jeden z nich zostaje Twoim rywalem.'),
       this.toggle('Powtórka najlepszej akcji', 'bestPlay', 'Po meczu, przed tabelą. Spacja ją pomija.'),
       this.toggle('Znacznik trafienia', 'hitmarker', 'Krzyżyk na celowniku po trafieniu. CS2 go nie pokazuje.'),

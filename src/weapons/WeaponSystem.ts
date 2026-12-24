@@ -331,7 +331,7 @@ function knife(ctx: SimContext, c: Combatant, stab: boolean): void {
   let best: BodyHit | null = null;
   let victim: Combatant | null = null;
   for (const o of ctx.combatants) {
-    if (!o.alive || o.team === c.team) continue;
+    if (!o.alive || o === c || (o.team === c.team && !ctx.teamFire)) continue;
     const h = rayCombatant(eye, dir, o, 0.18);
     if (h && h.t < wallT + 0.1 && h.t < range && (!best || h.t < best.t)) {
       best = h;

@@ -423,7 +423,7 @@ export class Hud {
     if (this.local) this.log.add(e, this.local);
     const me = this.view?.target;
     if (!me) return;
-    if (e.attacker === me && e.victim !== me && (me === this.local || me === this.star) && e.victim.hp > 0) this.mark('hit', e.group === 'head');
+    if (e.attacker === me && e.victim.team !== me.team && (me === this.local || me === this.star) && e.victim.hp > 0) this.mark('hit', e.group === 'head');
     if (e.victim !== me) return;
     this.hurtLevel = Math.min(1, this.hurtLevel + 0.2 + e.damage / 100);
     if (e.attacker && e.attacker !== me) {

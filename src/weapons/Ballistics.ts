@@ -208,7 +208,7 @@ function fireBullet(ctx: SimContext, who: Combatant, def: GunDef, from: Vector3)
     let victim: Combatant | null = null;
     let hit: BodyHit | null = null;
     for (const c of ctx.combatants) {
-      if (!c.alive || c.team === who.team || hitIds.includes(c.id)) continue;
+      if (!c.alive || c === who || (c.team === who.team && !ctx.teamFire) || hitIds.includes(c.id)) continue;
       const h = rayCombatant(origin, dir, c);
       if (h && h.t < wallT && h.t < reach && (!hit || h.t < hit.t)) {
         hit = h;

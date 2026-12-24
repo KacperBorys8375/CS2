@@ -2,7 +2,7 @@
 export const RADIO_ORDERS = ['follow', 'goA', 'goB', 'hold', 'spread', 'drop'] as const;
 export type RadioOrder = (typeof RADIO_ORDERS)[number];
 
-export const RADIO_LINES = [...RADIO_ORDERS, 'roger', 'negative', 'enemy', 'enemies', 'bombSeen', 'bombDown', 'cover', 'clear', 'lastOne', 'save', 'thanks'] as const;
+export const RADIO_LINES = [...RADIO_ORDERS, 'roger', 'negative', 'enemy', 'enemies', 'bombSeen', 'bombDown', 'cover', 'clear', 'lastOne', 'save', 'thanks', 'mateFire'] as const;
 export type RadioLine = (typeof RADIO_LINES)[number];
 
 /** Treść meldunku; `place` to nazwa miejsca na mapie, którego dotyczy. */
@@ -24,4 +24,5 @@ export const RADIO_TEXT: Record<RadioLine, (place: string) => string> = {
   lastOne: () => 'Został ostatni.',
   save: () => 'Oszczędzamy broń.',
   thanks: () => 'Dzięki!',
+  mateFire: () => 'Nie strzelaj do swoich!',
 };

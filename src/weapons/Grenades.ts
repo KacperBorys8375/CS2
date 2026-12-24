@@ -231,7 +231,7 @@ export class GrenadeSystem {
     a.copy(p.pos);
     a.y += 0.15;
     for (const c of ctx.combatants) {
-      if (!c.alive || (c.team === p.owner.team && c !== p.owner)) continue;
+      if (!c.alive || (c.team === p.owner.team && c !== p.owner && !ctx.teamFire)) continue;
       b.set(c.body.pos.x, c.body.pos.y + c.body.height * 0.6, c.body.pos.z);
       const d = a.distanceTo(b);
       if (d >= reach) continue;

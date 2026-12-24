@@ -561,7 +561,7 @@ export class Game {
     this.menuMatch = background;
     this.adopt(new Match(map, nav, background
       ? { playerTeam: null, playerName: '', difficulty: 'hard', freezeTime: 1 }
-      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: this.gear(), ...(s.opening && { warmup: WARMUP, ceremony: true }), ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
+      : { playerTeam: team, playerName: s.name, difficulty: s.difficulty, mode: s.mode, loadout: this.gear(), friendlyFire: s.friendlyFire, ...(s.opening && { warmup: WARMUP, ceremony: true }), ...(s.botMemory && team && { memory: this.profile.data.memory }), ...(s.ranked && team && this.profile.fairBots(s.difficulty)) }));
   }
 
   private adopt(match: Match): void {

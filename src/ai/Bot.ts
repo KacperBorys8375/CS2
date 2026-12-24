@@ -56,6 +56,7 @@ const v = new Vector3();
 const w = new Vector3();
 const look = new Vector3();
 const eBuf = new Vector3();
+const dBuf = new Vector3();
 const trace = createTrace();
 
 /** Człowiek nie zapomina od razu, gdzie zniknął wróg: tyle sekund trzyma tam celownik. */
@@ -337,11 +338,30 @@ export class Bot {
     else if (now < this.spamUntil && !this.target) this.actSpam(dt);
     else this.followOrder(dt);
     this.dodgeFire();
+    if (cmd.attack && match.teamFire && !this.nade && this.mateAhead()) cmd.attack = false;
     if (this.jumpNow) {
       cmd.jump = true;
       this.jumpNow = false;
     }
     return cmd;
+  }
+
+  /** Czy na linii strzału stoi kolega: bot puszcza wtedy spust, zamiast strzelać mu w plecy. */
+  private mateAhead(): boolean {
+    const { match, c, cmd } = this;
+    const p = c.arms.punch;
+    eyePos(c, eBuf);
+    dirFromAngles(cmd.yaw - p.yaw * DEG, cmd.pitch + p.pitch * DEG, dBuf);
+    const reach = this.target ? this.target.body.pos.distanceTo(c.body.pos) + 1.5 : 30;
+    for (const m of match.combatants) {
+      if (m === c || !m.alive || m.team !== c.team) continue;
+      v.set(m.body.pos.x, m.body.pos.y + m.body.height * 0.6, m.body.pos.z).sub(eBuf);
+      const along = v.dot(dBuf);
+      if (along < 0.2 || along > reach) continue;
+      const side = Math.hypot(v.x - dBuf.x * along, v.z - dBuf.z * along);
+      if (side < 0.42 + along * 0.02 && Math.abs(v.y - dBuf.y * along) < 1.1) return true;
+    }
+    return false;
   }
 
   /** Strzelnica: ruchomy cel. Jedni stoją, drudzy tańczą na boki, reszta biega po mapie. */
@@ -928,6 +948,8 @@ export class Bot {
     // Nie pod własne nogi.
     if ((kind === 'molotov' || kind === 'he') && to.distanceTo(c.body.pos) < 5.5) return false;
     if (to.distanceToSquared(c.body.pos) > 36 * 36) return false;
+    // Ani pod nogi kolegów, gdy ogień rani też swoich.
+    if (match.teamFire && (kind === 'molotov' || kind === 'he') && match.combatants.some((m) => m.team === c.team && m.alive && m.body.pos.distanceToSquared(to) < 20)) return false;
     this.nadeAim.begin(kind, eyePos(c, eBuf), to);
     this.nadeFail = fail;
     this.searching = true;

@@ -50,6 +50,8 @@ export interface MatchConfig {
   warmup?: number;
   /** Czas na prezentację drużyny przed połową i przerwa w połowie meczu. */
   ceremony?: boolean;
+  /** `false` wyłącza ogień do swoich w trybie, który go ma. */
+  friendlyFire?: boolean;
 }
 
 export interface Bomb {
@@ -95,6 +97,11 @@ const WARMUP_CUT = 3;
 const WAVE_END_DELAY = 3.5;
 const WAVE_DROPS = 10;
 const BOMB_RADIUS = 1.7;
+/** Część obrażeń, którą dostaje kolega z drużyny, i kara za jego śmierć (`ff_damage_reduction_*` i `cash_player_killed_teammate` z trybu turniejowego CS2). */
+const MATE_BULLET = 0.33;
+const MATE_HE = 0.85;
+const MATE_OTHER = 0.4;
+const MATE_KILL_FINE = 300;
 /** Tak oślepiony strzelec dostaje znaczek przy zabójstwie. */
 const BLIND_KILL = 0.7;
 /** Prędkość upadku (m/s), od której boli — ok. 5,4 m wysokości. */
@@ -103,7 +110,7 @@ const SAFE_FALL = 580 * U;
 const NAMES = ['Zenek', 'Wąski', 'Kowal', 'Siwy', 'Bolo', 'Ryba', 'Młody', 'Gruby', 'Cichy', 'Szpila', 'Lolek', 'Rudy'];
 
 /** Zasady rozgrzewki: jak deathmatch, bez bomby i bez tego, co daje dany tryb. */
-const warmupOf = (m: ModeDef): ModeDef => ({ ...m, bomb: false, respawn: 2.5, freeBuy: true, noShop: false, perks: false });
+const warmupOf = (m: ModeDef): ModeDef => ({ ...m, bomb: false, respawn: 2.5, freeBuy: true, noShop: false, perks: false, friendly: false });
 
 const tr = createTrace();
 const v1 = new Vector3();
@@ -197,6 +204,10 @@ export class Match implements SimContext {
 
   get mode(): ModeDef {
     return this.phase === 'warmup' ? this.warm : this.rules;
+  }
+
+  get teamFire(): boolean {
+    return this.mode.friendly === true && this.config.friendlyFire !== false;
   }
 
   /** Człowiek przejmuje miejsce bota razem z jego dobytkiem i statystykami. */
@@ -1325,6 +1336,8 @@ export class Match implements SimContext {
     if (this.phase === 'freeze') return;
     let dmg = info.amount;
     if (this.mode.waves && attacker?.team === 'T') dmg *= foeDamage(this.round, this.config.difficulty);
+    const mate = attacker !== null && attacker !== victim && attacker.team === victim.team;
+    if (mate) dmg *= info.weapon === 'he' ? MATE_HE : info.weapon !== 'bomb' && info.weapon !== 'fall' && isGun(info.weapon) ? MATE_BULLET : MATE_OTHER;
     victim.healAt = this.now + HEAL_DELAY;
     if (attacker && info.weapon === 'he' && has(attacker, 'nades')) dmg *= 1.35;
     if (attacker && attacker.team !== victim.team && has(victim, 'mark')) {
@@ -1352,7 +1365,7 @@ export class Match implements SimContext {
       dealt = victim.hp - 1;
     }
     victim.hp -= dealt;
-    if (attacker && attacker !== victim) {
+    if (attacker && attacker !== victim && !mate) {
       (attacker.pilot ?? attacker).stats.damage += dealt;
       attacker.roundDamage += dealt;
       victim.damageFrom.set(attacker.id, (victim.damageFrom.get(attacker.id) ?? 0) + dealt);
@@ -1385,7 +1398,10 @@ export class Match implements SimContext {
         if (info.group === 'head') credit.stats.headshots++;
         const w = info.weapon;
         this.pay(attacker, w === 'knife' ? 1500 : w !== 'bomb' && w !== 'fall' && isGun(w) ? GUNS[w].killReward : 300);
-      } else attacker.stats.kills--;
+      } else {
+        (attacker.pilot ?? attacker).stats.kills--;
+        this.pay(attacker, -MATE_KILL_FINE);
+      }
     }
     const a = victim.arms;
     if (this.mode.respawn > 0) {

@@ -19,7 +19,7 @@ export class DamageLog {
   }
 
   add(e: GameEvents['hurt'], me: Combatant): void {
-    if (!e.attacker || e.attacker === e.victim) return;
+    if (!e.attacker || e.attacker.team === e.victim.team) return;
     if (e.attacker === me) put(this.dealt, e.victim, e.damage);
     else if (e.victim === me) put(this.taken, e.attacker, e.damage);
   }

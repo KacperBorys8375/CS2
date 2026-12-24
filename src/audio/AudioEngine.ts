@@ -498,7 +498,7 @@ export class AudioEngine {
     });
     bus.on('kill', (e) => {
       this.play('death', { pos: e.victim === this.local ? undefined : e.victim.body.pos.clone(), gain: 0.6, range: 'death' });
-      if (e.attacker && e.attacker === this.local && e.victim !== this.local) this.play('kill', { gain: 0.4, delay: 0.05 });
+      if (e.attacker && e.attacker === this.local && e.victim.team !== this.local.team) this.play('kill', { gain: 0.4, delay: 0.05 });
     });
     bus.on('knife', (e) => {
       if (!near(e.who)) return;

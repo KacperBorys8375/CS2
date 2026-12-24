@@ -23,6 +23,8 @@ export interface Settings {
   ranked: boolean;
   /** Rozgrzewka przed meczem, prezentacja drużyn i przerwa w połowie. */
   opening: boolean;
+  /** Kule, ogień i HE ranią też swoich w trybach turniejowych. */
+  friendlyFire: boolean;
   /** Boty uczą się nawyków gracza i ma on stałego rywala. */
   botMemory: boolean;
   /** Powtórka najlepszej akcji przed tabelą po meczu. */
@@ -90,6 +92,7 @@ export const DEFAULTS: Settings = {
   difficulty: 'normal',
   ranked: true,
   opening: true,
+  friendlyFire: true,
   botMemory: true,
   bestPlay: true,
   mode: 'classic',

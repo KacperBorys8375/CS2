@@ -28,6 +28,8 @@ export interface ModeDef {
   waves?: boolean;
   /** Co drugą rundę każdy wybiera atut na resztę meczu. */
   perks?: boolean;
+  /** Kule, ogień i HE ranią też swoich, jak w turniejowych trybach CS2. */
+  friendly?: boolean;
   /** Punkty drużyny kończące mecz bez rund (deathmatch). */
   target?: number;
 }
@@ -35,7 +37,7 @@ export interface ModeDef {
 export const MODES: Record<ModeId, ModeDef> = {
   classic: {
     id: 'classic', name: 'Klasyczny 5 na 5', desc: 'Bomba, ekonomia, do 13 wygranych rund', maps: ['piaskowiec'],
-    teamSize: 5, half: 12, otHalf: 3, freeze: 15, roundTime: 115, bomb: true, respawn: 0, freeBuy: false,
+    teamSize: 5, half: 12, otHalf: 3, freeze: 15, roundTime: 115, bomb: true, respawn: 0, freeBuy: false, friendly: true,
   },
   retake: {
     id: 'retake', name: 'Odbijanie', desc: 'Bomba już tyka: odbij bombsite albo go utrzymaj', maps: ['piaskowiec', 'arena'],
@@ -51,7 +53,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   },
   wingman: {
     id: 'wingman', name: 'Skrzydłowi 2 na 2', desc: 'Mała mapa, jeden bombsite, do 9 rund', maps: ['arena'],
-    teamSize: 2, half: 8, otHalf: 2, freeze: 10, roundTime: 90, bomb: true, respawn: 0, freeBuy: false,
+    teamSize: 2, half: 8, otHalf: 2, freeze: 10, roundTime: 90, bomb: true, respawn: 0, freeBuy: false, friendly: true,
   },
   duel: {
     id: 'duel', name: 'Pojedynek 1 na 1', desc: 'Ty przeciw jednemu botowi, do 9 rund', maps: ['arena'],

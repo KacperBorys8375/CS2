@@ -231,8 +231,8 @@ describe('ogień', () => {
     expect(f.cells.length).toBeGreaterThan(20);
     for (const c of f.cells) expect(map.isOpen(c.x, c.z)).toBe(true);
   });
-  it('parzy wroga i rzucającego do ok. 40 HP/s, ale nie kolegów', () => {
-    const { m } = puppetMatch({ teamSize: 2 });
+  it('parzy wroga i rzucającego do ok. 40 HP/s, a kolegów tylko przy ogniu do swoich', () => {
+    const { m } = puppetMatch({ teamSize: 2, friendlyFire: false });
     run(m, 0.2);
     const [thrower, mate] = m.team('T');
     const [foe, other] = m.team('CT');
@@ -258,6 +258,17 @@ describe('ogień', () => {
     foe.hp = 5;
     run(m, 0.3);
     expect(by).toBe(`molotov/${thrower.name}`);
+
+    const f = puppetMatch({ teamSize: 2 }).m;
+    run(f, 0.2);
+    const [who, near] = f.team('T');
+    for (const [i, c] of [who, ...f.team('CT')].entries()) place(c, 20 + i * 2, 56);
+    place(near, 50.6, 40);
+    drop(f, 'molotov', 49.5, 40);
+    run(f, 2);
+    const burnt = 100 - near.hp;
+    expect(burnt).toBeGreaterThan(15);
+    expect(burnt).toBeLessThan((first + second) * 0.5);
   });
   it('dym rzucony w ogień wybucha od razu i go gasi, a butelka w dymie się nie zapala', () => {
     const { m } = lit(49.5, 40);

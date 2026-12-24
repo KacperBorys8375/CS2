@@ -550,6 +550,10 @@ export class BotDirector {
   onHurt(victim: Combatant, attacker: Combatant | null): void {
     if (!attacker || attacker === victim) return;
     const b = this.bots.get(victim.id);
+    if (attacker.team === victim.team) {
+      if (b && attacker.human) this.comms.say(b, 'mateFire', null, 0.2);
+      return;
+    }
     b?.hurt(attacker.body.pos);
   }
 

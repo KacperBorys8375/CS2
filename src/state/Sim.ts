@@ -30,6 +30,8 @@ export interface SimContext {
   readonly bus: EventBus;
   readonly combatants: Combatant[];
   readonly grenades: GrenadeSystem;
+  /** Czy broń rani też swoich. */
+  readonly teamFire: boolean;
   damage(victim: Combatant, attacker: Combatant | null, info: DamageInfo): void;
   dropGun(c: Combatant, gun: GunState): void;
   drop(c: Combatant, item: DropItem): void;

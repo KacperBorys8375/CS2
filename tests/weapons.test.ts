@@ -4,13 +4,13 @@ import { CollisionWorld } from '../src/physics/CollisionWorld';
 import { EventBus } from '../src/state/Events';
 import type { SimContext } from '../src/state/Sim';
 import { fireGun } from '../src/weapons/Ballistics';
-import type { Match } from '../src/state/Match';
+import { Match, type MatchConfig } from '../src/state/Match';
 import { createCombatant, type Combatant } from '../src/state/Combatant';
 import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
 import { currentInaccuracy, maxSpeedOf } from '../src/weapons/WeaponSystem';
 import { sprayPath } from '../src/weapons/Recoil';
 import { U } from '../src/physics/PlayerMovement';
-import { aimAt, arm, place, puppetMatch, run, runUntil, type Script } from './helpers';
+import { aimAt, arm, map, nav, place, puppetMatch, run, runUntil, type Script } from './helpers';
 
 interface Duel { m: Match; script: Script; t: Combatant; ct: Combatant }
 
@@ -72,6 +72,81 @@ describe('obrażenia', () => {
     place(d.t, 49.5, 56, 0);
     place(d.ct, 20, 56, Math.PI / 2);
     expect(shootOnce(d, 'ak47', 'head')).toBe(0);
+  });
+});
+
+describe('ogień do swoich', () => {
+  /** Strzelec i kolega w jednej linii, przeciwnik z boku nie przeszkadza. */
+  const pair = (cfg: Partial<MatchConfig> = {}) => {
+    const { m, script } = puppetMatch({ teamSize: 2, seed: 3, ...cfg });
+    runUntil(m, 2, () => m.phase === 'live');
+    const [a, b] = m.team('CT');
+    for (const [i, c] of m.team('T').entries()) place(c, 8 + i * 3, 90);
+    place(a, 88, 60, 0);
+    place(b, 88, 52, 0);
+    a.money = 1000;
+    return { m, script, a, b };
+  };
+  const fire = (d: ReturnType<typeof pair>, gun: GunId, part: 'head' | 'chest'): number => {
+    arm(d.m, d.a, gun);
+    const before = d.b.hp;
+    d.script.set(d.a.id, { ...aimAt(d.a, d.b, part), attack: true });
+    run(d.m, 0.05);
+    d.script.set(d.a.id, aimAt(d.a, d.b, part));
+    run(d.m, 0.3);
+    return before - d.b.hp;
+  };
+
+  it('kula w kolegę zabiera trzecią część obrażeń i nie liczy się do statystyk', () => {
+    const d = pair();
+    const dmg = fire(d, 'ak47', 'chest');
+    expect(dmg).toBeGreaterThanOrEqual(10);
+    expect(dmg).toBeLessThanOrEqual(13);
+    expect(d.a.stats.damage).toBe(0);
+  });
+  it('zabicie kolegi kosztuje 300 $ i punkt', () => {
+    const d = pair();
+    d.b.hp = 5;
+    fire(d, 'ak47', 'chest');
+    expect(d.b.alive).toBe(false);
+    expect(d.a.money).toBe(700);
+    expect(d.a.stats.kills).toBe(-1);
+  });
+  it('po wyłączeniu i w trybach bez tej zasady kule przechodzą przez swoich', () => {
+    expect(fire(pair({ friendlyFire: false }), 'ak47', 'chest')).toBe(0);
+    expect(fire(pair({ mode: 'perks' }), 'ak47', 'chest')).toBe(0);
+  });
+  it('bot nie strzela, gdy na linii ognia stoi kolega', () => {
+    const m = new Match(map, nav, { playerTeam: null, playerName: '', difficulty: 'expert', seed: 5, teamSize: 2, freezeTime: 0.1 });
+    m.start();
+    runUntil(m, 2, () => m.phase === 'live');
+    const [shooter, mate] = m.team('CT');
+    const foe = m.team('T')[0];
+    let friendly = 0;
+    let shots = 0;
+    for (const c of [shooter, mate, foe]) arm(m, c, c === foe ? 'glock' : 'm4a4');
+    // Trzyma zawodników w miejscu, ale nie rusza celownika.
+    const hold = (mateX: number): void => {
+      for (const [c, x, z] of [[shooter, 88, 66], [mate, mateX, 62], [foe, 88, 48]] as const) {
+        c.body.pos.set(x - 48, 0.01, z - 48);
+        c.body.vel.set(0, 0, 0);
+        c.hp = 9000;
+      }
+    };
+    m.bus.on('hurt', (e) => e.attacker?.team === e.victim.team && e.attacker !== e.victim && friendly++);
+    m.bus.on('shot', (e) => e.who === shooter && shots++);
+    for (let i = 0; i < 64 * 3; i++) {
+      hold(88);
+      m.tick(1 / 64);
+    }
+    expect(friendly).toBe(0);
+    // Kolega schodzi z linii: bot od razu otwiera ogień.
+    const blocked = shots;
+    for (let i = 0; i < 64 * 3; i++) {
+      hold(84);
+      m.tick(1 / 64);
+    }
+    expect(shots).toBeGreaterThan(blocked + 2);
   });
 });
 
