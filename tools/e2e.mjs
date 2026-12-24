@@ -112,7 +112,8 @@ try {
   // Długie klatki zapisujemy razem z tym, co się wtedy działo — łatwiej znaleźć przyczynę przycięcia.
   if (dev) await js(`(()=>{const g=game,f=g.frame.bind(g),b=g.match.bus,e=b.emit.bind(b);let ev=[];window.__long=[];b.emit=(t,x)=>{ev.push(t);e(t,x)};const r=g.gr.renderer;let last=performance.now();g.frame=(dt)=>{const p0=r.info.programs.length,x0=r.info.memory.textures,t=performance.now();f(dt);const n=performance.now();if(n-t>40||t-last>60)__long.push({js:Math.round(n-t),przerwa:Math.round(t-last),programy:p0+'→'+r.info.programs.length,tekstury:x0+'→'+r.info.memory.textures,zdarzenia:[...new Set(ev)].join(',')});last=n;ev=[]}})()`);
   // Pomiar płynności w trakcie prawdziwej walki botów.
-  const perf = await js(`new Promise((res)=>{const d=[];let l=performance.now();const end=l+${+secs * 1000};const f=(t)=>{const n=performance.now();d.push(n-l);l=n;n<end?requestAnimationFrame(f):res(d)};requestAnimationFrame(f)})`);
+  // Liczą się klatki narysowane: gdy karta ma zaległości, gra pomija wywołanie, a każdą swoją klatkę kończy znacznikiem w kolejce karty.
+  const perf = await js(`new Promise((res)=>{const d=[],P=WebGL2RenderingContext.prototype,o=P.fenceSync;let l=performance.now();P.fenceSync=function(...a){const n=performance.now();d.push(n-l);l=n;return o.apply(this,a)};setTimeout(()=>{P.fenceSync=o;res(d.slice(1))},${+secs * 1000})})`);
   const s = [...perf.slice(5)].sort((a, b) => a - b);
   const avg = s.reduce((a, b) => a + b, 0) / s.length;
   const info = dev ? await js(`JSON.stringify({skala:+game.gr.resolutionScale.toFixed(2),sym:+(game.perf?.sim??0).toFixed?.(2),wywolania:game.gr.renderer.info.render.calls})`) : '';
