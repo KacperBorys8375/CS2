@@ -18,6 +18,7 @@ import {
 } from './Economy';
 import { EventBus, type RoundEndReason } from './Events';
 import { MODES, type ModeDef, type ModeId } from './Modes';
+import { KITS, dealKits, kitArms, planRetake, rollTier } from './Retake';
 import { LADDER, dmArms, dmWeapon, raceArms, raceWeapon } from './Race';
 import type { DamageInfo, SimContext } from './Sim';
 import { DEFAULT_LOADOUT, rollLoadout, type Loadout } from '../weapons/Skins';
@@ -238,9 +239,19 @@ export class Match implements SimContext {
     this.grenades.clear();
     this.drops.length = 0;
     this.perception.reset();
+    const plan = this.mode.id === 'retake' ? planRetake(this.map, this.rng) : null;
+    if (plan) this.dealCards();
     for (const team of ['T', 'CT'] as Team[]) {
-      const spawns = [...this.map.spawns[team]].sort(() => this.rng.next() - 0.5);
+      const spawns = plan?.places[team] ?? [...this.map.spawns[team]].sort(() => this.rng.next() - 0.5);
       this.team(team).forEach((c, i) => this.respawn(c, spawns[i % spawns.length].pos, spawns[i % spawns.length].yaw, resetGear));
+    }
+    if (plan) {
+      // Zegar bomby rusza razem z rundą, w `goLive`.
+      this.wasPlanted = true;
+      this.bomb = { state: 'planted', carrier: null, pos: plan.bomb.clone(), site: plan.site, plantedAt: 0, explodeAt: Infinity, planter: null, nextBeep: Infinity, droppedAt: 0 };
+      this.bus.emit('roundStart', { round: this.round });
+      this.director.onRoundStart();
+      return;
     }
     const ts = this.team('T');
     const carrier = this.mode.bomb ? ts[Math.floor(this.rng.next() * ts.length)] : null;
@@ -250,6 +261,32 @@ export class Match implements SimContext {
     };
     this.bus.emit('roundStart', { round: this.round });
     this.director.onRoundStart();
+  }
+
+  /** Trzy karty wyposażenia dla każdego; pierwsza jest założona od razu, a boty wybierają same. */
+  private dealCards(): void {
+    const { rng } = this;
+    const tier = rollTier(this.round, this.mode.half, rng);
+    const taken = new Set<Team>();
+    for (const c of this.combatants) {
+      c.offer = dealKits(tier, rng);
+      c.pick = 0;
+      if (c.human || rng.chance(0.45)) continue;
+      const i = rng.int(1, c.offer.length - 1);
+      if (KITS[c.offer[i]].sniper) {
+        if (taken.has(c.team)) continue;
+        taken.add(c.team);
+      }
+      c.pick = i;
+    }
+  }
+
+  /** Wybór karty; do startu rundy można go zmieniać. */
+  choose(c: Combatant, i: number): boolean {
+    if (this.phase !== 'freeze' || !c.alive || c.offer[i] === undefined || c.pick === i) return false;
+    c.pick = i;
+    this.modeGear(c);
+    return true;
   }
 
   private respawn(c: Combatant, pos: Vector3, yaw: number, resetGear: boolean): void {
@@ -285,7 +322,7 @@ export class Match implements SimContext {
     c.body.pos.copy(pos);
     c.prevPos.copy(pos);
     c.prevHeight = c.body.height;
-    c.yaw = yaw;
+    c.yaw = c.spawnYaw = yaw;
     c.pitch = 0;
     c.damageFrom.clear();
     c.receipts.length = 0;
@@ -303,7 +340,8 @@ export class Match implements SimContext {
   private modeGear(c: Combatant): void {
     const { id } = this.mode;
     if (this.mode.freeBuy) c.money = MAX_MONEY;
-    if (id === 'armsrace') {
+    if (id === 'retake') kitArms(c, KITS[c.offer[c.pick]], this.now);
+    else if (id === 'armsrace') {
       raceArms(c, this.now);
       c.armor = 100;
       c.helmet = true;
@@ -479,10 +517,7 @@ export class Match implements SimContext {
     if (this.phase === 'matchEnd') return;
     if (this.now >= this.phaseEnd) {
       if (this.phase === 'freeze') {
-        this.phase = 'live';
-        this.phaseEnd = this.now + this.mode.roundTime;
-        this.liveStart = this.now;
-        this.bus.emit('roundLive', { round: this.round });
+        this.goLive();
       } else if (this.phase === 'over') {
         this.nextRound();
         if (this.winner) return;
@@ -511,6 +546,19 @@ export class Match implements SimContext {
     this.updateDrops(dt);
     this.updateBomb();
     this.checkElimination();
+  }
+
+  private goLive(): void {
+    const b = this.bomb;
+    this.phase = 'live';
+    this.liveStart = this.now;
+    if (b.state === 'planted') {
+      b.plantedAt = this.now;
+      b.explodeAt = this.now + BOMB_TIME;
+      b.nextBeep = this.now + 0.4;
+      this.phaseEnd = Infinity;
+    } else this.phaseEnd = this.now + this.mode.roundTime;
+    this.bus.emit('roundLive', { round: this.round });
   }
 
   /** Tick martwego zawodnika. */
@@ -926,7 +974,7 @@ export class Match implements SimContext {
     return inRect(this.map.buyZones[c.team], c.body.pos.x, c.body.pos.z);
   }
   get buyTimeLeft(): number {
-    if (this.mode.id === 'armsrace') return 0;
+    if (this.mode.noShop) return 0;
     if (this.mode.freeBuy) return this.phase === 'freeze' || this.phase === 'live' ? Infinity : 0;
     if (this.phase === 'freeze') return this.phaseEnd - this.now + BUY_TIME;
     if (this.phase === 'live') return Math.max(0, this.liveStart + BUY_TIME - this.now);

@@ -372,6 +372,7 @@ export class Game {
     m.setRoster(roster);
     m.onSend = this.net.command;
     m.onRefund = (id) => this.net.refund(id);
+    m.onChoose = (i) => this.net.choose(i);
     m.onReady = () => {
       const h = m.human;
       this.target = null;
@@ -609,12 +610,17 @@ export class Game {
       else if (this.match.canBuy(me)) this.buy.show(this.match, me);
       else {
         this.audio.ui('ui_deny', 0.6);
-        this.hud.say('Sklep zamknięty', this.match.buyTimeLeft > 0 ? 'Wróć do strefy zakupów na spawnie' : 'Czas na zakupy minął', 1.6, '');
+        this.hud.say(this.match.mode.noShop ? 'Bez sklepu' : 'Sklep zamknięty', this.match.mode.noShop ? 'W tym trybie broń dostajesz od razu' : this.match.buyTimeLeft > 0 ? 'Wróć do strefy zakupów na spawnie' : 'Czas na zakupy minął', 1.6, '');
       }
       return;
     }
     if (this.buy.open && this.buy.key(code)) return;
     if (this.radio.open && this.radio.key(code)) return;
+    const card = me && this.hud.offer.pick(code, me);
+    if (me && typeof card === 'number') {
+      if (this.match.choose(me, card)) this.audio.ui('buy', 0.7);
+      return;
+    }
     if (code === 'KeyZ' && me?.alive && this.match.team(me.team).length > 1) {
       this.radio.toggle();
       return;

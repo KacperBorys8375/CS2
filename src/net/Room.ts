@@ -176,6 +176,10 @@ export class Room {
     const c = this.bodyOf(client);
     if (c) this.match!.refund(c, item);
   }
+  choose(client: Client, card: number): void {
+    const c = this.bodyOf(client);
+    if (c) this.match!.choose(c, card);
+  }
   point(client: Client): void {
     const c = this.bodyOf(client);
     if (c) this.match!.point(c);

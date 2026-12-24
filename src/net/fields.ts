@@ -123,6 +123,13 @@ export const PUBLIC: readonly Field[] = [
   f('f32', (c) => c.respawnAt, (c, v) => (c.respawnAt = v)),
   f('u8', (c) => c.level, (c, v) => (c.level = v)),
   f('u8', (c) => c.roundKills, (c, v) => (c.roundKills = v)),
+  // Trzy numery kart; 255 = brak, a krótsza oferta to krótsza lista.
+  ...[0, 1, 2].map((i) => f('u8', (c) => c.offer[i] ?? 255, (c, v) => {
+    if (v < 255) c.offer[i] = v;
+    else c.offer.length = Math.min(c.offer.length, i);
+  })),
+  f('u8', (c) => c.pick + 1, (c, v) => (c.pick = v - 1)),
+  f('i16', (c) => wrapAngle(c.spawnYaw), (c, v) => (c.spawnYaw = v), A),
   f('u16', (c) => c.roundDamage, (c, v) => (c.roundDamage = v)),
 ];
 

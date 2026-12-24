@@ -128,6 +128,11 @@ export interface Combatant {
   level: number;
   /** Deathmatch: broń wybrana w sklepie, wraca po każdym odrodzeniu. */
   wish: { primary: GunId | null; secondary: GunId | null };
+  /** Karty do wyboru przed rundą (numery zależą od trybu) i ta wybrana; -1 = nie ma z czego wybierać. */
+  offer: number[];
+  pick: number;
+  /** Dokąd patrzył przy ostatnim odrodzeniu. */
+  spawnYaw: number;
   /** Ciało bota prowadzone przez poległego gracza: jego własny zawodnik. */
   pilot: Combatant | null;
 }
@@ -220,6 +225,9 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     respawnAt: 0,
     level: 0,
     wish: { primary: null, secondary: null },
+    offer: [],
+    pick: -1,
+    spawnYaw: 0,
     pilot: null,
   };
 }

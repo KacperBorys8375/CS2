@@ -202,6 +202,8 @@ export interface MapDef {
   spawns: Record<Team, Spawn[]>;
   /** Rozrzucone miejsca odradzania dla trybów, w których wraca się do gry w trakcie rundy. */
   respawns: Spawn[];
+  /** Odbijanie: miejsca startu CT przy każdym bombsite’cie, w grupach po cztery — każda grupa to inna strona natarcia. */
+  retakes: Partial<Record<SiteId, Spawn[][]>>;
   buyZones: Record<Team, Rect>;
   sites: Record<SiteId, Rect>;
   plantSpots: Record<SiteId, Vector3[]>;

@@ -1,6 +1,6 @@
 # PIASKOWIEC
 
-Taktyczny FPS w przeglądarce w stylu Counter-Strike 2: sześć trybów, dwie mapy, 35 broni palnych, 18 noży, pięć rodzajów granatów, skiny, boty na czterech poziomach i gra przez sieć. TypeScript, Vite, Three.js. Modele, tekstury i dźwięki powstają w kodzie — w repo nie ma żadnych plików graficznych ani audio.
+Taktyczny FPS w przeglądarce w stylu Counter-Strike 2: siedem trybów, dwie mapy, 35 broni palnych, 18 noży, pięć rodzajów granatów, skiny, boty na czterech poziomach i gra przez sieć. TypeScript, Vite, Three.js. Modele, tekstury i dźwięki powstają w kodzie — w repo nie ma żadnych plików graficznych ani audio.
 
 ## Uruchomienie
 
@@ -33,6 +33,7 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 | Tryb | Zasady |
 | --- | --- |
 | Klasyczny 5 na 5 | Bomba, ekonomia, pierwsi do 13 rund, dogrywka |
+| Odbijanie 4 na 4 | Bomba tyka od początku: CT odbijają bombsite, T go bronią. Broń z jednej z trzech kart (klawisze 1–3), do 7 rund |
 | Skrzydłowi 2 na 2 | Arena z jednym bombsite'em, do 9 rund |
 | Pojedynek 1 na 1 | Ty przeciw jednemu botowi na arenie, do 9 rund |
 | Deathmatch | 10 minut, odradzanie, każda broń za darmo |

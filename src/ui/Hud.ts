@@ -11,6 +11,7 @@ import { Crosshair } from './Crosshair';
 import { DamageLog } from './DamageLog';
 import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
 import { KillFeed } from './KillFeed';
+import { OfferPanel } from './OfferPanel';
 import { Radar } from './Radar';
 import { ScopeOverlay } from './ScopeOverlay';
 import type { Settings } from './Settings';
@@ -128,6 +129,7 @@ export class Hud {
   private readonly specFast = el('span', '', el('kbd', '', 'Spacja'), 'przyspiesz ×3');
   /** Brak wieści z serwera w meczu sieciowym. */
   private readonly link = el('div', 'net-lost');
+  readonly offer: OfferPanel;
   private readonly spec = el('div', 'spec', el('div', 'spec-card', this.specWho, this.specGun, this.specHpBox),
     el('div', 'spec-keys', el('kbd', '', 'LPM'), 'następny', el('kbd', '', 'PPM'), 'poprzedni', this.specTake, this.specFast));
   /** Odliczanie do powrotu w trybach z odradzaniem. */
@@ -155,6 +157,7 @@ export class Hud {
     this.radar = new Radar(map);
     this.feed = new KillFeed(icons);
     this.arms = new WeaponPanel(icons);
+    this.offer = new OfferPanel(icons);
     for (let i = 0; i < 4; i++) this.dirs.push({ el: el('div', 'hitdir'), yaw: 0, until: 0 });
     this.root.append(
       this.smokeVeil, this.flash, ...this.scope.nodes, this.hurtVeil, this.crosshair.canvas, this.feats, this.aimName, this.hitmark,
@@ -163,7 +166,7 @@ export class Hud {
       el('div', 'left-top', el('div', 'place', svg(ICON.pin), this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
       this.feed.root,
       this.phase, this.notice, this.banner,
-      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.link,
+      this.hint, this.progressBox, this.kills, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.link,
       el('div', 'vitals', this.hpBox, this.armorBox),
       this.arms.root,
       this.fps,
@@ -240,7 +243,9 @@ export class Hud {
     this.kills.append(el('span', 'token hs', svg(ICON.head)));
     this.onRoundEnd({ winner: 'CT', reason: 'elimination', mvp: attacker });
     this.feat('', '');
+    const clearOffer = this.offer.rehearse(attacker);
     return () => {
+      clearOffer();
       setClass(this.banner, 'on', false);
       this.feats.replaceChildren();
       this.feed.clear();
@@ -260,7 +265,7 @@ export class Hud {
     this.noticeUntil = 0;
     setClass(this.banner, 'on', false);
     setClass(this.race, 'on', match.mode.id === 'armsrace');
-    setClass(this.root, 'no-money', match.mode.freeBuy || match.mode.id === 'armsrace');
+    setClass(this.root, 'no-money', match.mode.freeBuy || match.mode.noShop === true);
     if (match.mode.respawn > 0) {
       setText(this.phaseTitle, match.mode.name);
       setText(this.phaseText, match.mode.id === 'deathmatch' ? `Pierwsza drużyna z ${match.mode.target} zabójstwami wygrywa. Broń zmienisz w sklepie`
@@ -271,6 +276,11 @@ export class Hud {
     const title = left === 1 ? 'Punkt meczowy' : match.round === match.mode.half ? 'Ostatnia runda połowy' : match.round === match.mode.half + 1 ? 'Zmiana stron' : `Runda ${match.round}`;
     const me = match.human;
     setText(this.phaseTitle, title);
+    if (match.mode.id === 'retake') {
+      const at = `Bomba tyka na ${match.bomb.site ?? 'A'}.`;
+      setText(this.phaseText, !me ? `${at} CT ją odbijają` : me.team === 'T' ? `${at} Nie daj jej rozbroić` : `${at} Odbij bombsite i rozbrój ją`);
+      return;
+    }
     const two = match.map.siteIds.length > 1;
     const alone = match.mode.teamSize === 1;
     setText(this.phaseText, !me ? 'Tryb obserwatora'
@@ -414,6 +424,7 @@ export class Hud {
 
     this.updateSpectator(v, c);
     this.updateMode(m, v);
+    this.offer.update(m, this.local);
     this.updateAim(v.covered ? null : v.aimed);
     setClass(this.fps, 'on', s.showFps);
     if (s.showFps) setText(this.fps, `${Math.round(v.fps)} FPS`);

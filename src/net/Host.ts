@@ -180,6 +180,9 @@ export class Host {
       case 'refund':
         if (typeof m.item === 'string') c.room?.refund(c, m.item as ItemId);
         break;
+      case 'choose':
+        if (typeof m.card === 'number') c.room?.choose(c, m.card);
+        break;
       case 'point':
         c.room?.point(c);
         break;

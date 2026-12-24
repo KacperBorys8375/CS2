@@ -13,7 +13,7 @@ const check = (name, ok, extra = '') => {
   console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
 };
 const MODES = [
-  ['Klasyczny 5 na 5', 'classic', 10], ['Skrzydłowi 2 na 2', 'wingman', 4], ['Pojedynek 1 na 1', 'duel', 2],
+  ['Klasyczny 5 na 5', 'classic', 10], ['Odbijanie', 'retake', 8], ['Skrzydłowi 2 na 2', 'wingman', 4], ['Pojedynek 1 na 1', 'duel', 2],
   ['Deathmatch', 'deathmatch', 10], ['Wyścig zbrojeń', 'armsrace', 8], ['Strzelnica', 'training', 0],
 ];
 
@@ -49,6 +49,14 @@ try {
     const n = await js('game.match.combatants.length');
     check(`tryb ${name}`, on && (players ? n === players : n > 1), `${n} zawodników, start po ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     if (!on) break;
+    if (id === 'retake') {
+      check('  bomba już leży, trzy karty na ekranie', await until(`game.match.bomb.state==='planted'&&document.querySelectorAll('.offer.on .offer-card').length===3`, 3000));
+      const other = (await js('game.match.human.pick')) === 1 ? 2 : 1;
+      await press(`Digit${other + 1}`, String(other + 1));
+      check('  cyfra zmienia kartę i broń w rękach', await until(`game.match.human.pick===${other}&&document.querySelectorAll('.offer-card')[${other}].classList.contains('on')`, 1500), await js('game.match.human.arms.active'));
+      await sleep(500);
+      await shot('karty');
+    }
     await js(`(()=>{const m=game.match;if(m.phase==='freeze')m.phaseEnd=m.now+0.05})()`);
     check(`  czas płynie i boty się ruszają`, await until(`(()=>{const m=game.match;window.__p??=new Map();let moved=0;for(const c of m.combatants){if(c.human)continue;const o=__p.get(c);if(o&&c.body.pos.distanceTo(o)>0.8)moved++;if(!o)__p.set(c,c.body.pos.clone())}return m.phase==='live'&&(m.stillTargets||moved>=Math.min(2,m.combatants.length-1))})()`, 9000));
     await js('window.__p=undefined');

@@ -65,7 +65,7 @@ export class TopBar {
   update(m: Match, target: Combatant | null): void {
     // W sieci gracz może w trakcie rundy zająć miejsce bota.
     if (this.names !== rosterKey(m)) this.build(m);
-    const planted = m.bomb.state === 'planted' || m.bomb.state === 'exploded';
+    const planted = (m.bomb.state === 'planted' || m.bomb.state === 'exploded') && m.phase !== 'freeze';
     const running = m.phase === 'live' || m.phase === 'freeze';
     const left = m.timeLeft;
     setClass(this.clockBox, 'planted', planted);

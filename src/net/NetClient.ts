@@ -248,6 +248,9 @@ export class NetClient {
   refund(item: ItemId): void {
     this.say({ t: 'refund', item });
   }
+  choose(card: number): void {
+    this.say({ t: 'choose', card });
+  }
   point(): void {
     this.say({ t: 'point' });
   }

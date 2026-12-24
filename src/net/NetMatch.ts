@@ -375,12 +375,12 @@ export class NetMatch extends Match {
       }
     } else if (e.type === 'roundStart') {
       this.drops.length = 0;
-      if (me) me.yaw = this.spawnYaw(me);
+      if (me) me.yaw = me.spawnYaw;
       for (const c of this.combatants) if (c !== me) this.replay(c, this.latest!, this.latest!, 0);
     } else if (e.type === 'respawn') {
       const { who } = e.data as GameEvents['respawn'];
       this.killedAt.delete(who.id);
-      if (who === me) me.yaw = this.spawnYaw(me);
+      if (who === me) me.yaw = me.spawnYaw;
     } else if (e.type === 'explosion') {
       const { pos, big } = e.data as GameEvents['explosion'];
       this.grenades.blowSmoke(this, pos, big ? 14 : HE_CLEAR);
@@ -389,14 +389,6 @@ export class NetMatch extends Match {
       for (const p of pellets ?? [to]) this.grenades.pierceSmoke(this.now, from, p);
     }
     this.bus.emit(e.type, e.data as never);
-  }
-
-  /** Serwer nadpisuje kierunek patrzenia komendami gracza, więc zwrot przy odrodzeniu bierzemy z mapy. */
-  private spawnYaw(c: Combatant): number {
-    const list = this.mode.respawn > 0 ? [...this.map.spawns[c.team], ...this.map.respawns] : this.map.spawns[c.team];
-    let best = list[0];
-    for (const s of list) if (s.pos.distanceToSquared(c.body.pos) < best.pos.distanceToSquared(c.body.pos)) best = s;
-    return best.yaw;
   }
 
   // --- to, o czym decyduje serwer -------------------------------------------------------
@@ -414,6 +406,14 @@ export class NetMatch extends Match {
   override refund(c: Combatant, id: ItemId): boolean {
     if (c !== this.human || this.mode.freeBuy || !this.canBuy(c) || !unused(c, id)) return false;
     this.onRefund(id);
+    return true;
+  }
+
+  /** Kartę zakłada serwer; tu tylko prośba. */
+  onChoose: (i: number) => void = () => {};
+  override choose(c: Combatant, i: number): boolean {
+    if (c !== this.human || this.phase !== 'freeze' || !c.alive || c.offer[i] === undefined || c.pick === i) return false;
+    this.onChoose(i);
     return true;
   }
 

@@ -1,7 +1,7 @@
 /** Tryby gry: długość meczu, liczebność, mapa i zasady. Sama rozgrywka jest w `Match`. */
 import type { MapId } from '../map/MapData';
 
-export type ModeId = 'classic' | 'wingman' | 'duel' | 'deathmatch' | 'armsrace' | 'training';
+export type ModeId = 'classic' | 'retake' | 'wingman' | 'duel' | 'deathmatch' | 'armsrace' | 'training';
 
 export interface ModeDef {
   id: ModeId;
@@ -22,6 +22,8 @@ export interface ModeDef {
   respawn: number;
   /** Broń za darmo i w dowolnym miejscu. */
   freeBuy: boolean;
+  /** Broń daje tryb, sklepu nie ma. */
+  noShop?: boolean;
   /** Punkty drużyny kończące mecz bez rund (deathmatch). */
   target?: number;
 }
@@ -30,6 +32,10 @@ export const MODES: Record<ModeId, ModeDef> = {
   classic: {
     id: 'classic', name: 'Klasyczny 5 na 5', desc: 'Bomba, ekonomia, do 13 wygranych rund', maps: ['piaskowiec'],
     teamSize: 5, half: 12, otHalf: 3, freeze: 12, roundTime: 115, bomb: true, respawn: 0, freeBuy: false,
+  },
+  retake: {
+    id: 'retake', name: 'Odbijanie', desc: 'Bomba już tyka: odbij bombsite albo go utrzymaj', maps: ['piaskowiec', 'arena'],
+    teamSize: 4, half: 6, otHalf: 2, freeze: 7, roundTime: 40, bomb: true, respawn: 0, freeBuy: false, noShop: true,
   },
   wingman: {
     id: 'wingman', name: 'Skrzydłowi 2 na 2', desc: 'Mała mapa, jeden bombsite, do 9 rund', maps: ['arena'],
@@ -45,7 +51,7 @@ export const MODES: Record<ModeId, ModeDef> = {
   },
   armsrace: {
     id: 'armsrace', name: 'Wyścig zbrojeń', desc: 'Każdy frag to nowa broń, ostatni zadaje nóż', maps: ['arena', 'piaskowiec'],
-    teamSize: 4, half: 1, otHalf: 0, freeze: 3, roundTime: 900, bomb: false, respawn: 2, freeBuy: false,
+    teamSize: 4, half: 1, otHalf: 0, freeze: 3, roundTime: 900, bomb: false, respawn: 2, freeBuy: false, noShop: true,
   },
   training: {
     id: 'training', name: 'Strzelnica', desc: 'Nieskończona amunicja, tor kul i lot granatów, boty bez broni', maps: ['arena', 'piaskowiec'],

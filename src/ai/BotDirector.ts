@@ -287,6 +287,7 @@ export class BotDirector {
       }
     }
     this.bombSeen = false;
+    if (match.bomb.state === 'planted' && match.bomb.site) return this.onBombPlanted(match.bomb.site);
     this.pickStrategy();
     this.assignDefence();
   }
@@ -1086,7 +1087,7 @@ export class BotDirector {
     for (const b of bots) {
       const d = b.c.body.pos.distanceTo(b0.pos);
       const need = match.defuseTime(b.c) - b.c.defusing + Math.max(0, d - 1) / (225 * U);
-      if (left < need - 0.3 && b.c.defusing === 0) {
+      if (left < need - 0.3 && b.c.defusing === 0 && !match.mode.noShop) {
         // Nie ma szans zdążyć — ratujemy sprzęt.
         if (d < 32 && b.order.kind !== 'goto') this.runAway(b);
         else if (b.order.kind === 'defuse') this.runAway(b);
@@ -1101,7 +1102,8 @@ export class BotDirector {
         else if (b.order.kind === 'defuse' && !quiet && b.c.defusing === 0) this.sendRetake(b);
       } else if (b.order.kind === 'goto' && b.arrived && this.retake) this.giveSpot(b, b0.site!, 'post');
       else if (b.lost || (b.order.kind !== 'goto' && !(b.order.kind === 'hold' && b.order.spot.area === b0.site && this.retake))) this.sendRetake(b);
-      if (!b.busy && d > 10 && d < 26 && match.rng.chance(0.09 * b.diff.nadeChance)) {
+      // W odbijaniu granaty są darmowe i nic nie przechodzi do następnej rundy, więc lecą na wejście.
+      if (!b.busy && d > 10 && d < (match.mode.noShop ? 32 : 26) && match.rng.chance((match.mode.noShop ? 0.5 : 0.09) * b.diff.nadeChance)) {
         v.copy(b0.pos);
         e1.copy(b.c.body.pos);
         e1.y += 1.6;
@@ -1121,6 +1123,8 @@ export class BotDirector {
   /** Przegrana przewaga liczebna + droga broń = „save”. Nigdy, gdy walczy z nimi gracz albo runda decyduje o meczu lub połowie. */
   private shouldSave(bots: Bot[]): boolean {
     const { match } = this;
+    // Bez sklepu broń i tak przepada z końcem rundy.
+    if (match.mode.noShop) return false;
     const t = match.aliveCount('T');
     const key = `${bots.length}:${t}`;
     if (key === this.savingKey) return this.saving;

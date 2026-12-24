@@ -10,7 +10,7 @@ const check = (name, ok, extra = '') => {
   if (!ok) failed++;
   console.log(`${ok ? 'OK  ' : 'BŁĄD'} ${name}${extra ? ` — ${extra}` : ''}`);
 };
-const CASES = [['wingman', 'arena'], ['duel', 'arena'], ['deathmatch', 'arena'], ['armsrace', 'piaskowiec']];
+const CASES = process.env.E2E_MODES ? process.env.E2E_MODES.split(',').map((c) => c.split(':')) : [['retake', 'piaskowiec'], ['wingman', 'arena'], ['duel', 'arena'], ['deathmatch', 'arena'], ['armsrace', 'piaskowiec']];
 
 const browser = await launch({ width: 960, height: 540, timeout: 170000 });
 try {

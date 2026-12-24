@@ -482,6 +482,17 @@ export function buildPiaskowiec(): MapDef {
       respawn(89.8, 25.8, 2, 80, 18), respawn(64, 46, 2, 65, 36), respawn(80.8, 36.4, 0, 86, 46), respawn(76, 48, 0, 86, 50),
       respawn(84.4, 86, 2, 78, 84), respawn(45.6, 52.4, 0, 49, 44),
     ],
+    retakes: {
+      A: [
+        [respawn(57, 19, 0, 57, 12), respawn(59, 19, 0, 58, 12), respawn(55, 19.4, 0, 57, 14), respawn(58.4, 21.4, 0, 58, 12)],
+        [respawn(76.2, 47.2, 0, 84, 47), respawn(76.1, 48.7, 0, 84, 48), respawn(74.6, 47.2, 0, 84, 47), respawn(74.6, 48.7, 0, 84, 48)],
+        [respawn(63, 46, 2, 65, 34), respawn(65, 47.6, 2, 65, 34), respawn(63, 49.4, 2, 65, 34), respawn(65.4, 44.6, 2, 65, 34)],
+      ],
+      B: [
+        [respawn(36, 19.2, 0, 30, 21), respawn(38, 19.2, 0, 30, 21), respawn(40, 19, 0, 30, 21), respawn(42, 18.6, 0, 30, 20)],
+        [respawn(16.4, 48, 2, 11, 48), respawn(18, 47.8, 2, 11, 48), respawn(17, 50, 2, 11, 50), respawn(19, 49.6, 2, 11, 50)],
+      ],
+    },
     lineups: [
       lineup('Dym na mid doors', 'smoke', 'A', [45.4, 66.6, 2], [49, 27, 0], [-0.091, 0.01, 1], 'Zasłania snajpera CT i otwiera przejście na short oraz dolne tunele.'),
       lineup('Dym na CT mid z bazy T', 'smoke', 'B', [49, 78.6, 2], [47.6, 45, 0], [0.012, 0.91, 1], 'Rzut na początku rundy: osłania wejście na schody i w dolne tunele.'),

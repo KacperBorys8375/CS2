@@ -313,6 +313,13 @@ export function buildArena(): MapDef {
       respawn(29.6, 30.2, 0, 31, 40), respawn(34, 27.4, 0, 31, 34), respawn(61, 28, 0, 65, 27), respawn(66.6, 33.4, 0, 63, 42),
       respawn(29.6, 45.6, 0, 31, 54), respawn(40.4, 53.4, 0, 46, 50), respawn(55.8, 53.2, 0, 50, 49), respawn(66.4, 50.4, 0, 61, 52),
     ],
+    retakes: {
+      A: [
+        [respawn(29.6, 30.2, 0, 31, 40), respawn(31.8, 31.8, 0, 31, 40), respawn(29.4, 33.2, 0, 31, 40), respawn(34, 27.4, 0, 31, 34)],
+        [respawn(61.4, 27.6, 0, 63, 34), respawn(60, 29.2, 0, 63, 34), respawn(63.2, 30.8, 0, 63, 42), respawn(63.4, 33.2, 0, 63, 42)],
+        [respawn(46.4, 65, 0, 48, 56), respawn(49.6, 65, 0, 48, 56), respawn(45.6, 67.4, 0, 48, 56), respawn(50.4, 67.4, 0, 48, 56)],
+      ],
+    },
     lineups: [
       lineup('Dym na zachodnie wyjście CT', 'smoke', 'A', [40.2, 54, 0], [41.4, 34.6, 1], [-0.062, -0.08, 0.62], 'Spod ściany hali: odcina połowę obrony od bombsite’u.'),
       lineup('Dym na wschodnie wyjście CT', 'smoke', 'A', [56, 52.4, 0], [54.6, 34.6, 1], [0.078, -0.02, 0.62], 'Lustrzany rzut spod blaszanej ściany.'),

@@ -32,7 +32,7 @@ export function teamTable(match: Match, team: Team, own: boolean, final = false)
   // Bez rund nie ma średniej na rundę ani gwiazdek; wyścig zbrojeń pokazuje za to poziom.
   const endless = match.mode.respawn > 0;
   const race = match.mode.id === 'armsrace';
-  const cash = !final && !match.mode.freeBuy && !race;
+  const cash = !final && !match.mode.freeBuy && !match.mode.noShop;
   const cell = (v: string, cls = ''): HTMLElement => el('td', cls, v);
   const body = el('tbody');
   for (const c of rankOf(match.team(team))) {
