@@ -12,9 +12,10 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 Rozgrywka:
 
-- [ ] Ruch: porównać rozpędzanie, hamowanie, skok i zmęczenie z cvarami CS2.
+- [x] Ruch: porównany z cvarami CS2, poprawiony skok z kucnięciem (66 jednostek) i tempo kucania.
 - [ ] Mecz zaczyna się od razu zakupami: brakuje rozgrzewki, prezentacji drużyny i przerwy w połowie.
 - [ ] Ekonomia: sprawdzić każdą kwotę, osobno w Skrzydłowych 2 na 2.
+- [ ] Boty T podkładają bombę tylko w co trzeciej rundzie; w CS-ie mniej więcej w co drugiej.
 
 Obraz i dźwięk:
 

@@ -19,8 +19,9 @@ export function botMatch(difficulty: Difficulty, seed: number, rounds: number): 
       m.start();
       const half = MAP_SIZE / 2;
       let ticks = 0;
-      const limit = rounds * 190 * 64;
-      while (m.round <= rounds && m.phase !== 'matchEnd' && ticks < limit) {
+      const limit = rounds * 2 * 190 * 64;
+      // Bomba leży w co trzeciej rundzie, więc kilka rund bez niej to jeszcze nie błąd: wtedy gramy dalej.
+      while ((m.round <= rounds || (!seen.plants && m.round <= rounds * 2)) && m.phase !== 'matchEnd' && ticks < limit) {
         m.tick(DT);
         if (ticks++ % 16) continue;
         for (const c of m.combatants) {

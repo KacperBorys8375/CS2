@@ -104,6 +104,25 @@ describe('ruch gracza', () => {
     expect(attempt(true)).toBeCloseTo(1.6, 1);
   });
 
+  it('skok sięga 57 jednostek, a z kucnięciem 66', () => {
+    const w = arena();
+    w.finalize();
+    const m = new PlayerMovement(w);
+    const top = (duck: boolean): number => {
+      const b = createBody();
+      run(m, b, cmd(), 4);
+      let y = 0;
+      for (let i = 0; i < 60; i++) {
+        m.step(b, cmd({ jump: i === 0, crouch: duck && i > 1 }), RUN, DT);
+        y = Math.max(y, b.pos.y);
+      }
+      return y / U;
+    };
+    expect(top(false)).toBeCloseTo(57, -0.5);
+    expect(top(true)).toBeGreaterThan(64);
+    expect(top(true)).toBeLessThan(67.5);
+  });
+
   it('trzymanie spacji nie daje bunnyhopa, a seria skoków nie rozpędza ponad limit', () => {
     const w = arena();
     w.finalize();
@@ -140,7 +159,7 @@ describe('ruch gracza', () => {
       return n;
     };
     const first = duck();
-    expect(first * DT).toBeLessThan(0.2);
+    expect(first * DT).toBeCloseTo(0.16, 1);
     for (let i = 0; i < 3; i++) duck();
     expect(duck()).toBeGreaterThan(first * 1.5);
     run(m, b, cmd(), 200);

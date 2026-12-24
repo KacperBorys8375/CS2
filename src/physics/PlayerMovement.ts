@@ -27,6 +27,8 @@ const DUCK_SPEED = 8;
 const DUCK_SPEED_MIN = 1.5;
 const DUCK_PENALTY = 2;
 const DUCK_REGEN = 3;
+/** Kuca się nieco wolniej, niż wstaje. */
+const DUCK_DOWN = 0.8;
 /** Zmęczenie: koszt skoku, koszt lądowania na każdy m/s upadku, regeneracja na sekundę. */
 const STAMINA_JUMP = 0.24;
 const STAMINA_LAND = 0.0197;
@@ -193,13 +195,13 @@ export class PlayerMovement {
     const target = want ? 1 : 0;
     if (body.duck === target) return;
     const step = body.duckSpeed * dt;
-    const next = want ? Math.min(1, body.duck + step) : Math.max(0, body.duck - step);
+    const next = want ? Math.min(1, body.duck + step * DUCK_DOWN) : Math.max(0, body.duck - step);
     const smooth = next * next * (3 - 2 * next);
     const newHeight = STAND_HEIGHT + (CROUCH_HEIGHT - STAND_HEIGHT) * smooth;
     const dh = newHeight - body.height;
     if (dh < 0) {
-      // W powietrzu podciągamy nogi — kucany skok pozwala wejść na wyższą skrzynię.
-      if (!body.onGround) body.pos.y -= dh;
+      // W locie sylwetka kurczy się do środka: nogi idą w górę o połowę różnicy, więc kucany skok sięga 66 jednostek zamiast 57.
+      if (!body.onGround) body.pos.y -= dh / 2;
       body.height = newHeight;
       body.duck = next;
       return;
@@ -209,17 +211,15 @@ export class PlayerMovement {
       return;
     }
     if (!body.onGround) {
-      // Prostowanie w locie: najpierw próbujemy opuścić nogi.
+      // Prostowanie w locie: w obie strony po równo, jeśli jest miejsce.
       this.center(body, a);
-      b.copy(a);
-      b.y -= dh;
-      this.world.traceBox(a, b, this.extents(body), SOLID_PLAYER, tr);
-      if (tr.fraction >= 1 && !tr.startSolid) {
-        body.pos.y -= dh;
-        body.height = newHeight;
-        body.duck = next;
-        return;
-      }
+      ext.set(HULL_RADIUS, newHeight / 2, HULL_RADIUS);
+      this.world.traceBox(a, a, ext, SOLID_PLAYER, tr);
+      if (tr.startSolid) return;
+      body.pos.y -= dh / 2;
+      body.height = newHeight;
+      body.duck = next;
+      return;
     }
     this.center(body, a);
     b.copy(a);
