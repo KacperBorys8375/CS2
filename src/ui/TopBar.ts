@@ -2,6 +2,7 @@
 import type { Team } from '../map/MapData';
 import type { Combatant } from '../state/Combatant';
 import type { Match } from '../state/Match';
+import type { DamageLog } from './DamageLog';
 import { avatar, playerColor } from './Avatar';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
@@ -28,7 +29,8 @@ export class TopBar {
   private readonly clockBox = el('div', 'clock', this.foes, this.timer, this.bomb);
   private readonly wave = el('b', 'wave');
   private readonly score: Record<Team, HTMLElement> = { T: el('b', 't'), CT: el('b', 'ct') };
-  private readonly alive: Record<Team, HTMLElement> = { T: el('b'), CT: el('b') };
+  /** Ilu żyje po obu stronach, jak „5 vs 5” pod zegarem. */
+  private readonly alive = el('div', 'versus');
   private readonly side: Record<Team, HTMLElement> = { T: el('div', 'cards t'), CT: el('div', 'cards ct') };
   private cards: Card[] = [];
   private friendly: Team | null = null;
@@ -36,9 +38,7 @@ export class TopBar {
 
   constructor(private readonly icons: WeaponIcons) {
     this.root = el('div', 'top',
-      this.side.CT, el('div', 'alive ct', svg(ICON.person), this.alive.CT),
-      el('div', 'mid', this.clockBox, el('div', 'scores', this.score.CT, this.score.T, this.wave)),
-      el('div', 'alive t', svg(ICON.person), this.alive.T), this.side.T);
+      this.side.CT, el('div', 'mid', this.clockBox, el('div', 'scores', this.score.CT, this.score.T, this.wave), this.alive), this.side.T);
   }
 
   build(match: Match): void {
@@ -83,6 +83,17 @@ export class TopBar {
     }
   }
 
+  /** Po rundzie pod przeciwnikami: ile gracz im zadał i ile od nich dostał. */
+  report(log: DamageLog): void {
+    for (const { c, root } of this.cards) {
+      if (this.friendly === null || c.team === this.friendly) continue;
+      root.querySelector('.pc-dmg')?.remove();
+      const { dealt, taken } = log.with(c);
+      if (!dealt.hits && !taken.hits) continue;
+      root.append(el('div', 'pc-dmg', el('span', dealt.hits ? 'dealt' : 'none', String(dealt.damage)), el('span', taken.hits ? 'taken' : 'none', String(taken.damage))));
+    }
+  }
+
   update(m: Match, target: Combatant | null): void {
     // W sieci gracz może w trakcie rundy zająć miejsce bota.
     if (this.names !== rosterKey(m)) this.build(m);
@@ -100,10 +111,8 @@ export class TopBar {
     // Po rozstrzygnięciu zegar zostaje na czasie, w którym runda się skończyła.
     if (hunted) setText(this.timer, String(m.foesLeft));
     else if (!planted && running) setText(this.timer, m.mode.id === 'training' ? '∞' : clock(left));
-    for (const t of SIDES) {
-      setText(this.score[t], String(m.score[t]));
-      setText(this.alive[t], String(m.aliveCount(t)));
-    }
+    for (const t of SIDES) setText(this.score[t], String(m.score[t]));
+    setText(this.alive, waves || m.mode.respawn > 0 ? '' : `${m.aliveCount('CT')} na ${m.aliveCount('T')}`);
     for (const { c, root, bar } of this.cards) {
       setClass(root, 'dead', !c.alive);
       setClass(root, 'seen', c === target && c !== m.human);

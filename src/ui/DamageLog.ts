@@ -3,45 +3,49 @@ import type { Combatant } from '../state/Combatant';
 import type { GameEvents } from '../state/Events';
 import { el, plural } from './dom';
 
-interface Entry {
-  who: Combatant;
+export interface Hits {
   damage: number;
   hits: number;
 }
+const NONE: Hits = { damage: 0, hits: 0 };
 
 export class DamageLog {
-  private readonly given = new Map<number, Entry>();
-  private readonly taken = new Map<number, Entry>();
+  private readonly dealt = new Map<number, Hits>();
+  private readonly taken = new Map<number, Hits>();
 
   clear(): void {
-    this.given.clear();
+    this.dealt.clear();
     this.taken.clear();
   }
 
   add(e: GameEvents['hurt'], me: Combatant): void {
     if (!e.attacker || e.attacker === e.victim) return;
-    if (e.attacker === me) put(this.given, e.victim, e.damage);
+    if (e.attacker === me) put(this.dealt, e.victim, e.damage);
     else if (e.victim === me) put(this.taken, e.attacker, e.damage);
   }
 
-  render(): HTMLElement {
-    return el('div', 'dmg', column('Zadane', this.given), column('Otrzymane', this.taken));
+  /** Ile gracz zadał temu zawodnikowi i ile od niego dostał. */
+  with(c: Combatant): { dealt: Hits; taken: Hits } {
+    return { dealt: this.dealt.get(c.id) ?? NONE, taken: this.taken.get(c.id) ?? NONE };
+  }
+
+  /** Dwa wiersze karty śmierci: wymiana ognia z zabójcą. */
+  render(killer: Combatant): HTMLElement {
+    const { dealt, taken } = this.with(killer);
+    return el('div', 'dmg', row('Otrzymane obrażenia', taken, 'taken'), row('Zadane obrażenia', dealt, 'dealt'));
   }
 }
 
-function put(map: Map<number, Entry>, who: Combatant, damage: number): void {
+function put(map: Map<number, Hits>, who: Combatant, damage: number): void {
   const x = map.get(who.id);
   if (x) {
     x.damage += damage;
     x.hits++;
-  } else map.set(who.id, { who, damage, hits: 1 });
+  } else map.set(who.id, { damage, hits: 1 });
 }
 
-function column(title: string, map: Map<number, Entry>): HTMLElement {
-  const list = [...map.values()].sort((a, b) => b.damage - a.damage).slice(0, 5);
-  const box = el('section', '', el('h4', '', title));
-  for (const x of list)
-    box.append(el('div', 'dmg-row', el('span', `nm ${x.who.team.toLowerCase()}`, x.who.name), el('b', '', String(x.damage)), el('small', '', `${x.hits} ${plural(x.hits, 'trafienie', 'trafienia', 'trafień')}`)));
-  if (!list.length) box.append(el('div', 'dmg-row none', 'Brak'));
-  return box;
+function row(title: string, { damage, hits }: Hits, cls: string): HTMLElement {
+  const bar = el('i');
+  bar.style.transform = `scaleX(${Math.min(1, damage / 100).toFixed(2)})`;
+  return el('div', `dmg-row ${cls}`, el('span', '', title), el('b', '', String(damage)), el('small', '', hits ? `w ${hits} ${plural(hits, 'trafieniu', 'trafieniach', 'trafieniach')}` : 'bez trafienia'), el('div', 'bar', bar));
 }

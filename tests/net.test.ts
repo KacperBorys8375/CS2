@@ -60,8 +60,8 @@ describe('multiplayer', () => {
     expect(Math.abs(m.introLeft - net.server.introLeft)).toBeLessThan(0.3);
     const s = net.server;
     const who = s.combatants[m.human!.id];
-    s.phaseEnd = s.now;
-    net.run(0.1);
+    // Boty stoją z dala, bo inaczej któryś mógłby od razu podnieść granat.
+    quiet(net);
     who.arms.nades.smoke = 1;
     who.kit = true;
     s.damage(who, null, { amount: 500, group: 'chest', armorPen: 1, weapon: 'bomb', dir: new Vector3(0, 1, 0) });

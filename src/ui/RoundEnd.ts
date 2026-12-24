@@ -3,7 +3,7 @@ import type { GameEvents, RoundEndReason } from '../state/Events';
 import type { Match } from '../state/Match';
 import { waveReward } from '../state/Waves';
 import { TEAM_NAME, avatar } from './Avatar';
-import { ICON, el, plural, setClass, svg } from './dom';
+import { ICON, el, plural, svg } from './dom';
 
 export const REASON: Record<RoundEndReason, string> = {
   elimination: 'Przeciwnicy wyeliminowani', bomb: 'Bomba wybuchła', defuse: 'Bomba rozbrojona', time: 'Czas minął',
@@ -38,6 +38,7 @@ export class RoundEnd {
   }
 
   hide(): void {
-    setClass(this.root, 'on', false);
+    // Nie przez setClass: show() podmienia całą listę klas, więc jego pamięć podręczna by się pomyliła.
+    this.root.classList.remove('on');
   }
 }

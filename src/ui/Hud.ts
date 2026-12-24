@@ -12,6 +12,7 @@ import { DamageLog } from './DamageLog';
 import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
 import { medalIcon } from './Medal';
 import { MEDALS, type MedalId } from '../state/Medals';
+import { KillCards } from './KillCards';
 import { KillFeed } from './KillFeed';
 import { BOSS_HP, FOES, waveOf } from '../state/Waves';
 import { OfferPanel, perkIcons } from './OfferPanel';
@@ -31,6 +32,8 @@ import { WeaponPanel } from './WeaponPanel';
 /** Ile sekund po śmierci zostaje karta z podsumowaniem obrażeń. */
 const DEATH_CARD_TIME = 6;
 const HIT_DIR_MS = 1300;
+/** Co ile ms przeliczyć, ile zdrowia zabrałby wybuch w miejscu gracza. */
+const BLAST_MS = 200;
 
 /** Barwy interfejsu; `team` bierze barwę strony: bursztyn u T, zieleń u CT. */
 export const HUD_COLORS: Record<HudColor, string> = { team: '', white: '#f1f2f3', green: '#57e04c', amber: '#ecbd45', blue: '#8dc4ff', pink: '#ff9ad2' };
@@ -61,7 +64,6 @@ export interface HudView {
 }
 
 interface HitDir {
-  el: HTMLElement;
   yaw: number;
   until: number;
 }
@@ -86,11 +88,13 @@ export class Hud {
 
   private readonly hp = el('b');
   private readonly hpBar = el('i');
-  private readonly hpBox = el('div', 'stat hp', svg(ICON.health), this.hp, el('div', 'bar', this.hpBar));
+  /** Część paska, którą zabrałby wybuch bomby w tym miejscu. */
+  private readonly risk = el('i', 'risk');
+  private riskAt = 0;
+  private readonly hpBox = el('div', 'stat hp', svg(ICON.health), el('div', 'left', this.hp, el('div', 'bar', this.hpBar, this.risk)));
   private readonly armor = el('b');
-  private readonly armorBar = el('i');
   private readonly armorIco = el('span', 'swap', svg(ICON.armor, 'ico a'), svg(ICON.helmet, 'ico h'));
-  private readonly armorBox = el('div', 'stat armor', this.armorIco, this.armor, el('div', 'bar', this.armorBar));
+  private readonly armorBox = el('div', 'stat armor', this.armorIco, this.armor);
 
   private readonly phaseTitle = el('b');
   private readonly phaseText = el('span');
@@ -114,7 +118,7 @@ export class Hud {
   private readonly progressTime = el('b');
   private readonly progressBox = el('div', 'progress', el('div', 'p-top', this.progressIco, this.progressLabel, this.progressTime), el('div', 'bar', this.progress));
   private readonly medalBox = el('div', 'medal');
-  private readonly kills = el('div', 'kills');
+  private readonly kills = new KillCards();
 
   private readonly flash = el('div', 'flash');
   private readonly scope = new ScopeOverlay();
@@ -126,6 +130,8 @@ export class Hud {
   private aimKey = '';
   private readonly hitmark = el('div', 'hitmark', el('i'), el('i'), el('i'), el('i'));
   private readonly dirs: HitDir[] = [];
+  /** Cztery łuki wokół celownika: góra, prawo, dół, lewo. */
+  private readonly arcs = Array.from({ length: 4 }, () => el('div', 'hitdir'));
 
   private readonly specWho = el('div', 'spec-who');
   private readonly specHp = el('b');
@@ -179,17 +185,18 @@ export class Hud {
     this.feed = new KillFeed(icons);
     this.arms = new WeaponPanel(icons);
     this.offer = new OfferPanel(icons);
-    for (let i = 0; i < 4; i++) this.dirs.push({ el: el('div', 'hitdir'), yaw: 0, until: 0 });
+    for (let i = 0; i < 4; i++) this.dirs.push({ yaw: 0, until: 0 });
     this.root.append(
       this.smokeVeil, this.flash, ...this.scope.nodes, this.hurtVeil, this.crosshair.canvas, this.feats, this.aimName, this.hitmark,
-      ...this.dirs.map((d) => d.el),
+      ...this.arcs,
       this.topBar.root,
-      el('div', 'left-top', el('div', 'place', this.place), this.radar.canvas, el('div', 'money', this.money, this.buyZone, this.moneyDelta)),
+      el('div', 'left-top', el('div', 'place', this.place), this.radar.canvas),
+      el('div', 'money', this.money, this.buyZone, this.moneyDelta),
       this.feed.root,
       this.phase, this.notice, this.win.root,
-      this.hint, this.progressBox, this.kills, this.medalBox, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.perks, this.boss, this.link,
-      el('div', 'vitals', this.hpBox, this.armorBox),
-      this.arms.root,
+      this.hint, this.progressBox, this.kills.root, this.medalBox, this.deathCard, this.spec, this.reborn, this.race, this.offer.root, this.perks, this.boss, this.link,
+      el('div', 'vitals', this.armorBox, this.hpBox),
+      this.arms.ammo, this.arms.root,
       this.fps,
     );
     this.applySettings();
@@ -284,7 +291,9 @@ export class Hud {
     this.topBar.build(match);
     this.feed.add(kill, victim);
     this.showDeath(kill);
-    this.kills.append(el('span', 'token hs', svg(ICON.head)));
+    for (let i = 0; i < 6; i++) this.kills.add(kill);
+    this.log.add({ victim: attacker, attacker: victim, damage: 1, group: 'chest', armorHit: false, weapon: 'ak47' }, attacker);
+    this.topBar.report(this.log);
     this.onRoundEnd({ winner: 'CT', reason: 'elimination', mvp: attacker });
     this.feat('', '');
     this.medal('ace');
@@ -295,7 +304,8 @@ export class Hud {
       this.feats.replaceChildren();
       this.medalBox.replaceChildren();
       this.feed.clear();
-      this.kills.replaceChildren();
+      this.kills.clear();
+      this.log.clear();
       this.deathCard.replaceChildren();
       this.diedAt = -100;
       this.match = was;
@@ -307,7 +317,8 @@ export class Hud {
     // Zabójstwa z rozgrzewki nie należą do meczu.
     if (match.round <= 1) this.feed.clear();
     this.log.clear();
-    this.kills.replaceChildren();
+    this.kills.clear();
+    this.riskAt = 0;
     this.diedAt = -100;
     this.hurtLevel = 0;
     this.noticeUntil = 0;
@@ -364,12 +375,15 @@ export class Hud {
     if (!me) return;
     if (e.victim === me) {
       if (!this.star) this.showDeath(e);
+      // Bez rund wachlarz pokazuje serię od ostatniej śmierci.
+      if (this.match!.mode.respawn > 0) {
+        this.kills.clear();
+        this.log.clear();
+      }
     }
     else if (e.attacker === me && e.victim.team !== me.team) {
       this.mark('kill', e.headshot);
-      const token = el('span', e.headshot ? 'token hs' : 'token', svg(e.victim === rival ? ICON.duel : e.headshot ? ICON.head : ICON.skull));
-      this.kills.append(token);
-      replay(this.kills, [{ opacity: 1 }, { opacity: 1, offset: 0.8 }, { opacity: 0.5 }], 4000, 'linear');
+      this.kills.add(e, e.victim === rival);
     }
   }
 
@@ -401,7 +415,7 @@ export class Hud {
         el('div', 'dc-gun', causeIcon(this.icons, w, a), el('small', '', `${w === 'bomb' || w === 'fall' ? '' : w === 'knife' ? KNIVES[a.loadout.knife].name : weaponName(w)}${e.headshot ? ' · headshot' : ''}${e.wallbang ? ' · przez ścianę' : ''}`)),
         el('div', 'dc-hp', el('b', '', a.alive ? String(a.hp) : '0'), el('small', '', 'HP')))
       : el('div', 'dc-head', causeIcon(this.icons, w), el('div', 'dc-who', el('b', '', w === 'bomb' ? 'Zginąłeś w wybuchu bomby' : 'Zginąłeś')));
-    this.deathCard.replaceChildren(head, this.log.render());
+    this.deathCard.replaceChildren(head, a ? this.log.render(a) : '');
     this.diedAt = this.match!.now;
   }
 
@@ -423,6 +437,7 @@ export class Hud {
 
   private onRoundEnd(e: GameEvents['roundEnd']): void {
     this.win.show(this.match!, e, this.story.tell(this.match!, e));
+    this.topBar.report(this.log);
     this.noticeUntil = 0;
   }
 
@@ -485,7 +500,7 @@ export class Hud {
     setClass(this.root, 'buying', v.buyOpen);
     if (v.buyOpen) this.topBar.updateBuy();
     if (c && live) {
-      this.updateVitals(c);
+      this.updateVitals(m, c, real);
       this.arms.update(c, real);
     }
     this.updateMoney(m, this.local ?? c);
@@ -522,12 +537,18 @@ export class Hud {
     this.known = mine;
   }
 
-  private updateVitals(c: Combatant): void {
+  private updateVitals(m: Match, c: Combatant, real: number): void {
+    if (real >= this.riskAt) {
+      this.riskAt = real + BLAST_MS;
+      const hurt = m.bomb.state === 'planted' ? Math.min(c.hp, m.blastHurt(c)) : 0;
+      setClass(this.hpBox, 'risky', hurt > 0);
+      setClass(this.hpBox, 'doom', hurt > 0 && hurt >= c.hp);
+      if (hurt > 0) setStyle(this.risk, 'transform', `translateX(${((100 * (c.hp - hurt)) / c.maxHp).toFixed(1)}%) scaleX(${(hurt / c.maxHp).toFixed(3)})`);
+    }
     setText(this.hp, String(c.hp));
     setStyle(this.hpBar, 'transform', `scaleX(${c.hp / c.maxHp})`);
     setClass(this.hpBox, 'low', c.hp <= 25);
     setText(this.armor, String(c.armor));
-    setStyle(this.armorBar, 'transform', `scaleX(${c.armor / 100})`);
     setClass(this.armorIco, 'alt', c.helmet);
     setClass(this.armorBox, 'off', c.armor === 0);
   }
@@ -602,11 +623,15 @@ export class Hud {
     setStyle(this.smokeVeil, 'opacity', (v.smokeInside * 0.96).toFixed(2));
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.8);
     setStyle(this.hurtVeil, 'opacity', Math.max(c && c.hp <= 25 ? 0.16 : 0, this.hurtLevel * 0.75).toFixed(2));
-    for (const d of this.dirs) {
-      const k = (d.until - real) / HIT_DIR_MS;
-      setStyle(d.el, 'opacity', k > 0 ? Math.min(1, k * 1.8).toFixed(2) : '0');
-      if (k > 0) setStyle(d.el, 'transform', `rotate(${(v.camYaw - d.yaw).toFixed(3)}rad)`);
-    }
+    this.arcs.forEach((arc, i) => {
+      let k = 0;
+      for (const d of this.dirs) {
+        const left = (d.until - real) / HIT_DIR_MS;
+        // Kąt od kierunku patrzenia do strzelca, zgodnie z ruchem wskazówek zegara.
+        if (left > 0) k = Math.max(k, Math.min(1, left * 1.8) * Math.max(0, Math.cos(v.camYaw - d.yaw - (i * Math.PI) / 2)) ** 1.5);
+      }
+      setStyle(arc, 'opacity', k.toFixed(2));
+    });
   }
 
   private updateMode(m: Match, v: HudView): void {

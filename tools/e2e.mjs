@@ -113,6 +113,19 @@ try {
   if (dev) for (const l of await js('__long')) console.log('     długa klatka:', JSON.stringify(l));
   await shot('gra');
 
+  if (dev) {
+    // Dwie wygrane rundy: pasek wyniku ma się pokazać i zniknąć za każdym razem, a karty zabójstw wyzerować.
+    for (let i = 0; i < 2; i++) {
+      await js(`(()=>{const m=game.match;if(m.phase==='freeze')m.phaseEnd=m.now})()`);
+      await until(`game.match.phase==='live'`, 2000);
+      await js(`(()=>{const m=game.match,h=m.human,V=h.body.pos.constructor;h.hp=100;for(const c of m.combatants)if(c.team!==h.team&&c.alive)m.damage(c,h,{amount:500,group:'head',armorPen:1,weapon:'ak47',dir:new V(1,0,0)})})()`);
+      const seen = await until(`!!document.querySelector('.win-panel.on')&&document.querySelectorAll('.kcard').length>0`, 2000);
+      if (i === 0) await sleep(1500), await shot('runda');
+      await js(`(()=>{const m=game.match;m.phaseEnd=m.now+0.2})()`);
+      check(`runda ${i + 1}: wynik się pokazuje i znika w następnej`, seen && (await until(`game.match.phase==='freeze'&&!document.querySelector('.win-panel.on')&&!document.querySelector('.kcard')`, 3000)));
+    }
+  }
+
   // ESC: przeglądarka oddaje mysz, gra ma się zatrzymać i dać wznowić.
   await js('document.exitPointerLock()');
   await sleep(400);

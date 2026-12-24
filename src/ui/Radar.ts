@@ -15,6 +15,9 @@ const ENEMY_TTL = 3;
 const INTERVAL = 1 / 30;
 const FIRE_RADIUS = 2.6;
 const SMOKE_RADIUS = 3.4;
+/** Zasięg słyszalności biegu, lądowania i przeładowania w metrach (1100 jednostek) oraz czas znikania pierścienia. */
+const HEARD = 28;
+const HEARD_FADE = 0.55;
 const RED = '#ff4a3d';
 const FONT = 'Bahnschrift, "Arial Narrow", sans-serif';
 
@@ -169,6 +172,9 @@ export class Radar {
   private cone: CanvasGradient | null = null;
   private next = 0;
   private wasFull = false;
+  /** Kiedy gracz ostatnio narobił hałasu. */
+  private loudAt = -10;
+  private match: Match | null = null;
   // Przekształcenie świat → radar z bieżącego rysowania; pola zamiast tablic, żeby nie śmiecić co klatkę.
   private cs = 1;
   private sn = 0;
@@ -209,9 +215,33 @@ export class Radar {
     }
     this.fires.clear();
     this.next = 0;
+    this.loudAt = -10;
+    this.match = match;
+    match.bus.on('footstep', (e) => e.loud >= 1 && this.loud(e.who));
+    match.bus.on('land', (e) => this.loud(e.who));
+    match.bus.on('reload', (e) => this.loud(e.who));
     match.bus.on('fire', (e) => this.fires.set(e.id, { x: e.pos.x, z: e.pos.z }));
     match.bus.on('fireOut', (e) => this.fires.delete(e.id));
     match.bus.on('roundStart', () => this.fires.clear());
+  }
+
+  private loud(who: Combatant): void {
+    if (who === this.match?.human) this.loudAt = performance.now() / 1000;
+  }
+
+  /** Biały pierścień: dokąd słychać gracza. */
+  private drawNoise(me: Combatant, t: number, u: number): void {
+    const k = (t - this.loudAt) / HEARD_FADE;
+    if (k >= 1) return;
+    this.place(me.body.pos.x, me.body.pos.z);
+    const c = this.ctx;
+    c.globalAlpha = 0.7 * (1 - k);
+    c.strokeStyle = '#fff';
+    c.lineWidth = 1.5 * u;
+    c.beginPath();
+    c.arc(this.px, this.py, Math.min(HEARD * this.k, this.canvas.width / 2 - 3 * u) * Math.min(1, 0.6 + k * 1.6), 0, 7);
+    c.stroke();
+    c.globalAlpha = 1;
   }
 
   private place(wx: number, wz: number): void {
@@ -291,6 +321,7 @@ export class Radar {
     this.drawPlayers(match, me, v, yaw, u);
     this.drawBomb(match, me, v, u);
     if (me.alive && !v.allSeeing) {
+      this.drawNoise(me, t, u);
       this.place(me.body.pos.x, me.body.pos.z);
       this.self(yaw - me.yaw, u);
     }

@@ -4,33 +4,31 @@
 .hud > * { position: absolute; }
 
 /* --- górny pasek --- */
-.top { top: 0.5em; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: start; gap: 0.25em; }
+.top { top: 0.25em; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 0.25em; }
 /* Zegar stoi na środku także wtedy, gdy drużyny są nierówne. */
 .top .cards.ct { justify-self: end; }
-.mid { width: 6.5em; margin: 0 0.125em; border-radius: 0.1875em; overflow: hidden; }
-.clock { position: relative; height: 2.25em; display: grid; place-items: center; background: rgba(9, 12, 15, 0.74); }
+.mid { width: 6em; margin: 0 0.125em; }
+.clock { position: relative; height: 2.25em; border-radius: 0.1875em 0.1875em 0 0; display: grid; place-items: center; background: rgba(9, 12, 15, 0.74); }
 .timer { font-size: 1.625em; font-weight: 600; line-height: 1; }
 .clock.low .timer { color: var(--red); }
 .clock.freeze .timer { color: #ffd98a; }
 .timer-bomb { position: absolute; width: 2em; height: 2em; color: var(--red); display: none; }
 .clock.planted .timer { display: none; }
 .clock.planted .timer-bomb { display: inline-flex; }
-.scores { display: grid; grid-template-columns: 1fr 1fr; }
+.scores { display: grid; grid-template-columns: 1fr 1fr; border-radius: 0 0 0.1875em 0.1875em; overflow: hidden; }
 .scores b { height: 1.4em; display: grid; place-items: center; font-size: 1.25em; line-height: 1; color: #fff; }
 .scores .ct { background: rgba(43, 86, 135, 0.88); }
 .scores .t { background: rgba(133, 97, 24, 0.9); }
-.alive { width: 2.25em; height: 2.625em; display: grid; justify-items: center; align-content: center; gap: 0.125em; background: rgba(9, 12, 15, 0.74); border-radius: 0.125em; }
-.alive .ico { width: 0.75em; height: 0.75em; opacity: 0.8; }
-.alive b { font-size: 1.375em; line-height: 1; }
+.versus { height: 1.25em; margin-top: 0.125em; text-align: center; font-size: max(0.8125em, 11px); font-weight: 600; line-height: 1.25; color: #e3e6e8; text-shadow: 0 0 0.25em #000, 0 0.0625em 0.125em #000; }
 .cards { display: flex; gap: 0.25em; }
-.pc { position: relative; width: 2.625em; color: var(--pc); }
-.pc .av { display: grid; width: 100%; height: 2.625em; }
+.pc { position: relative; width: 3.25em; color: var(--pc); }
+.pc .av { display: grid; width: 100%; height: 3.25em; }
 .pc.me .av { box-shadow: inset 0 0 0 0.125em #fff; }
 .pc.seen .av { box-shadow: inset 0 0 0 0.125em var(--pc); }
 .pc-hp { height: 0.3125em; margin-top: 0.125em; padding: 0.0625em; background: rgba(9, 12, 15, 0.74); }
 .pc-hp i { display: block; height: 100%; background: currentColor; transform-origin: left; }
 .pc.low .pc-hp i { background: var(--red); }
-.pc .skull { position: absolute; top: 0.5625em; left: 0.5625em; width: 1.5em; height: 1.5em; color: #e3e6e8; display: none; }
+.pc .skull { position: absolute; top: 0.75em; left: 0.75em; width: 1.75em; height: 1.75em; color: #e3e6e8; display: none; }
 .pc.dead .av { filter: grayscale(1) brightness(0.42); }
 .pc.dead .av b { visibility: hidden; }
 .pc.dead .skull { display: inline-flex; }
@@ -38,18 +36,29 @@
 .pc-c4 { position: absolute; top: -0.25em; right: -0.25em; width: 1.125em; height: 1.125em; padding: 0.125em; border-radius: 0.125em; background: rgba(9, 12, 15, 0.9); color: #ffb03a; display: none; }
 .pc.c4 .pc-c4 { display: inline-flex; }
 
+/* Raport po rundzie: zielone zabrane przeciwnikowi, czerwone zabrane graczowi. */
+.pc-dmg { position: absolute; top: calc(100% + 0.25em); left: 0; right: 0; padding: 0.125em 0; border-radius: 0.125em; background: rgba(9, 12, 15, 0.8); font-size: max(0.875em, 11px); font-weight: 600; line-height: 1.25; text-align: center; animation: dmg-in 0.3s ease-out; }
+.pc-dmg span { display: flex; align-items: center; justify-content: center; gap: 0.3em; }
+.pc-dmg span::before { content: ''; border: 0.25em solid transparent; }
+.pc-dmg .dealt { color: #8fff6f; }
+.pc-dmg .dealt::before { margin-top: -0.25em; border-bottom-color: currentColor; }
+.pc-dmg .taken { color: #ff6a5e; }
+.pc-dmg .taken::before { margin-top: 0.25em; border-top-color: currentColor; }
+.pc-dmg .none { color: #8b9196; }
+@keyframes dmg-in { from { opacity: 0; transform: translateY(-0.5em); } }
+
 /* --- radar i pieniądze --- */
 .left-top { top: 0.75em; left: 1em; width: 15.5em; }
 .place { height: 1.5em; margin-bottom: 0.25em; text-align: center; font-weight: 600; white-space: nowrap; color: var(--hc); text-shadow: 0 0 0.25em rgba(0, 0, 0, 0.9), 0 0.0625em 0.125em #000; }
 .radar { display: block; width: 15.5em; height: 15.5em; border-radius: 50%; background: rgba(9, 12, 15, 0.56); box-shadow: 0 0 0 0.125em rgba(255, 255, 255, 0.2); }
 .full-map .radar { width: 19em; height: 19em; border-radius: 0.25em; background: rgba(9, 12, 15, 0.8); }
-.money { display: flex; align-items: center; gap: 0.375em; height: 2.25em; margin-top: 0.625em; white-space: nowrap; }
-.money > b { padding: 0 0.4em; background: var(--glass); border-radius: 0.125em; font-size: 1.625em; line-height: 1.385; color: var(--hc); }
+.money { left: 1em; bottom: 0.625em; display: flex; align-items: center; gap: 0.5em; height: 2.5em; white-space: nowrap; }
+#ui .money > b { font-size: 2.375em; font-weight: 600; line-height: 1; color: var(--hc); }
 .zone { display: none; align-items: center; gap: 0.375em; height: 2.25em; padding: 0 0.625em; background: var(--glass); border-radius: 0.1875em; font-weight: 600; }
 .zone .ico { width: 1.375em; height: 1.375em; color: var(--hc); }
 .zone.on { display: flex; }
-.delta { opacity: 0; padding: 0 0.4em; background: var(--glass); border-radius: 0.15em; font-size: 1.25em; line-height: 1.8; font-weight: 600; color: var(--green); }
-.delta.down { color: var(--red); }
+.delta { opacity: 0; font-size: 1.5em; line-height: 1; font-weight: 600; color: #8fff6f; }
+.delta.down { color: #fd3535; }
 
 /* --- lista zabójstw --- */
 .feed { top: 0.75em; right: 1em; display: flex; flex-direction: column; align-items: flex-end; gap: 0.25em; }
@@ -58,20 +67,31 @@
 .kill .wico.nade { height: 1.375em; }
 .kill .ico { width: 1.1875em; height: 1.1875em; }
 .kill .plus { color: var(--dim); margin: 0 -0.125em; }
+.kill .n.ct { color: #6f9ce6; }
+.kill .n.t { color: #eabe54; }
 .kill.mine { background: rgba(8, 10, 12, 0.86); box-shadow: inset 0 0 0 0.125em #e2382b; }
 .kill.lost { background: rgba(110, 18, 12, 0.82); }
 .kill.out { opacity: 0; transform: translateX(1em); }
 @keyframes kill-in { from { opacity: 0; transform: translateX(1.5em); } }
 
 /* --- zdrowie i pancerz --- */
-.vitals { left: 0; bottom: 0; display: flex; align-items: center; gap: 1.5em; height: 3.5em; padding: 0 5em 0 1.25em; background: linear-gradient(90deg, rgba(8, 10, 12, 0.72), rgba(8, 10, 12, 0.5) 65%, rgba(8, 10, 12, 0)); }
+/* Jak w CS2: zdrowie tuż na lewo od środka, amunicja tuż na prawo, między nimi karty zabójstw. */
+.vitals, .ammo { bottom: 0; display: flex; align-items: center; height: 4.25em; }
+.vitals { right: calc(50% + 6em); justify-content: flex-end; gap: 1.25em; width: 19em; padding-right: 1em; background: linear-gradient(90deg, rgba(8, 10, 12, 0), rgba(8, 10, 12, 0.5) 55%, rgba(8, 10, 12, 0.5) 88%, rgba(8, 10, 12, 0)); }
 .stat { display: flex; align-items: center; gap: 0.5em; }
-#ui .stat > b { width: 1.72em; font-size: 2.125em; font-weight: 600; line-height: 1; }
-#ui .stat > b { color: var(--hc); }
-.stat .ico { width: 1.375em; height: 1.375em; color: var(--hc); opacity: 0.8; }
-.stat .bar { width: 5.5em; height: 0.375em; }
+.stat .left, .ammo .left { display: grid; gap: 0.25em; }
+#ui .hp b { min-width: 1.6em; font-size: 2.625em; font-weight: 600; line-height: 0.86; color: var(--hc); }
+#ui .armor b { min-width: 1.6em; font-size: 1.25em; font-weight: 600; line-height: 1; color: var(--hc); }
+.armor { gap: 0.375em; }
+.stat .ico { width: 1.5em; height: 1.5em; color: var(--hc); opacity: 0.85; }
+.stat .bar { position: relative; width: 4.125em; height: 0.4375em; overflow: hidden; }
 .stat .bar i { background: var(--hc); }
-#ui .hp.low > b, .hp.low .ico { color: #ff6a5e; }
+/* Podgląd wybuchu: miga ta część zdrowia, którą zabrałaby bomba. */
+.stat .bar .risk { position: absolute; inset: 0; background: #ff3b2a; transform-origin: left; opacity: 0; }
+.hp.risky .risk { animation: risk 0.7s ease-in-out infinite alternate; }
+#ui .hp.doom b, .hp.doom > .ico { color: #ff6a5e; }
+@keyframes risk { from { opacity: 0.25; } to { opacity: 1; } }
+#ui .hp.low b, .hp.low .ico { color: #ff6a5e; }
 .stat.hp.low .bar i { background: var(--red); }
 .armor.off { opacity: 0.45; }
 .swap { display: inline-flex; }
@@ -79,9 +99,9 @@
 .swap.alt .h { display: inline-flex; }
 
 /* --- broń i amunicja --- */
-.arms { right: 0; bottom: 0; display: flex; flex-direction: column; align-items: flex-end; }
+.arms { right: 0; bottom: 0.5em; display: flex; flex-direction: column; align-items: flex-end; }
 /* Podkład, bo jasne ikony giną na piasku i kafelkach. */
-.arms::before { content: ''; position: absolute; inset: -1.5em 0 3.5em -3em; background: linear-gradient(270deg, rgba(8, 10, 12, 0.68), rgba(8, 10, 12, 0.36) 55%, rgba(8, 10, 12, 0)); -webkit-mask: linear-gradient(transparent, #000 30%); mask: linear-gradient(transparent, #000 30%); opacity: 0.85; transition: opacity 0.35s; }
+.arms::before { content: ''; position: absolute; inset: -1.5em 0 -0.5em -3em; background: linear-gradient(270deg, rgba(8, 10, 12, 0.68), rgba(8, 10, 12, 0.36) 55%, rgba(8, 10, 12, 0)); -webkit-mask: linear-gradient(transparent, #000 30%); mask: linear-gradient(transparent, #000 30%); opacity: 0.85; transition: opacity 0.35s; }
 .arms.open::before { opacity: 1; transition-duration: 0.1s; }
 .arms > * { position: relative; }
 .arm { display: flex; align-items: center; justify-content: flex-end; gap: 0.75em; height: 2.5em; padding-right: 0.75em; opacity: 0.68; transition: opacity 0.35s; }
@@ -99,22 +119,22 @@
 .arm.on .wico { height: 1.75em; max-width: 9em; }
 .arm.on.split .wico:not(.on) { height: 1.625em; }
 .arms.open .arm.on .nm { opacity: 1; }
-.ammo { display: flex; align-items: center; gap: 0.375em; height: 3.5em; padding: 0 1.25em 0 5em; background: linear-gradient(270deg, rgba(8, 10, 12, 0.72), rgba(8, 10, 12, 0.5) 60%, rgba(8, 10, 12, 0)); visibility: hidden; }
+.ammo { left: calc(50% + 6em); gap: 0.5em; width: 17em; padding-left: 1em; visibility: hidden; background: linear-gradient(270deg, rgba(8, 10, 12, 0), rgba(8, 10, 12, 0.5) 55%, rgba(8, 10, 12, 0.5) 88%, rgba(8, 10, 12, 0)); }
 .ammo.on { visibility: visible; }
-.ammo .left { display: flex; flex-direction: column; align-items: flex-end; gap: 0.25em; }
-#ui .ammo b { min-width: 1.15em; font-size: 2em; font-weight: 600; line-height: 0.9; text-align: right; color: var(--hc); }
+.ammo .left { justify-items: end; }
+#ui .ammo b { min-width: 1.15em; font-size: 2.625em; font-weight: 600; line-height: 0.86; text-align: right; color: var(--hc); }
 .spare { display: flex; align-items: center; gap: 0.25em; margin-left: 0.5em; color: var(--dim); }
 .spare span { min-width: 0.7em; font-size: 1.375em; font-weight: 600; text-align: right; }
 .spare .ico { width: 1.125em; height: 1.375em; }
 .spare.shells .ico { display: none; }
 .spare.out { color: #ff6a5e; }
 /* Pasek pod liczbą: ile zostało w magazynku. */
-.rounds { width: 3.25em; height: 0.3125em; background: rgba(255, 255, 255, 0.24); }
+.rounds { width: 4.125em; height: 0.4375em; background: rgba(255, 255, 255, 0.24); }
 .rounds i { display: block; height: 100%; background: var(--hc); transform-origin: right; }
 #ui .ammo.low b { color: #ff6a5e; }
 .ammo.low .rounds i { background: var(--red); }
 .ammo.reload b, .ammo.reload .rounds { opacity: 0.45; }
-.no-body .vitals, .no-body .arms, .watching .vitals { display: none; }
+.no-body .vitals, .no-body .arms, .no-body .ammo, .watching .vitals, .watching .ammo { display: none; }
 
 /* --- celownik, trafienia, nakładki --- */
 .crosshair { left: 50%; top: 50%; width: 320px; height: 320px; transform: translate(-50%, -50%); }
@@ -128,7 +148,10 @@
 .hitmark i:nth-child(4) { transform: rotate(315deg) translateX(0.75em); }
 .hitmark.kill i { background: var(--red); }
 .hitmark.head i { background: #ffd23f; }
-.hitdir { left: 50%; top: 50%; width: 21em; height: 21em; margin: -10.5em; opacity: 0; border-radius: 50%; background: conic-gradient(from -24deg, rgba(255, 58, 40, 0), rgba(255, 58, 40, 0.95) 24deg, rgba(255, 58, 40, 0) 48deg, rgba(255, 58, 40, 0) 360deg); -webkit-mask: radial-gradient(closest-side, transparent 89%, #000 90%, #000 99%, transparent); mask: radial-gradient(closest-side, transparent 89%, #000 90%, #000 99%, transparent); }
+.hitdir { left: 50%; top: 50%; width: 18.75em; height: 18.75em; margin: -9.375em; opacity: 0; border-radius: 50%; background: conic-gradient(from -34deg, rgba(222, 58, 6, 0), rgba(222, 58, 6, 0.95) 12deg, rgba(222, 58, 6, 0.95) 56deg, rgba(222, 58, 6, 0) 68deg, rgba(222, 58, 6, 0) 360deg); -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 89%, #000 99%, transparent); mask: radial-gradient(closest-side, transparent 88%, #000 89%, #000 99%, transparent); }
+.hitdir + .hitdir { rotate: 90deg; }
+.hitdir + .hitdir + .hitdir { rotate: 180deg; }
+.hitdir + .hitdir + .hitdir + .hitdir { rotate: 270deg; }
 .flash, .smoke-veil, .hurt-veil { inset: 0; opacity: 0; }
 .flash { background: #fff; z-index: 6; }
 .smoke-veil { background: radial-gradient(circle, #b9bcbf, #9da1a5); }
@@ -141,7 +164,7 @@
 .scope .v { top: 0; bottom: 0; left: 50%; width: 0.1em; margin-left: -0.05em; }
 
 /* --- komunikaty na górze --- */
-.phase, .notice { top: 5em; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: rgba(9, 12, 15, 0.74); border-radius: 0.1875em; white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
+.phase, .notice { top: 6em; left: 50%; transform: translateX(-50%); display: flex; align-items: center; background: rgba(9, 12, 15, 0.74); border-radius: 0.1875em; white-space: nowrap; opacity: 0; visibility: hidden; transition: opacity 0.2s, visibility 0.2s; }
 .phase { gap: 0.875em; height: 2.25em; padding: 0 0.875em; }
 .phase.on, .notice.on { opacity: 1; visibility: visible; }
 .phase b { text-transform: uppercase; letter-spacing: 0.04em; }
@@ -180,7 +203,7 @@
 .win-why small { display: block; max-width: 20em; color: var(--dim); font-size: max(0.875em, 11px); }
 
 /* --- czynności, zabójstwa rundy --- */
-.hint, .progress, .kills { left: 50%; transform: translateX(-50%); }
+.hint, .progress { left: 50%; transform: translateX(-50%); }
 .hint { bottom: 26%; display: flex; align-items: center; gap: 0.625em; height: 2.25em; padding: 0 0.875em 0 0.5em; background: var(--glass); border-radius: 0.1875em; font-weight: 600; white-space: nowrap; opacity: 0; }
 .hint.on { opacity: 1; }
 .progress { bottom: 24%; width: 22em; padding: 0.625em 0.875em 0.875em; background: rgba(9, 12, 15, 0.7); border-radius: 0.1875em; opacity: 0; }
@@ -188,12 +211,20 @@
 .p-top { display: flex; align-items: center; gap: 0.5em; margin-bottom: 0.5em; font-weight: 600; }
 .p-top b { margin-left: auto; }
 .progress .bar { height: 0.5em; color: #fff; }
-.kills { bottom: 1em; display: flex; gap: 0.25em; }
-.token { display: grid; place-items: center; width: 2.125em; height: 2.125em; background: rgba(9, 12, 15, 0.7); border-radius: 0.1875em; color: #fff; animation: token 0.22s cubic-bezier(0.2, 1.4, 0.4, 1); }
-.token .ico { width: 1.375em; height: 1.375em; }
-.token.hs { color: #ffb03a; }
+/* Wachlarz kart obraca się wokół punktu pod dolną krawędzią ekranu. */
+.kills { left: 50%; bottom: 0.875em; width: 0; height: 0; }
+.fan { position: absolute; left: 0; bottom: 0; width: 0; height: 0; transform-origin: 0 6em; transition: transform 0.18s ease-out; }
+.kcard { position: absolute; left: -1.875em; bottom: 0; display: grid; place-items: center; width: 3.75em; height: 5.25em; overflow: hidden; border-radius: 0.3125em; background: linear-gradient(160deg, #3a4046, #14181b 70%); box-shadow: inset 0 0 0 0.0938em rgba(255, 255, 255, 0.5), 0 0 0.375em rgba(0, 0, 0, 0.6); color: #eceeef; transform: rotate(var(--turn, 0deg)); transform-origin: 50% calc(100% + 6em); }
+.kcard > .ico { width: 2.375em; height: 2.375em; }
+.kcard > .pip { position: absolute; left: 0.3125em; top: 0.3125em; width: 0.8125em; height: 0.8125em; }
+.kcard.hs { background: linear-gradient(160deg, #6b4a12, #1d1509 72%); box-shadow: inset 0 0 0 0.0938em #ffbe45, 0 0 0.375em rgba(0, 0, 0, 0.6); color: #ffc95e; }
+.kcard.hot { background: linear-gradient(160deg, #6a2c10, #1c0f09 72%); color: #ff9a55; }
+.kcard.zap { background: linear-gradient(160deg, #1d4a66, #0b161d 72%); color: #8fdcff; }
+.kcard.rv { background: linear-gradient(160deg, #6b1712, #1d0907 72%); box-shadow: inset 0 0 0 0.0938em #ff6a5e, 0 0 0.375em rgba(0, 0, 0, 0.6); color: #ff8a7e; }
+.kcard b { font-size: 2.25em; line-height: 1; }
+.kcard > i { position: absolute; inset: 0; background: #fff; }
 /* Medal za serię: im lepszy, tym większy i cieplejszy. */
-.medal { bottom: 3.75em; left: 50%; display: grid; justify-items: center; gap: 0.125em; opacity: 0; white-space: nowrap; }
+.medal { bottom: 7em; left: 50%; display: grid; justify-items: center; gap: 0.125em; opacity: 0; white-space: nowrap; }
 .medal > b { font-size: 1.25em; font-weight: 700; line-height: 1.2; text-shadow: 0 0 0.375em rgba(0, 0, 0, 0.9), 0 0.0625em 0.125em #000; }
 .medal.t4 > b { font-size: 1.375em; }
 .medal.t5 > b { font-size: 1.625em; }
@@ -202,7 +233,6 @@
 .medal.t5 .medal-ico { width: 5.25em; height: 5.25em; }
 .medal .ring { position: absolute; left: 50%; top: 0; width: 5em; height: 5em; margin-left: -2.5em; border: 0.1875em solid #ffb03a; border-radius: 50%; opacity: 0; }
 .medal.t5 .ring { border-color: #ff6a55; }
-@keyframes token { from { opacity: 0; transform: scale(1.7); } }
 
 /* --- obserwator i śmierć --- */
 .spec { color: var(--text); left: 50%; bottom: 1em; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 0.5em; }
@@ -227,7 +257,7 @@
 .spec-hp.none { visibility: hidden; }
 .spec-keys { display: flex; align-items: center; gap: 0.5em; padding: 0.25em 0.75em; background: var(--glass); border-radius: 0.1875em; font-size: max(0.875em, 11px); }
 .spec-keys kbd:not(:first-child) { margin-left: 0.75em; }
-.death-card { left: 50%; bottom: 9.5em; width: 34em; transform: translate(-50%, 0.5em); background: rgba(12, 15, 18, 0.88); border-radius: 0.25em; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity 0.25s, transform 0.25s, visibility 0.25s; }
+.death-card { left: 50%; bottom: 9.5em; width: 27em; transform: translate(-50%, 0.5em); background: rgba(12, 15, 18, 0.88); border-radius: 0.25em; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity 0.25s, transform 0.25s, visibility 0.25s; }
 .death-card.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
 .covered .death-card, .covered .spec { visibility: hidden; }
 .dc-head { display: flex; align-items: center; gap: 0.75em; min-height: 4em; padding: 0.5em 1.25em 0.5em 0.75em; background: rgba(116, 20, 13, 0.8); }
@@ -240,31 +270,35 @@
 .dc-hp { display: grid; justify-items: center; min-width: 3em; }
 .dc-hp b { font-size: 1.625em; line-height: 1; }
 .dc-hp small { color: #f3cfcb; }
-.dmg { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5em; padding: 0.625em 1.25em 0.875em; }
-.dmg h4 { margin: 0 0 0.25em; font-size: max(0.875em, 11px); font-weight: 600; color: var(--dim); }
-.dmg-row { display: grid; grid-template-columns: 1fr auto 6.5em; align-items: baseline; gap: 0.625em; line-height: 1.5; }
-.dmg-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dmg-row small, .dmg-row.none { color: var(--dim); }
+.dmg { display: grid; gap: 0.5em; padding: 0.75em 1.25em 0.875em; }
+.dmg-row { display: grid; grid-template-columns: 1fr auto 8em; align-items: baseline; column-gap: 0.5em; line-height: 1.3; }
+.dmg-row small { color: var(--dim); }
+.dmg-row b { font-size: 1.125em; }
+.dmg-row .bar { grid-column: 1 / -1; height: 0.375em; }
+.dmg-row.taken b { color: #ff6a5e; }
+.dmg-row.taken .bar i { background: #e0402f; }
+.dmg-row.dealt b { color: #8fff6f; }
+.dmg-row.dealt .bar i { background: #62c94a; }
 
 .fps { display: none; right: 0.5em; top: 50%; font-size: 0.875em; color: #fff; }
 .fps.on { display: block; }
 
 /* --- sklep i tabela na wierzchu: reszta HUD-u schodzi z drogi --- */
-.hud.buying > :not(.top, .arms, .flash, .smoke-veil, .hurt-veil), .hud.full-map > :is(.feed, .hint, .kills, .progress) { opacity: 0; }
+.hud.buying > :not(.top, .arms, .flash, .smoke-veil, .hurt-veil), .hud.full-map > :is(.feed, .hint, .kills, .progress, .vitals, .ammo) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .kill, .token, .arm, .death-card { animation: none; transition: none; }
+  .kill, .arm, .death-card, .hp.risky .risk { animation: none; transition: none; }
   .medal .ring { display: none; }
 }
 .spec-keys .none { display: none; }
 
 /* --- radio --- */
-.radio-menu { position: absolute; left: 1em; top: 21.5em; width: 14em; padding: 0.625em 0.75em 0.75em; display: none; border-radius: 0.1875em; background: rgba(9, 12, 15, 0.78); }
+.radio-menu { position: absolute; left: 1em; top: 19.5em; width: 14em; padding: 0.625em 0.75em 0.75em; display: none; border-radius: 0.1875em; background: rgba(9, 12, 15, 0.78); }
 .radio-menu.on { display: block; }
 .radio-menu .none { display: none; }
 .chat-game .radio { margin: 0; }
 
 /* --- strzelnica --- */
-.trainer { position: absolute; left: 1em; top: 21.5em; width: 17em; padding: 0.625em 0.75em 0.75em; display: none; border-radius: 0.1875em; background: rgba(9, 12, 15, 0.6); }
+.trainer { position: absolute; left: 1em; top: 19.5em; width: 17em; padding: 0.625em 0.75em 0.75em; display: none; border-radius: 0.1875em; background: rgba(9, 12, 15, 0.6); }
 .trainer.on { display: block; }
 .trainer header { display: flex; align-items: center; gap: 0.5em; margin-bottom: 0.375em; font-size: 1.125em; }
 .trainer header .ico { width: 1.25em; height: 1.25em; color: var(--t); }
@@ -279,7 +313,7 @@
 .no-money .money { display: none; }
 .reborn { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); padding: 0.375em 1em; border-radius: 0.1875em; background: rgba(9, 12, 15, 0.72); font-size: 1.25em; font-weight: 600; opacity: 0; transition: opacity 0.15s; }
 .reborn.on { opacity: 1; }
-.race { position: absolute; left: 50%; bottom: 1.75em; width: 22em; margin-left: -11em; display: none; }
+.race { position: absolute; left: 50%; bottom: 7.5em; width: 22em; margin-left: -11em; display: none; }
 .race.on { display: block; }
 .race-top { display: flex; align-items: baseline; gap: 0.375em; text-shadow: 0 0.0625em 0.25em rgba(0, 0, 0, 0.9); }
 .race-top b { font-size: 1.25em; }
@@ -291,10 +325,9 @@
 .race-next { display: flex; align-items: center; justify-content: flex-end; gap: 0.5em; font-size: max(0.875em, 11px); color: #d5d9dc; text-shadow: 0 0.0625em 0.25em rgba(0, 0, 0, 0.9); }
 .race-next .wico { height: 1.375em; }
 .watching .race { bottom: 11em; }
-.wave { display: none; }
+.scores .wave { display: none; }
 .waves .scores { grid-template-columns: 1fr; }
 .waves .scores > :not(.wave), .waves .cards.t { display: none; }
-.waves .alive.t { visibility: hidden; }
 #ui .waves .wave { display: grid; background: rgba(9, 12, 15, 0.6); }
 .timer-foes { display: none; width: 1.5em; height: 1.5em; color: var(--t); }
 .clock.foes { grid-auto-flow: column; justify-content: center; gap: 0.375em; }
@@ -304,7 +337,7 @@
 .boss b { display: block; margin-bottom: 0.25em; text-align: center; font-size: 1.125em; }
 .boss .bar { height: 0.625em; background: rgba(9, 12, 15, 0.74); }
 .boss .bar i { background: var(--red); }
-.offer { left: 50%; bottom: 6em; transform: translateX(-50%); display: none; gap: 0.5em; }
+.offer { left: 50%; bottom: 7em; transform: translateX(-50%); display: none; gap: 0.5em; }
 .offer.on { display: flex; }
 .offer-card { display: grid; grid-template-rows: auto 1fr auto; gap: 0.5em; width: 13.5em; padding: 0.625em 0.75em 0.75em; border-radius: 0.1875em; background: rgba(9, 12, 15, 0.82); box-shadow: inset 0 0.1875em 0 rgba(255, 255, 255, 0.16); }
 .offer-card.on { background: rgba(70, 80, 92, 0.95); box-shadow: inset 0 0.1875em 0 var(--t); }
@@ -319,7 +352,7 @@
 .offer-card.perk .offer-head { justify-self: start; }
 .offer-card.perk > .ico { width: 3em; height: 3em; margin: 0.25em 0; color: var(--t); }
 .offer-card.perk p { margin: 0; line-height: 1.3; color: #d5d9dc; text-wrap: balance; }
-.perks { left: 1.125em; bottom: 4.125em; display: none; gap: 0.375em; }
+.perks { right: calc(50% + 7em); bottom: 4.5em; display: none; gap: 0.375em; }
 .perks.on { display: flex; }
 .perks .ico { width: 1.75em; height: 1.75em; padding: 0.3125em; box-sizing: border-box; border-radius: 0.1875em; background: rgba(9, 12, 15, 0.6); color: var(--t); }
 .no-body .perks, .watching .perks { display: none; }
@@ -343,7 +376,7 @@
 /* --- powtórka najlepszej akcji --- */
 .hud.replaying > :not(canvas, .scope, .flash, .smoke-veil, .hurt-veil, .hitmark, .feed, .kills, .medal, [class^='scope']) { display: none; }
 .hud.replaying .feed { top: 5.5em; }
-.hud.replaying .kills, .hud.replaying .medal { margin-bottom: 6.25em; }
+.hud.replaying .kills, .hud.replaying .medal { margin-bottom: 7em; }
 .replay { position: absolute; inset: 0; display: none; pointer-events: none; }
 .replay.on { display: block; }
 .rp-band { position: absolute; left: 0; right: 0; display: flex; align-items: center; background: #07090b; }

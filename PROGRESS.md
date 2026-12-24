@@ -4,6 +4,8 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **HUD w układzie CS2.** Zdrowie i amunicja przy środku, wachlarz kart zabójstw, raport obrażeń pod przeciwnikami, podgląd wybuchu na pasku zdrowia, cztery łuki trafień i pierścień hałasu na radarze.
+
 - **Przebieg meczu jak w CS2.** Rozgrzewka z darmową bronią, prezentacja drużyny przed każdą połową, 15 s na zakupy, przerwa w połowie, nowy ekran wyniku rundy z MVP i ciekawostką, podium po meczu.
 - **Rzeczy po poległych.** Na ziemi zostają wszystkie granaty i zestaw do rozbrajania, a `G` rzuca też granat.
 - **Granaty, ogień, bomba i pieniądze** według zasad CS2, z falą uderzeniową bomby.

@@ -1,4 +1,4 @@
-/** Prawy dolny róg: stała lista broni pod klawiszami 1–5 i amunicja, w układzie z CS. */
+/** Stała lista broni pod klawiszami 1–5 w prawym dolnym rogu i amunicja tuż obok środka ekranu, jak w CS2. */
 import { activeGun, type Combatant } from '../state/Combatant';
 import { GUNS, NADE_ORDER, weaponName, type WeaponId } from '../weapons/WeaponDefs';
 import { magOf } from '../state/Perks';
@@ -19,12 +19,12 @@ export class WeaponPanel {
   /** Zapas liczy się w magazynkach, a przy strzelbach ładowanych po naboju — w nabojach. */
   private readonly spare = el('div', 'spare', this.reserve, svg(ICON.mag, 'ico'));
   private readonly level = el('i');
-  private readonly ammo = el('div', 'ammo', el('div', 'left', this.mag, el('span', 'rounds', this.level)), this.spare);
+  readonly ammo = el('div', 'ammo', el('div', 'left', this.mag, el('span', 'rounds', this.level)), this.spare);
   private key = '';
   private openUntil = 0;
 
   constructor(private readonly icons: WeaponIcons) {
-    this.root = el('div', 'arms', ...this.rows, this.ammo);
+    this.root = el('div', 'arms', ...this.rows);
   }
 
   reset(): void {

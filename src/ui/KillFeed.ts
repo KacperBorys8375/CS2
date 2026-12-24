@@ -7,7 +7,8 @@ import { causeIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
 const MAX_ROWS = 6;
-const LIFE = 6000;
+/** Czas wiersza w ms; własne zabójstwa i śmierć zostają półtora raza dłużej. */
+const LIFE = 5000;
 
 export class KillFeed {
   readonly root = el('div', 'feed');
@@ -43,8 +44,9 @@ export class KillFeed {
     if (me && e.victim === me) row.classList.add('lost');
     this.root.append(row);
     while (this.root.children.length > MAX_ROWS) this.root.firstElementChild!.remove();
-    window.setTimeout(() => row.classList.add('out'), LIFE - 350);
-    window.setTimeout(() => this.drop(row), LIFE);
+    const life = row.classList.length > 1 ? LIFE * 1.5 : LIFE;
+    window.setTimeout(() => row.classList.add('out'), life - 350);
+    window.setTimeout(() => this.drop(row), life);
   }
 
   /** Po usunięciu wiersza pozostałe dojeżdżają do góry zamiast przeskakiwać. */
