@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { BLAST_LETHAL, BLAST_REACH, BLAST_SPEED, blastDamage } from '../src/state/Blast';
 import { BOMB_TIME, type Drop } from '../src/state/Match';
+import { freshGun } from '../src/state/Combatant';
 import { map, place, puppetMatch, run } from './helpers';
 
 /** Mecz z bombą podłożoną na środku bombsite'u A. */
@@ -31,13 +32,29 @@ describe('wybuch bomby', () => {
     expect(out).toBeGreaterThan(wave.filter((p) => p.path > 4 && p.path < 9).length * 0.8);
 
     const near = wave.find((p) => p.path > 6)!;
-    const drop: Drop = { id: 77, item: 'ak47', gun: null, pos: near.pos.clone(), vel: new Vector3(), yaw: 0, resting: true, owner: 0, born: m.now };
+    const drop: Drop = { id: 77, item: 'ak47', gun: null, pos: near.pos.clone(), vel: new Vector3(), yaw: 0, resting: true, owner: 0, born: m.now, movedAt: m.now };
     m.drops.push(drop);
     const from = drop.pos.distanceTo(m.bomb.pos);
     m.bomb.explodeAt = m.now;
     run(m, 1);
     expect(drop.pos.distanceTo(m.bomb.pos)).toBeGreaterThan(from + 0.5);
   });
+  it('rzucona wcześniej broń leci i ląduje, zamiast zawisnąć w powietrzu', () => {
+    const { m } = planted();
+    const near = map.spots.map((s) => s.pos).filter((p) => p.distanceTo(m.bomb.pos) > 3).sort((a, b) => a.distanceTo(m.bomb.pos) - b.distanceTo(m.bomb.pos))[0];
+    m.dropGun(m.team('T')[0], freshGun('ak47'));
+    const [d] = m.drops;
+    d.pos.copy(near).setY(near.y + 0.1);
+    d.vel.set(0, 0, 0);
+    run(m, 4.7);
+    const from = d.pos.clone();
+    m.bomb.explodeAt = m.now;
+    run(m, 4);
+    expect(d.pos.distanceTo(from)).toBeGreaterThan(0.6);
+    expect(d.pos.y - map.groundAt(d.pos.x, d.pos.z)).toBeLessThan(0.25);
+    expect(d.resting).toBe(true);
+  });
+
   it('zabija z bliska, a dalej słabnie równo do zera', () => {
     expect(blastDamage(0)).toBeGreaterThan(200);
     expect(blastDamage(BLAST_LETHAL)).toBeCloseTo(100);

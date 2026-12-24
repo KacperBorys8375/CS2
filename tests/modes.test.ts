@@ -44,13 +44,13 @@ describe('przejmowanie botów', () => {
     expect(bot.yaw).toBeCloseTo(0.2);
     expect(bot.body.pos.distanceTo(from)).toBeGreaterThan(1);
 
-    // Fragi idą na konto gracza, a pieniądze zostają w kieszeni bota.
+    // Fragi i nagrody idą na konto gracza, nie bota.
     const kills = me.stats.kills;
-    const money = bot.money;
+    const money = me.money;
     hit(m, foe, bot);
     expect(me.stats.kills).toBe(kills + 1);
     expect(bot.stats.kills).toBe(0);
-    expect(bot.money).toBeGreaterThan(money);
+    expect(me.money).toBe(money + 300);
 
     // Po śmierci bota można wziąć następnego.
     hit(m, bot, m.team('T')[1]);

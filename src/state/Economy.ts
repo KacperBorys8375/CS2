@@ -197,12 +197,14 @@ export function refund(c: Combatant, id: ItemId): boolean {
   else {
     c.armor = r.armor;
     c.helmet = r.helmet;
+    // Hełm dokupiony do oddawanej kamizelki wraca razem z nią.
+    const h = id === 'kevlar' ? c.receipts.findIndex((x, k) => k >= i && x.id === 'helmet') : -1;
+    if (h >= 0) addMoney(c, c.receipts.splice(h, 1)[0].price);
   }
   addMoney(c, r.price);
   return true;
 }
 
-/** Realizuje zakup; zwraca broń, którą trzeba upuścić (zastąpioną), albo null. */
 /** Rzeczy, które można kupić dla kolegi: wszystko, co da się rzucić na ziemię. */
 export function giftable(id: ItemId): id is GunId | NadeId {
   return isGun(id) ? GUNS[id].slot !== 'taser' : isNade(id);
@@ -214,6 +216,7 @@ export function denyGift(c: Combatant, id: ItemId): string | null {
   return c.money < priceFor(c, id) ? 'Za mało pieniędzy' : null;
 }
 
+/** Realizuje zakup; zwraca broń, którą trzeba upuścić (zastąpioną), albo null. */
 export function purchase(c: Combatant, id: ItemId): { ok: boolean; replaced: GunState | null } {
   if (denyReason(c, id)) return { ok: false, replaced: null };
   const price = priceFor(c, id);

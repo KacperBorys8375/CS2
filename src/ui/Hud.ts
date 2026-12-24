@@ -564,18 +564,20 @@ export class Hud {
   private updateMoney(m: Match, c: Combatant | null): void {
     const own = c !== null && c === this.local;
     if (!c) return setText(this.money, '');
+    // W ciele bota nagrody i tak trafiają na własne konto gracza.
+    const { money } = own ? (c.pilot ?? c) : c;
     if (this.moneyOf !== c.id) this.lastMoney = -1;
     this.moneyOf = c.id;
-    if (own && this.lastMoney >= 0 && c.money !== this.lastMoney) {
-      const d = c.money - this.lastMoney;
+    if (own && this.lastMoney >= 0 && money !== this.lastMoney) {
+      const d = money - this.lastMoney;
       setText(this.moneyDelta, `${d > 0 ? '+' : '−'}$${Math.abs(d)}`);
       setClass(this.moneyDelta, 'down', d < 0);
       replay(this.moneyDelta, [
         { opacity: 0, transform: 'translateY(0.5em)' }, { opacity: 1, transform: 'none', offset: 0.1 }, { opacity: 1, transform: 'none', offset: 0.8 }, { opacity: 0, transform: 'none' },
       ], 2800);
     }
-    this.lastMoney = c.money;
-    setText(this.money, `$${c.money}`);
+    this.lastMoney = money;
+    setText(this.money, `$${money}`);
     const buy = own && m.canBuy(c);
     setClass(this.buyZone, 'on', buy);
     if (buy) {

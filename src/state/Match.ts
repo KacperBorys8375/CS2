@@ -81,6 +81,8 @@ export interface Drop {
   resting: boolean;
   owner: number;
   born: number;
+  /** Kiedy coś ją ostatnio pchnęło; po kilku sekundach i tak nieruchomieje. */
+  movedAt: number;
 }
 
 /** Tyle rzeczy można rozdać kolegom w jednej rundzie i z tak daleka rzucić im pod nogi. */
@@ -349,6 +351,7 @@ export class Match implements SimContext {
     const { introLeft } = this;
     this.phaseEnd -= introLeft;
     this.liveStart -= introLeft;
+    this.director.hurry(introLeft);
   }
 
   // --- rundy ---------------------------------------------------------------
@@ -668,7 +671,8 @@ export class Match implements SimContext {
   private scoreKill(victim: Combatant, attacker: Combatant | null, weapon: DamageInfo['weapon']): void {
     const { mode } = this;
     victim.respawnAt = this.now + mode.respawn;
-    if (this.phase === 'warmup') return;
+    // Jeden wybuch może zabić dwóch, a mecz kończy się tylko raz.
+    if (this.phase === 'warmup' || this.phase === 'matchEnd') return;
     if (!attacker || attacker === victim || attacker.team === victim.team) return;
     if (mode.id === 'deathmatch') {
       this.score[attacker.team]++;
@@ -722,7 +726,7 @@ export class Match implements SimContext {
     // Bot prowadzony przez gracza gra na jego konto.
     mvp = mvp?.pilot ?? mvp;
     if (mvp) mvp.stats.mvps++;
-    if (this.mode.waves) for (const c of this.team('CT')) this.pay(c, winner === 'CT' ? waveReward(this.round) : 0);
+    if (this.mode.waves) for (const c of this.team('CT')) addMoney(c, winner === 'CT' ? waveReward(this.round) : 0);
     else this.lossStreak = settleRound(this.combatants, winner, reason, this.wasPlanted, this.lossStreak, moneyRules(this.mode.id));
     this.lastEnd = { winner, reason, mvp };
     this.bus.emit('roundEnd', { winner, reason, mvp });
@@ -767,13 +771,15 @@ export class Match implements SimContext {
     this.startRound(swap);
   }
 
+  /** Nagroda dla zawodnika, a gdy jego ciałem kieruje gracz, dla tego gracza. */
   private pay(c: Combatant, amount: number): void {
-    addMoney(c, amount, moneyRules(this.mode.id).max);
+    addMoney(c.pilot ?? c, amount, moneyRules(this.mode.id).max);
   }
 
   private resetGearAll(money: number): void {
     this.lossStreak = { T: 1, CT: 1 };
-    for (const c of this.combatants) c.money = money;
+    const { max } = moneyRules(this.rules.id);
+    for (const c of this.combatants) c.money = Math.min(max, money);
   }
 
   // --- tick ----------------------------------------------------------------
@@ -989,7 +995,7 @@ export class Match implements SimContext {
     c.defusing = 0;
     this.bomb.state = 'defused';
     this.bomb.carrier = c;
-    c.stats.defuses++;
+    (c.pilot ?? c).stats.defuses++;
     this.pay(c, DEFUSE_REWARD);
     this.bus.emit('bombDefused', { who: c });
     this.endRound('CT', 'defuse');
@@ -1000,7 +1006,7 @@ export class Match implements SimContext {
     c.planting = 0;
     c.arms.c4 = false;
     switchTo(this, c, bestWeapon(c));
-    c.stats.plants++;
+    (c.pilot ?? c).stats.plants++;
     this.pay(c, PLANT_REWARD);
     const b = this.bomb;
     b.state = 'planted';
@@ -1100,6 +1106,7 @@ export class Match implements SimContext {
       v1.copy(d.pos).sub(this.bomb.pos).setY(0).normalize();
       d.vel.addScaledVector(v1, push).setY(d.vel.y + push * 0.45);
       d.resting = false;
+      d.movedAt = this.now;
     }
     for (const c of this.combatants) {
       if (!c.alive || this.blasted.has(c.id)) continue;
@@ -1222,6 +1229,7 @@ export class Match implements SimContext {
       resting: false,
       owner: c.id,
       born: this.now,
+      movedAt: this.now,
     };
     d.pos.y -= 0.4;
     this.drops.push(d);
@@ -1240,7 +1248,7 @@ export class Match implements SimContext {
         d.vel.addScaledVector(tr.normal, -1.25 * vn).multiplyScalar(0.6);
         if (tr.normal.y > 0.7 && d.vel.length() < 0.7) d.resting = true;
       }
-      if (this.now - d.born > 5) d.resting = true;
+      if (this.now - d.movedAt > 5) d.resting = true;
     }
     for (const c of this.combatants) {
       if (!c.alive || (this.mode.waves && c.team === 'T')) continue;
@@ -1437,13 +1445,16 @@ export class Match implements SimContext {
     victim.stats.deaths++;
     victim.planting = 0;
     victim.defusing = 0;
+    // Zasługi idą na konto człowieka, także gdy walczył ciałem bota.
+    const killer = attacker && (attacker.pilot ?? attacker);
     let assist: Combatant | null = null;
     for (const [id, dmg] of victim.damageFrom) {
-      if (dmg >= 41 && id !== attacker?.id) assist = this.combatants[id];
+      const c = this.combatants[id];
+      if (dmg >= 41 && (c.pilot ?? c) !== killer) assist = c.pilot ?? c;
     }
     // Kto oślepił ofiarę koledze, ma asystę, o ile nikt nie zasłużył na nią obrażeniami.
-    const by = victim.flashedBy;
-    const flashAssist = !assist && by !== null && attacker !== null && by !== attacker && by.team === attacker.team && by.team !== victim.team && blindness(victim, this.now) >= FLASH_ASSIST;
+    const by = victim.flashedBy && (victim.flashedBy.pilot ?? victim.flashedBy);
+    const flashAssist = !assist && by !== null && attacker !== null && by !== killer && by.team === attacker.team && by.team !== victim.team && blindness(victim, this.now) >= FLASH_ASSIST;
     if (flashAssist) assist = by;
     if (assist) assist.stats.assists++;
     if (attacker && attacker !== victim) {

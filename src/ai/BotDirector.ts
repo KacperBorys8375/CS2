@@ -253,6 +253,11 @@ export class BotDirector {
 
   // --- zdarzenia -----------------------------------------------------------------
 
+  /** Prezentację pominięto: zakupy planowane po niej też mają być wcześniej. */
+  hurry(sec: number): void {
+    for (const b of this.bots.values()) b.buyAt -= sec;
+  }
+
   onRoundStart(): void {
     const { match } = this;
     const rng = match.rng;

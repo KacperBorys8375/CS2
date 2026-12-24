@@ -362,7 +362,7 @@ export class NetMatch extends Match {
     for (const d of f.drops) {
       let o = this.dropPool.get(d.id);
       if (!o || o.item !== d.item) {
-        o = { id: d.id, item: d.item, gun: isGun(d.item) ? freshGun(d.item) : null, pos: new Vector3(), vel: new Vector3(), yaw: d.yaw, resting: true, owner: -1, born: 0 };
+        o = { id: d.id, item: d.item, gun: isGun(d.item) ? freshGun(d.item) : null, pos: new Vector3(), vel: new Vector3(), yaw: d.yaw, resting: true, owner: -1, born: 0, movedAt: 0 };
         this.dropPool.set(d.id, o);
       }
       if (o.gun) {

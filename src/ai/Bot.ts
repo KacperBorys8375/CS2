@@ -399,7 +399,7 @@ export class Bot {
     }
     const now = match.now;
     const here = gr.fireAt(c.body.pos, 0.1);
-    if (here && (here.owner === c || here.owner.team !== c.team)) {
+    if (here && (here.owner === c || here.owner.team !== c.team || match.teamFire)) {
       // Rozbrojenie kończymy w ogniu tylko wtedy, gdy starczy na to zdrowia.
       const left = c.defusing > 0 ? match.defuseTime(c) - c.defusing : c.planting > 0 ? match.plantTime(c) - c.planting : Infinity;
       if (left * FIRE_DPS < c.hp - 12) return;
@@ -1142,7 +1142,8 @@ export class Bot {
     }
     if (d.pos.distanceTo(c.body.pos) < 1.4) {
       this.turnTo(d.pos, dt, 1);
-      this.cmd.use = true;
+      // Zestaw podnosi się sam, a klawisz mógłby zabrać broń leżącą obok.
+      if (d.gun) this.cmd.use = true;
     } else this.turnTo(d.pos, dt, 0.6);
     this.moveTowards(d.pos, 1);
     return true;

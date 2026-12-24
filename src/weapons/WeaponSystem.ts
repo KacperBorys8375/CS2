@@ -417,6 +417,8 @@ function dropActive(ctx: SimContext, c: Combatant): void {
   for (const s of GUN_SLOTS) if (a[s] === g) a[s] = null;
   ctx.dropGun(c, g);
   a.active = 'knife';
+  // Gdy nóż już zostaje w ręku, `switchTo` niczego nie sprząta po wyrzuconej broni.
+  a.zoom = a.zoomResume = a.reloadStart = a.reloadEnd = a.burstLeft = 0;
   switchTo(ctx, c, bestWeapon(c));
   if (a.last === g.id) a.last = 'knife';
 }
