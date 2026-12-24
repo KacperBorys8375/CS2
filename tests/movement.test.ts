@@ -166,7 +166,7 @@ describe('ruch gracza', () => {
     expect(duck()).toBe(first);
   });
 
-  it('lądowanie na chwilę odbiera prędkość, a kolejny skok jest niższy', () => {
+  it('lądowanie nie zwalnia biegu, tylko na ćwierć sekundy obniża następny skok', () => {
     const w = arena();
     w.finalize();
     const m = new PlayerMovement(w);
@@ -184,11 +184,15 @@ describe('ruch gracza', () => {
     const first = hop();
     expect(first).toBeGreaterThan(1.38);
     expect(first).toBeLessThan(1.5);
-    expect(hop()).toBeLessThan(first * 0.85);
-    run(m, b, cmd({ forward: 1 }), 6);
-    expect(Math.hypot(b.vel.x, b.vel.z)).toBeLessThan(RUN * 0.9);
-    run(m, b, cmd({ forward: 1 }), 64);
-    expect(Math.hypot(b.vel.x, b.vel.z)).toBeCloseTo(RUN, 1);
+    expect(b.stamina).toBeCloseTo(0.145, 1);
+    // Prędkość startu mniejsza o 14% daje skok niższy o ok. jedną czwartą.
+    const second = hop();
+    expect(second).toBeLessThan(first * 0.8);
+    expect(second).toBeGreaterThan(first * 0.68);
+    m.step(b, cmd({ forward: 1 }), RUN, DT);
+    expect(Math.hypot(b.vel.x, b.vel.z)).toBeGreaterThan(RUN * 0.97);
+    run(m, b, cmd({ forward: 1 }), Math.ceil(0.25 / DT));
+    expect(hop()).toBeCloseTo(first, 1);
   });
 
   it.each(MAP_IDS)('fuzz: losowe bieganie i skakanie po mapie %s nigdy nie przenika geometrii', (id) => {

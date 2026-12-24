@@ -29,8 +29,10 @@ const DUCK_PENALTY = 2;
 const DUCK_REGEN = 3;
 /** Kuca się nieco wolniej, niż wstaje. */
 const DUCK_DOWN = 0.8;
-/** Zmęczenie: koszt skoku, koszt lądowania na każdy m/s upadku, regeneracja na sekundę. */
-const STAMINA_JUMP = 0.24;
+/**
+ * Zasada z CS2 od stycznia 2026: lądowanie nie zwalnia biegu, tylko obniża następny skok. Strata zależy od prędkości upadku (na każdy m/s)
+ * i znika w tempie na sekundę, więc po zwykłym skoku trwa ok. ćwierć sekundy.
+ */
 const STAMINA_LAND = 0.0197;
 const STAMINA_MAX = 0.8;
 const STAMINA_REGEN = 0.6;
@@ -126,7 +128,6 @@ export class PlayerMovement {
     if (cmd.jump && !body.jumpHeld && body.onGround) {
       body.vel.y = JUMP_SPEED * (1 - body.stamina);
       body.onGround = false;
-      body.stamina = Math.min(STAMINA_MAX, body.stamina + STAMINA_JUMP);
       const cap = maxSpeed * 1.1;
       const sp = Math.hypot(body.vel.x, body.vel.z);
       if (sp > cap) {
@@ -140,10 +141,7 @@ export class PlayerMovement {
     if (body.onGround) this.friction(body, dt);
 
     let speed = maxSpeed * body.velModifier;
-    if (body.onGround) {
-      speed *= Math.min(cmd.walk ? WALK_FACTOR : 1, 1 + (CROUCH_FACTOR - 1) * body.duck);
-      speed *= (1 - body.stamina) ** 2;
-    }
+    if (body.onGround) speed *= Math.min(cmd.walk ? WALK_FACTOR : 1, 1 + (CROUCH_FACTOR - 1) * body.duck);
 
     const sin = Math.sin(cmd.yaw);
     const cos = Math.cos(cmd.yaw);
