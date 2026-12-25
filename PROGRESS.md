@@ -4,6 +4,7 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Pięć sposobów oglądania broni.** Karabin, pistolet maszynowy, strzelba, snajperka i karabin maszynowy mają własny układ ruchu; dotąd cała broń długa miała jeden.
 - **Widok zza pleców.** Oglądając kolegę po śmierci, klawisz kucania przełącza kamerę za jego plecy, a mysz obraca widok.
 - **Przeciwnik jest jak ściana.** Nie da się go już przepychać ani przez niego przejść. Koledzy dalej ustępują z drogi.
 - **Drużynę widać i słychać.** Znacznik kolegi za ścianą ma stałą wielkość na ekranie, a przy rzucie granatem kolega woła „Flash!” albo „Rzucam dym!”.
@@ -11,7 +12,7 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 - **Dźwięk omija przeszkody.** Zza rogu i zza skrzyni słychać wyraźniej niż przez gruby mur, a pogłos na progu budynku zmienia się płynnie.
 - **Reakcja na trafienie.** Bez kamizelki albo hełmu trafienie podrywa celownik, a postać ugina się zależnie od tego, skąd i w co dostała.
 - **Boty wychodzą z ognia** także za róg i nie podskakują już w miejscu przy ścianie.
-- **Równy balans.** Doświadczeni obrońcy nie oddają bombsite'u bez potrzeby. Na Piaskowcu i Medynie T wygrywają 45–57% rund na każdym z czterech poziomów (wcześniej do 65%).
+- **Równy balans.** Doświadczeni obrońcy nie oddają bombsite'u bez potrzeby. Na Piaskowcu i Medynie T wygrywają 44–57% rund na każdym z czterech poziomów (wcześniej do 65%), a w 96 meczach próbnych boty zacięły się dwa razy.
 - **Własne klawisze.** Każda czynność ma klawisz główny i zapasowy, także na bocznych przyciskach myszy i kółku. Kucanie i chód mogą działać na przełącznik, a podpowiedzi w grze pokazują aktualny klawisz.
 - **Hitboxy zgodne z sylwetką.** Kule trafiają w ręce, rozstawione nogi i krok w biegu, bo model i hitboxy liczą się z tego samego chodu (`state/Gait.ts`). Z boku poza hitboxem zostaje 7–12% sylwetki zamiast 42–50%.
 - **Pewny strzał.** Klik tuż przed gotowością broni nie przepada, naboje wpadają w chwili wpięcia magazynka, pusta broń ładuje się sama po puszczeniu spustu, a kula leci dokładnie tam, gdzie celownik.
@@ -89,7 +90,7 @@ Odczucia i interfejs:
 - [x] F3 i F4 działają tylko przy otwartym sklepie, brak „oddaj wszystko”.
 - [x] Po śmierci nie ma widoku zza pleców kolegi.
 - [ ] Przeładowujący przeciwnik ma w broni magazynek, który już leży na ziemi.
-- [ ] Jedno oglądanie broni dla prawie całego arsenału.
+- [x] Jedno oglądanie broni dla prawie całego arsenału.
 
 Pomysły na później: celownik obserwowanego gracza, statystyki granatów w tabeli, powidok po flashu, ping i czas klatki obok FPS, zapis całego meczu do obejrzenia, wyciszanie i wyrzucanie z pokoju, krótsze cofanie w sieci (dziś 0,4 s, więc przy wysokim pingu można zginąć za ścianą).
 

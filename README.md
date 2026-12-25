@@ -42,6 +42,8 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 | Wyścig zbrojeń | Każdy frag daje następną broń, wygrywa zabójstwo nożem |
 | Strzelnica | Nieskończona amunicja, ślady serii, tor lotu granatów, gotowe rzuty |
 
+**Mapy:** Medyna (trzy linie: rampa i pałac na A, mid z oknem, apartamenty na B), Piaskowiec (long, mid, tunele) i mała Arena z jednym bombsite'em.
+
 **Przejmowanie botów:** po śmierci oglądasz kolegów. Klawisz kucania przełącza widok zza pleców, a E przejmuje oglądanego bota do końca rundy; zabójstwa idą na Twoje konto.
 
 **Rozkazy:** klawisz Z otwiera listę (za mną, atak na A lub B, trzymać pozycję, rozejść się, rzuć broń), a środkowy przycisk myszy pokazuje drużynie miejsce.
