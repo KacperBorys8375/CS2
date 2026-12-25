@@ -30,7 +30,7 @@ try {
     if (process.env.E2E_SHOTS) await browser.shot(join(process.env.E2E_SHOTS, `${name}.jpg`), 80);
   };
 
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('strefa13.settings'))localStorage.setItem('strefa13.settings',JSON.stringify({quality:'${quality}',fullscreen:false,team:'CT'}));(()=>{const o=Element.prototype.requestPointerLock;window.__lock=[];Element.prototype.requestPointerLock=function(a){const p=o.call(this,a);const t=performance.now();p?.then?.(()=>__lock.push('ok '+Math.round(performance.now()-t)),e=>__lock.push(e.name+': '+e.message));return p}})();` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(!localStorage.getItem('strefa13.settings'))localStorage.setItem('strefa13.settings',JSON.stringify({quality:'${quality}',fullscreen:false,team:'CT',map:'${process.env.E2E_MAP ?? 'piaskowiec'}'}));(()=>{const o=Element.prototype.requestPointerLock;window.__lock=[];Element.prototype.requestPointerLock=function(a){const p=o.call(this,a);const t=performance.now();p?.then?.(()=>__lock.push('ok '+Math.round(performance.now()-t)),e=>__lock.push(e.name+': '+e.message));return p}})();` });
   const t0 = Date.now();
   await send('Page.navigate', { url });
   check('menu wczytane', await until(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Graj')&&!document.querySelector('.loading:not(.out)')`, 30000), `${((Date.now() - t0) / 1000).toFixed(1)} s`);
@@ -76,7 +76,8 @@ try {
     await js(`(()=>{const h=game.match.human;h.arms.primary={...h.arms.primary,id:h.team==='CT'?'ak47':'m4a4'}})()`);
     await tap('KeyB', 'b');
     await sleep(300);
-    check('sklep z bronią przeciwnika w ręku', /AK-47|M4A4/.test(await js(`document.querySelector('.buy.on .d-head b')?.textContent??''`)));
+    const held = await js(`[document.querySelector('.buy.on .d-head b')?.textContent,!!document.querySelector('.buy.on'),game.match.phase,game.match.timeLeft?.toFixed(1),game.match.human.arms.active,game.match.human.arms.primary?.id].join(' | ')`);
+    check('sklep z bronią przeciwnika w ręku', /^(AK-47|M4A4)/.test(held), held);
   }
   await tap('KeyB', 'b');
 
