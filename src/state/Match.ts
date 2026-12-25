@@ -925,7 +925,7 @@ export class Match implements SimContext {
     }
   }
 
-  /** Miękkie rozpychanie postaci — nikt nie blokuje się na koledze w przejściu. */
+  /** Koledzy rozsuwają się miękko, więc nikt nie blokuje się w przejściu. Przeciwnik jest jak ściana: zatrzymuje się na nim ten, kto idzie. */
   private separate(): void {
     const list = this.combatants;
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) this.pushApart(list[i], list[j], true);
@@ -945,6 +945,25 @@ export class Match implements SimContext {
     } else {
       dx /= d;
       dz /= d;
+    }
+    if (p.team !== q.team) {
+      const { vel } = p.body;
+      const { vel: other } = q.body;
+      const mine = Math.max(0, vel.x * dx + vel.z * dz);
+      const theirs = Math.max(0, -other.x * dx - other.z * dz);
+      const share = mine + theirs > 0.3 ? mine / (mine + theirs) : 0.5;
+      const back = Math.min(0.12, min - d);
+      if (share > 0) {
+        this.movement.nudge(p.body, -dx * back * share, -dz * back * share);
+        vel.x -= dx * mine;
+        vel.z -= dz * mine;
+      }
+      if (both && share < 1) {
+        this.movement.nudge(q.body, dx * back * (1 - share), dz * back * (1 - share));
+        other.x += dx * theirs;
+        other.z += dz * theirs;
+      }
+      return;
     }
     const push = Math.min(0.05, (min - d) * 0.5);
     this.movement.nudge(p.body, -dx * push, -dz * push);
