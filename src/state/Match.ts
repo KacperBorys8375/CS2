@@ -267,6 +267,8 @@ export class Match implements SimContext {
     bot.pilot = own;
     // Spust trzymany w chwili przejęcia nie może od razu wystrzelić.
     bot.arms.triggerHeld = bot.arms.trigger2Held = true;
+    // Bot mógł właśnie wyjąć zawleczkę, a człowiek jej nie trzyma: granat wraca do ręki.
+    bot.arms.nadeState = 0;
     this.director.release(bot);
     this.bus.emit('takeOver', { who: own, bot });
   }

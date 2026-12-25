@@ -72,6 +72,8 @@ describe('rozkazy gracza', () => {
     const still = team.filter((c) => c.alive && m.director.bots.get(c.id)!.order.kind === 'follow');
     for (const c of still) expect(m.director.bots.get(c.id)!.busy, c.name).toBe(true);
     expect(still.length).toBeLessThan(team.length);
+    // Wymiana z pistoletu przez całą mapę mogłaby trwać długo: rywale znikają z oczu.
+    m.team('T').forEach((c, k) => place(c, 10 + k, 90));
     run(m, 6);
     for (const c of team) if (c.alive) expect(m.director.bots.get(c.id)!.order.kind, c.name).not.toBe('follow');
   });

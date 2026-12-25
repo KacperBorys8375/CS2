@@ -1,7 +1,7 @@
 /** Szukanie kąta rzutu granatem: próbne loty liczone po kilka na tick, żeby jeden rzut nie zatrzymywał gry. */
 import { Vector3 } from 'three';
 import { yawTo } from '../engine/math';
-import type { CollisionWorld } from '../physics/CollisionWorld';
+import { SOLID_SIGHT, type CollisionWorld } from '../physics/CollisionWorld';
 import { U } from '../physics/PlayerMovement';
 import { NADE_GRAVITY, predictThrow } from '../weapons/Grenades';
 import { NADES, type NadeId } from '../weapons/WeaponDefs';
@@ -14,17 +14,35 @@ export interface NadeThrow {
 }
 
 const POWERS = [1, 0.5, 0];
+/** Gdy na wprost się nie da, próbuje w bok: odbicie od ściany albo lot tuż obok przeszkody. */
+const SIDES = [0.1, -0.1, 0.22, -0.22];
 /** Próbnych lotów na tick. */
-const PER_TICK = 2;
+const PER_TICK = 3;
 const at = new Vector3();
+const head = new Vector3();
+
+/** O ile rzut, który kończy się w `end`, mija się z celem; mniej znaczy lepiej, a powyżej ok. 2,5 nie warto. */
+export function nadeMiss(world: CollisionWorld, kind: NadeId, end: Vector3, to: Vector3, eye: Vector3): number {
+  const side = Math.hypot(end.x - to.x, end.z - to.z);
+  if (kind !== 'flash') return side + Math.abs(end.y - to.y) * 0.6;
+  // Flash ma błysnąć na oczach tego, kto stoi u celu, a najlepiej poza widokiem rzucającego.
+  head.set(to.x, to.y + 1.5, to.z);
+  if (!world.clear(end, head, SOLID_SIGHT)) return side + 1.2;
+  return Math.max(0, end.distanceTo(head) - 6) * 0.5 + (world.clear(end, eye, SOLID_SIGHT) ? 0.6 : 0);
+}
+
+/** Jak długo leci granat, zanim zadziała. */
+export const nadeTime = (kind: NadeId): number => (kind === 'smoke' || kind === 'decoy' ? 4 : NADES[kind].fuse);
 
 export class NadeAim {
-  private readonly tries: { pitch: number; power: number; miss: number }[] = [];
+  private readonly tries: { pitch: number; power: number; side: number; miss: number }[] = [];
   private readonly from = new Vector3();
   private readonly to = new Vector3();
   private i = 0;
   private best = 0;
   private pick = -1;
+  /** Ile prób leci prosto na cel. */
+  private straight = 0;
   private yaw = 0;
   kind: NadeId = 'he';
 
@@ -48,30 +66,32 @@ export class NadeAim {
         const flight = (vy + Math.sqrt(vy * vy + 2 * NADE_GRAVITY * drop)) / NADE_GRAVITY;
         const reach = v * Math.cos(up) * flight * (kind === 'molotov' ? 1 : 1.2);
         if (reach < dist * 0.6) continue;
-        this.tries.push({ pitch, power, miss: Math.abs(reach - dist) });
+        this.tries.push({ pitch, power, side: 0, miss: Math.abs(reach - dist) });
       }
     }
     this.tries.sort((a, b) => a.miss - b.miss);
-    // Reszta to odbicia od ścian; sprawdzamy tylko najbliższe trafienia.
+    // Dalsze lądują daleko od celu; sprawdzamy tylko najbliższe trafienia.
     this.tries.length = Math.min(this.tries.length, 28);
+    this.straight = this.tries.length;
+    for (const side of SIDES) for (let i = 0; i < Math.min(this.straight, 14); i++) this.tries.push({ ...this.tries[i], side });
   }
 
   /** `null` = jeszcze szuka, `false` = nie da się dorzucić. */
   step(world: CollisionWorld): NadeThrow | false | null {
     const { kind, to } = this;
-    const time = kind === 'smoke' || kind === 'decoy' ? 4 : NADES[kind].fuse;
+    const time = nadeTime(kind);
     for (let n = 0; n < PER_TICK && this.i < this.tries.length; n++, this.i++) {
       const s = this.tries[this.i];
-      predictThrow(world, this.from, this.yaw, s.pitch, s.power, time, at, kind === 'molotov');
-      const miss = Math.hypot(at.x - to.x, at.z - to.z) + Math.abs(at.y - to.y) * (kind === 'flash' ? 0.1 : 0.6);
+      predictThrow(world, this.from, this.yaw + s.side, s.pitch, s.power, time, at, kind === 'molotov');
+      const miss = nadeMiss(world, kind, at, to, this.from);
       if (miss < this.best) {
         this.best = miss;
         this.pick = this.i;
       }
     }
-    if (this.i < this.tries.length && this.best > 0.9) return null;
+    if (this.best > 0.9 && this.i < (this.pick < 0 ? this.tries.length : this.straight)) return null;
     if (this.pick < 0) return false;
-    const { pitch, power } = this.tries[this.pick];
-    return { kind, yaw: this.yaw, pitch, power };
+    const { pitch, power, side } = this.tries[this.pick];
+    return { kind, yaw: this.yaw + side, pitch, power };
   }
 }

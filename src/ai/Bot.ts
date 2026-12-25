@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import { DEG, clamp, dirFromAngles, wrapAngle, yawTo } from '../engine/math';
 import { SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
-import { HULL_RADIUS } from '../physics/PlayerMovement';
+import { EYE_BELOW_TOP, HULL_RADIUS, STAND_HEIGHT } from '../physics/PlayerMovement';
 import { activeGun, blindness, createCmd, eyePos, type Combatant, type UserCmd } from '../state/Combatant';
 import type { Match } from '../state/Match';
 import type { SiteId, Spot } from '../map/MapData';
@@ -16,7 +16,7 @@ import { gunWorth, rollTaste, type BuyTaste } from './BotBuy';
 import { findCover } from './Cover';
 import { DIFFICULTIES, mixDifficulty, type DifficultyDef } from './Difficulty';
 import { ALLY_BONUS } from '../state/Waves';
-import { NadeAim, type NadeThrow } from './NadeAim';
+import { NadeAim, nadeMiss, nadeTime, type NadeThrow } from './NadeAim';
 import { Trigger, bestRange, maxRange, runRange } from './Trigger';
 
 export type Order =
@@ -38,14 +38,23 @@ interface Contact {
   sure: boolean;
 }
 
-interface NadeTask extends NadeThrow {
+/** Co i dokąd rzucić; `fail` oddaje miejsce następnym, gdy rzut nie dojdzie do skutku. */
+interface NadePlan {
+  kind: NadeId;
+  to: Vector3;
+  fail: (() => void) | null;
+  /** Ile razy szukał już kąta od nowa. */
+  tries: number;
+}
+
+interface NadeTask extends NadeThrow, NadePlan {
   stage: 0 | 1 | 2;
   until: number;
 }
 
 interface Hide {
   pos: Vector3;
-  why: 'reload' | 'hurt' | 'bolt';
+  why: 'reload' | 'hurt' | 'bolt' | 'nade';
   /** Kiedy najwcześniej wychyli się z powrotem i kiedy porzuca pomysł. */
   leaveAt: number;
   giveUp: number;
@@ -133,7 +142,10 @@ export class Bot {
 
   private readonly nadeAim = new NadeAim();
   private searching = false;
-  private nadeFail: (() => void) | null = null;
+  /** Rzut, do którego szuka kąta. */
+  private plan: NadePlan | null = null;
+  /** Rzut, który czeka, aż bot schowa się za rogiem. */
+  private later: NadePlan | null = null;
   private nade: NadeTask | null = null;
   private nadeCooldown = 0;
   private flashId = -1;
@@ -200,7 +212,7 @@ export class Bot {
     this.preAimUntil = 0;
     this.swingUntil = 0;
     this.searching = false;
-    this.nadeFail = null;
+    this.plan = this.later = null;
     this.nade = null;
     this.nadeCooldown = 0;
     this.turnUntil = 0;
@@ -252,6 +264,8 @@ export class Bot {
   hurt(from: Vector3): void {
     const { match, c } = this;
     this.hurtAt = match.now;
+    // Pod ogniem nie ma czasu na celowanie granatem.
+    this.dropNade();
     if (this.target) return;
     this.hear(from, true, 1.2);
     // Na otwartym terenie, bez widocznego wroga: najpierw za osłonę.
@@ -318,6 +332,10 @@ export class Bot {
       this.aim.rest();
     }
     if (this.searching) this.findThrow();
+    if (this.later && this.hide?.why !== 'nade') {
+      this.later.fail?.();
+      this.later = null;
+    }
     if (blindness(c, now) > 0.45) {
       this.actBlind(dt);
       this.dodgeFire();
@@ -335,7 +353,7 @@ export class Bot {
     } else if (this.nade && this.nade.stage > 0) this.actNade(dt);
     else if (this.hide && !this.cornered(seeing)) this.actHide(dt, seeing);
     else if (seeing) {
-      this.nade = null;
+      this.dropNade();
       this.searching = false;
       this.fight(dt);
     } else if (this.nade || this.searching) this.actNade(dt);
@@ -412,7 +430,7 @@ export class Bot {
       cmd.crouch = false;
       cmd.walk = false;
       this.applyWish(this.fleeTo.x - c.body.pos.x, this.fleeTo.z - c.body.pos.z, 1);
-      if (this.nade && this.nade.stage === 0) this.nade = null;
+      this.dropNade();
       return;
     }
     if (here || (!cmd.forward && !cmd.side)) return;
@@ -613,18 +631,19 @@ export class Bot {
     this.strafeUntil = 0;
   }
 
-  /** Nadlatuje flash: kto go zauważy, odwraca się. O własnych zwykle wiadomo. */
+  /** Nadlatuje flash: kto go zauważy, odwraca się. O własnym wiadomo zawsze, o rzucanym przez kolegę zwykle. */
   private watchFlash(): void {
     const { match, c, diff } = this;
     for (const p of match.grenades.projectiles) {
       if (p.kind !== 'flash' || p.id <= this.flashId) continue;
       const left = p.born + NADES.flash.fuse - match.now;
-      if (left > 0.75 || p.pos.distanceToSquared(c.body.pos) > 400) continue;
+      const ours = p.owner.team === c.team;
+      if (left > (ours ? 0.95 : 0.75) || p.pos.distanceToSquared(c.body.pos) > 625) continue;
       const yaw = yawTo(p.pos.x - eye.x, p.pos.z - eye.z);
       if (Math.abs(wrapAngle(yaw - this.cmd.yaw)) > 1.5 || !match.world.clear(eye, p.pos, SOLID_SIGHT)) continue;
       this.flashId = p.id;
       if (c.planting > 0 || c.defusing > 0) return;
-      if (!match.rng.chance(p.owner.team === c.team ? 0.4 + 0.6 * diff.dodge : diff.dodge)) return;
+      if (p.owner !== c && !match.rng.chance(ours ? 0.7 + 0.3 * diff.dodge : diff.dodge)) return;
       this.turnUntil = match.now + left + 0.06;
       this.turnYaw = yaw + Math.PI * (match.rng.chance(0.5) ? 0.8 : -0.8);
       this.strafeDir = match.rng.chance(0.5) ? 1 : -1;
@@ -656,7 +675,7 @@ export class Bot {
     else if (!start && a.taser && a.taser.ammo > 0 && !a.primary && near && this.arrived) {
       // Zasadzka z paralizatorem za rogiem.
       if (a.active !== 'zeus') cmd.select = 'knife';
-    } else if (!start && a.active !== best && !isNade(a.active) && a.active !== 'c4') cmd.select = best === a.primary?.id ? 'primary' : best === a.secondary?.id ? 'secondary' : null;
+    } else if (!start && a.active !== best && a.active !== 'c4' && !(isNade(a.active) && (a.nadeState !== 0 || now - a.nadeThrownAt < 0.5))) cmd.select = best === a.primary?.id ? 'primary' : best === a.secondary?.id ? 'secondary' : null;
     // Luneta w biegu tylko spowalnia.
     if (a.zoom > 0 && !this.arrived && !cmd.select) this.trigger.setup(cmd, Infinity, now);
     if (match.drops.length) this.scavenge(age);
@@ -699,7 +718,7 @@ export class Bot {
     const pos = new Vector3();
     if (!findCover(match, c.body.pos, from, why === 'bolt' ? 2.1 : why === 'hurt' ? 6.1 : 4.5, pos)) return false;
     const r = match.rng;
-    const rest = why === 'bolt' ? r.range(0.3, 0.8) : why === 'hurt' ? r.range(0.8, 2.6) * (1.3 - 0.6 * this.nerve) : r.range(0.05, 0.4);
+    const rest = why === 'nade' ? 0 : why === 'bolt' ? r.range(0.3, 0.8) : why === 'hurt' ? r.range(0.8, 2.6) * (1.3 - 0.6 * this.nerve) : r.range(0.05, 0.4);
     this.hide = { pos, why, leaveAt: now + 0.5 + rest, giveUp: now + 6.5, there: false };
     return true;
   }
@@ -737,6 +756,13 @@ export class Bot {
     else {
       h.there = true;
       this.brake();
+    }
+    if (h.why === 'nade' && h.there) {
+      this.hide = null;
+      this.hideAt = now + 1.8;
+      if (this.later) this.seek(this.later);
+      this.later = null;
+      return;
     }
     if (now > h.giveUp || (h.there && now > h.leaveAt && c.arms.reloadEnd === 0 && (!g || g.ammo > 0))) {
       // Wychylenie: celownik czeka już tam, gdzie był wróg.
@@ -927,7 +953,7 @@ export class Bot {
 
   private actBlind(dt: number): void {
     const { match, c, cmd } = this;
-    this.nade = this.nade && this.nade.stage > 0 ? this.nade : null;
+    this.dropNade();
     this.searching = false;
     // Oślepiony: cofa się i czasem strzela na pamięć.
     if (this.contact && match.now - this.contact.time < 1.2 && c.id % 3 !== 0) {
@@ -949,7 +975,29 @@ export class Bot {
   // --- granaty -------------------------------------------------------------------
 
   canNade(kind: NadeId): boolean {
-    return !this.nade && !this.searching && !this.target && this.match.now > this.nadeCooldown && this.c.arms.nades[kind] > 0 && this.c.body.onGround;
+    const { c, order: o } = this;
+    if (c.planting > 0 || c.defusing > 0 || (o.kind === 'plant' && o.pos.distanceToSquared(c.body.pos) < 9)) return false;
+    return !this.nade && !this.searching && !this.later && !this.target && this.match.now > this.nadeCooldown && c.arms.nades[kind] > 0 && c.body.onGround;
+  }
+
+  /** Rezygnuje z rzutu, jeśli zawleczka jeszcze siedzi. */
+  private dropNade(): void {
+    if (!this.nade || this.nade.stage > 0) return;
+    this.nade.fail?.();
+    this.nade = null;
+  }
+
+  /** Czy flash w tym miejscu oślepiłby gracza albo kilku kolegów. */
+  private wouldBlindMates(to: Vector3): boolean {
+    const { match, c } = this;
+    let bots = 0;
+    for (const m of match.combatants) {
+      if (m === c || m.team !== c.team || !m.alive || m.body.pos.distanceToSquared(to) > 900) continue;
+      const yaw = yawTo(to.x - m.body.pos.x, to.z - m.body.pos.z);
+      if (Math.abs(wrapAngle(yaw - m.yaw)) > 1.1 || !match.world.clear(eyePos(m, eBuf), w.set(to.x, to.y + 1.5, to.z), SOLID_SIGHT)) continue;
+      if (m.human || ++bots >= 2) return true;
+    }
+    return false;
   }
 
   /** Zaczyna szukać kąta rzutu; `true` = szuka, a wynik przyjdzie po kilku tickach (`fail`, gdy się nie da). */
@@ -961,20 +1009,49 @@ export class Bot {
     if (to.distanceToSquared(c.body.pos) > 36 * 36) return false;
     // Ani pod nogi kolegów, gdy ogień rani też swoich.
     if (match.teamFire && (kind === 'molotov' || kind === 'he') && match.combatants.some((m) => m.team === c.team && m.alive && m.body.pos.distanceToSquared(to) < 20)) return false;
-    this.nadeAim.begin(kind, eyePos(c, eBuf), to);
-    this.nadeFail = fail;
-    this.searching = true;
-    this.nadeCooldown = match.now + 4;
+    if (kind === 'flash' && this.wouldBlindMates(to)) return false;
+    const plan: NadePlan = { kind, to: to.clone(), fail, tries: 0 };
+    const ct = this.contact;
+    if (ct && match.now - ct.time < 3) {
+      // Nie na oczach wroga: najpierw za róg, a rzut dopiero stamtąd.
+      w.set(ct.pos.x, ct.pos.y + 1.45, ct.pos.z);
+      eyePos(c, eBuf);
+      if (match.world.clear(eBuf, w, SOLID_SIGHT) && !match.grenades.smokeBlocks(eBuf, w)) {
+        this.nadeCooldown = match.now + 1.2;
+        if (this.hide || match.now < this.hideAt || !this.takeCover('nade', ct.pos)) return false;
+        this.later = plan;
+        return true;
+      }
+    }
+    this.seek(plan);
     return true;
+  }
+
+  /** Kąt liczymy dla postawy stojącej: do rzutu bot i tak wstaje. */
+  private seek(plan: NadePlan): void {
+    const { pos } = this.c.body;
+    this.nadeAim.begin(plan.kind, eBuf.set(pos.x, pos.y + STAND_HEIGHT - EYE_BELOW_TOP, pos.z), plan.to);
+    this.plan = plan;
+    this.searching = true;
+    this.nadeCooldown = this.match.now + 4;
   }
 
   private findThrow(): void {
     const r = this.nadeAim.step(this.match.world);
     if (r === null) return;
     this.searching = false;
-    if (r) this.nade = { ...r, stage: 0, until: this.match.now + 3.5 };
-    else this.nadeFail?.();
-    this.nadeFail = null;
+    const plan = this.plan!;
+    if (r) this.nade = { ...plan, ...r, stage: 0, until: this.match.now + 3.5 };
+    else plan.fail?.();
+    this.plan = null;
+  }
+
+  /** Ostatnie spojrzenie przed wyjęciem zawleczki: czy stąd, gdzie naprawdę stoi, granat doleci. */
+  private flies(n: NadeTask): boolean {
+    const { world } = this.match;
+    eyePos(this.c, eBuf);
+    predictThrow(world, eBuf, n.yaw, n.pitch, n.power, nadeTime(n.kind), v, n.kind === 'molotov');
+    return nadeMiss(world, n.kind, v, n.to, eBuf) < 2.8;
   }
 
   private actNade(dt: number): void {
@@ -983,6 +1060,7 @@ export class Bot {
     const n = this.nade;
     if (!n) return;
     if (match.now > n.until) {
+      this.dropNade();
       this.nade = null;
       return;
     }
@@ -993,7 +1071,12 @@ export class Bot {
         cmd.select = n.kind;
         return;
       }
-      if (match.now >= c.arms.readyAt && off < 2.5 * DEG && speed < 0.4) n.stage = 1;
+      if (match.now < c.arms.readyAt || off > 2.5 * DEG || speed > 0.1 || c.body.duck > 0.01) return;
+      if (this.flies(n)) n.stage = 1;
+      else if (n.tries < 2) {
+        this.nade = null;
+        this.seek({ kind: n.kind, to: n.to, fail: n.fail, tries: n.tries + 1 });
+      } else this.dropNade();
       return;
     }
     if (n.stage === 1) {
@@ -1012,9 +1095,9 @@ export class Bot {
   /** Rzut z `Lineup`: na miejscu sprawdza, czy naprawdę doleci, a jak nie — szuka własnego kąta. */
   private lineupThrow(o: Extract<Order, { kind: 'lineup' }>): void {
     const { nade } = o;
-    const time = nade.kind === 'smoke' ? 4 : NADES[nade.kind].fuse;
-    predictThrow(this.match.world, eyePos(this.c, eBuf), nade.yaw, nade.pitch, nade.power, time, v, nade.kind === 'molotov');
-    if (Math.hypot(v.x - o.to.x, v.z - o.to.z) < 2.5) this.nade = { ...nade, stage: 0, until: this.match.now + 4 };
+    const { pos } = this.c.body;
+    predictThrow(this.match.world, eBuf.set(pos.x, pos.y + STAND_HEIGHT - EYE_BELOW_TOP, pos.z), nade.yaw, nade.pitch, nade.power, nadeTime(nade.kind), v, nade.kind === 'molotov');
+    if (Math.hypot(v.x - o.to.x, v.z - o.to.z) < 2.5) this.nade = { ...nade, to: o.to.clone(), fail: null, tries: 0, stage: 0, until: this.match.now + 4 };
     else this.throwAt(nade.kind, o.to);
   }
 
@@ -1321,9 +1404,26 @@ export class Bot {
       }
       this.lookAt.x += match.rng.range(-0.25, 0.25);
       this.lookAt.z += match.rng.range(-0.25, 0.25);
+      if (!ct || now - ct.time >= 5) this.avoidWall();
       this.hasLook = true;
     }
     if (this.hasLook) this.turnTo(this.lookAt, dt, 0.7);
+  }
+
+  /** Punkt za ścianą tuż przed nosem niczego nie pilnuje: lepiej patrzeć tam, gdzie w tę stronę widać najdalej. */
+  private avoidWall(): void {
+    const { world } = this.match;
+    const yaw = yawTo(this.lookAt.x - eye.x, this.lookAt.z - eye.z);
+    if (world.raycast(eye, this.lookAt, SOLID_SIGHT, trace).fraction >= 1 || trace.end.distanceToSquared(eye) > 16) return;
+    let far = 0;
+    for (let i = -4; i <= 4; i++) {
+      dirFromAngles(yaw + i * 0.3, 0, v);
+      w.copy(eye).addScaledVector(v, 30);
+      const f = world.raycast(eye, w, SOLID_SIGHT, trace).fraction * (1 - 0.06 * Math.abs(i));
+      if (f <= far) continue;
+      far = f;
+      this.lookAt.copy(trace.end);
+    }
   }
 
   // --- ruch ------------------------------------------------------------------------------

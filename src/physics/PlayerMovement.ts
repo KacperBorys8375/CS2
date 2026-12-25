@@ -9,7 +9,7 @@ export const U = 0.0254;
 export const HULL_RADIUS = 0.38;
 export const STAND_HEIGHT = 1.83;
 export const CROUCH_HEIGHT = 1.37;
-const EYE_BELOW_TOP = 0.2;
+export const EYE_BELOW_TOP = 0.2;
 export const STEP_HEIGHT = 0.46;
 
 export const GRAVITY = 800 * U;

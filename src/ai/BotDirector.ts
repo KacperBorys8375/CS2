@@ -1,6 +1,7 @@
 /** Taktyka drużynowa: strategie T, obrona i rotacje CT, retake, post-plant oraz obieg informacji. */
 import { Vector3 } from 'three';
 import type { Combatant, UserCmd } from '../state/Combatant';
+import { BLAST_REACH } from '../state/Blast';
 import { createCmd } from '../state/Combatant';
 import type { Match } from '../state/Match';
 import type { RadioOrder } from '../state/Radio';
@@ -22,6 +23,8 @@ const v = new Vector3();
 const e1 = new Vector3();
 /** Odbicie bombsite’u zaczyna się wspólnie z tej odległości (metry trasy do bomby). */
 const GATHER = 15;
+/** Zwykły bieg z karabinem w ręku, m/s. */
+const RUN = 215 * U;
 
 function isSniper(c: Combatant): boolean {
   const g = c.arms.primary;
@@ -43,6 +46,8 @@ export class BotDirector {
   private rotatedAt = 0;
   private switched = false;
   private defuser: Bot | null = null;
+  /** Kto już ucieka przed wybuchem. */
+  private readonly fleeing = new Set<Bot>();
   /** CT odpuścili odbicie i chronią broń na następną rundę; decyzja zapada przy każdej zmianie składu. */
   private saving = false;
   private savingKey = '';
@@ -129,6 +134,7 @@ export class BotDirector {
     this.orders.forget(c);
     this.paths.cancel(c.id);
     if (this.defuser === b) this.defuser = null;
+    this.fleeing.delete(b);
     this.spotOf.delete(c.id);
     this.homeArea.delete(c.id);
   }
@@ -264,6 +270,7 @@ export class BotDirector {
     this.executing = false;
     this.switched = false;
     this.defuser = null;
+    this.fleeing.clear();
     this.saving = false;
     this.savingKey = '';
     this.rotatedAt = 0;
@@ -927,9 +934,10 @@ export class BotDirector {
     if (!ct || b.busy) return;
     const age = match.now - ct.time;
     const d = ct.pos.distanceTo(b.c.body.pos);
-    if (age < 0.4 || age > 4 || d < 8 || d > 27 || !match.rng.chance(0.07 * b.diff.nadeChance)) return;
-    const kind = this.flashOrHe(b) ?? (b.canNade('molotov') && !match.grenades.fireAt(ct.pos, 2) ? 'molotov' : null);
-    if (kind) b.throwAt(kind, ct.pos);
+    if (age < 0.4 || age > 4 || d < 8 || d > 27 || !match.rng.chance(0.12 * b.diff.nadeChance)) return;
+    const kind = this.flashOrHe(b, age < 1.5) ?? (b.canNade('molotov') && !match.grenades.fireAt(ct.pos, 2) ? 'molotov' : null);
+    // Za własnym flashem się wychodzi, inaczej rywal zdąży odzyskać wzrok.
+    if (kind && b.throwAt(kind, ct.pos) && kind === 'flash' && d < 20 && match.rng.chance(0.3 + 0.5 * b.nerve)) b.swing(ct.pos, 3, 2.5);
   }
 
   /** Rzut z limitem na rundę; nieudane szukanie kąta oddaje miejsce następnym. */
@@ -947,8 +955,9 @@ export class BotDirector {
     return this.alive(team).filter((b) => !this.orders.has(b) && b !== this.study?.hunter);
   }
 
-  private flashOrHe(b: Bot): 'flash' | 'he' | null {
-    const he = b.canNade('he');
+  /** `fresh` — miejsce wroga jest pewne; HE rzucony po starym śladzie zwykle wybucha w pustym miejscu. */
+  private flashOrHe(b: Bot, fresh = true): 'flash' | 'he' | null {
+    const he = fresh && b.canNade('he');
     if (he && (!b.canNade('flash') || this.match.rng.chance(0.4))) return 'he';
     return b.canNade('flash') ? 'flash' : null;
   }
@@ -975,12 +984,9 @@ export class BotDirector {
     const left = match.bomb.explodeAt - match.now;
     const at = v.copy(match.bomb.pos).setY(match.bomb.pos.y + 0.8).clone();
     for (const b of bots) {
-      if (left < 6.5 && !b.busy && !defusing) {
-        // Ucieczka przed wybuchem.
-        if (b.order.kind !== 'goto') {
-          const away = match.map.spawns.T[b.c.id % this.match.map.spawns.T.length].pos;
-          b.setOrder({ kind: 'goto', pos: away.clone(), look: null, quiet: false });
-        }
+      if (!defusing && (this.fleeing.has(b) || left < this.escapeTime(b))) {
+        // Kto akurat walczy, dokończy i dopiero pobiegnie; na stanowisko już nie wraca.
+        if (!b.busy) this.runAway(b);
         continue;
       }
       if (defusing && !b.busy && match.defuseTime(defusing) - defusing.defusing > 1.6 && this.delayDefuse(b)) continue;
@@ -1172,6 +1178,7 @@ export class BotDirector {
     const p = this.match.rng.pick(spots).clone();
     const look = this.match.rng.pick(this.match.map.spots.filter((s) => s.area === site && s.use.includes('post'))).pos.clone();
     look.y += 1.5;
+    this.fleeing.delete(b);
     b.setOrder({ kind: 'goto', pos: p, look, quiet: false, gather: this.retake ? undefined : GATHER } satisfies Order);
   }
 
@@ -1210,35 +1217,34 @@ export class BotDirector {
         this.sendRetake(this.defuser);
         this.defuser = null;
       }
-    } else if (!this.defuser || !this.defuser.c.alive) {
-      let best = Infinity;
-      this.defuser = null;
+    } else if (!this.defuser || this.defuser.c.defusing === 0) {
+      // Rozbraja ten, kto skończy najszybciej. Zmiana w biegu tylko wtedy, gdy ktoś ma wyraźnie bliżej.
+      const old = this.defuser?.c.alive && bots.includes(this.defuser) ? this.defuser : null;
+      let best = old ? this.defuseNeed(old) - 1.5 : Infinity;
+      this.defuser = old;
       for (const b of bots) {
-        const d = b.c.body.pos.distanceTo(b0.pos) - (b.c.kit ? 8 : 0);
-        if (d < best) {
-          best = d;
-          this.defuser = b;
-        }
+        const need = this.defuseNeed(b);
+        if (need >= best) continue;
+        best = need;
+        this.defuser = b;
       }
+      if (old && this.defuser !== old && old.order.kind === 'defuse') this.sendRetake(old);
     }
     const alone = match.aliveCount('T') === 0;
     if (this.shouldSave(bots)) {
-      for (const b of bots) {
-        if (b.c.defusing > 0) continue;
-        if (b.order.kind !== 'goto' || b.order.pos.distanceTo(b0.pos) < 20) this.runAway(b);
-      }
+      for (const b of bots) if (b.c.defusing === 0) this.runAway(b);
       return;
     }
+    const hopeless = !humanDefusing && !match.mode.noShop && this.defuser !== null && this.defuser.c.defusing === 0 && left < this.defuseNeed(this.defuser) - 0.3;
     for (const b of bots) {
       const d = b.c.body.pos.distanceTo(b0.pos);
-      const need = match.defuseTime(b.c) - b.c.defusing + Math.max(0, d - 1) / (225 * U);
-      if (left < need - 0.3 && b.c.defusing === 0 && !match.mode.noShop) {
-        // Nie ma szans zdążyć — ratujemy sprzęt.
-        if (d < 32 && b.order.kind !== 'goto') this.runAway(b);
-        else if (b.order.kind === 'defuse') this.runAway(b);
-        else if (b.order.kind === 'goto' && b.order.pos.distanceTo(b0.pos) < 20) this.runAway(b);
+      // Nikt już nie zdąży: ratujemy sprzęt. Dopóki jest szansa, reszta osłania rozbrajającego.
+      if (hopeless && b.c.defusing === 0) {
+        this.runAway(b);
         continue;
       }
+      // Zwrot akcji: jednak jest po co wracać.
+      if (this.fleeing.has(b)) this.sendRetake(b);
       if (b === this.defuser) {
         const quiet = alone || left < match.defuseTime(b.c) + 7 || !b.contact || match.now - b.contact.time > 2.2;
         if (d < 14 && quiet && this.retake) {
@@ -1285,9 +1291,30 @@ export class BotDirector {
     return this.saving;
   }
 
+  /** Ile metrów drogi ma stąd do bomby; dalej, niż sięga fala, liczy się przybliżenie. */
+  private wayToBomb(b: Bot): number {
+    const path = this.match.blastField().pathTo(b.c.body.pos);
+    return Number.isFinite(path) ? path : Math.max(BLAST_REACH, b.c.body.pos.distanceTo(this.match.bomb.pos) * 1.2);
+  }
+
+  /** Za ile sekund skończyłby rozbrajać, gdyby teraz do niego ruszył. */
+  private defuseNeed(b: Bot): number {
+    return this.match.defuseTime(b.c) - b.c.defusing + Math.max(0, this.wayToBomb(b) - 1) / RUN;
+  }
+
+  /** Ile sekund przed wybuchem trzeba ruszyć, żeby fala już nie sięgnęła. */
+  private escapeTime(b: Bot): number {
+    return Math.max(0, BLAST_REACH - this.wayToBomb(b)) / RUN + 2;
+  }
+
+  /** Ucieczka tam, gdzie fala bomby nie dochodzi albo dociera najsłabsza. */
   private runAway(b: Bot): void {
-    const p = this.match.map.spawns.CT[b.c.id % this.match.map.spawns.CT.length].pos;
-    const far = p.distanceTo(this.match.bomb.pos) > 25 ? p : this.match.map.spawns.T[b.c.id % 5].pos;
-    b.setOrder({ kind: 'goto', pos: far.clone(), look: null, quiet: false });
+    if (this.fleeing.has(b) && b.order.kind === 'goto') return;
+    this.fleeing.add(b);
+    const { match } = this;
+    const { bomb } = match;
+    const to = match.blastField().refuge(b.c.body.pos, Math.max(8, (bomb.explodeAt - match.now) * RUN), new Vector3());
+    // Schowany ogląda się na bombsite, z którego może ktoś wybiec.
+    b.setOrder({ kind: 'goto', pos: to, look: bomb.pos.clone().setY(bomb.pos.y + 1.5), quiet: false });
   }
 }

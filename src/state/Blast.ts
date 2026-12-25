@@ -91,6 +91,26 @@ export class Blast {
     return out.sort((a, b) => a.path - b.path);
   }
 
+  /** Najlepsze schronienie przed tą falą dla kogoś, kto stoi w `from` i zdąży przebiec `reach` metrów. */
+  refuge(from: Vector3, reach: number, out: Vector3): Vector3 {
+    const { nav, cost } = this;
+    // Ta sama siatka policzona od uciekającego daje mu prawdziwą długość drogi, a nie linię prostą.
+    const way = new Blast(nav, from).cost;
+    let best = Infinity;
+    out.copy(from);
+    for (let z = 0; z < nav.h; z += 2)
+      for (let x = z % 4 ? 1 : 0; x < nav.w; x += 2) {
+        const i = z * nav.w + x;
+        const run = way[i] === FAR ? Infinity : (way[i] / STRAIGHT) * NAV_CELL;
+        if (run > reach) continue;
+        const score = run + 2 * (cost[i] === FAR ? 0 : blastDamage((cost[i] / STRAIGHT) * NAV_CELL));
+        if (score >= best) continue;
+        best = score;
+        nav.centerOf(i, out);
+      }
+    return out;
+  }
+
   /** Metry drogi fali do tego miejsca; `Infinity`, gdy nie dociera. */
   pathTo(p: Vector3): number {
     const i = this.nav.nearest(p.x, p.z, p.y);
