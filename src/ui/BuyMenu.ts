@@ -96,7 +96,7 @@ export class BuyMenu {
       el('div', 'buy-panel',
         el('header', '', this.money, el('span', 'buy-time', this.timeLabel, this.time), this.later),
         this.cols, this.detail),
-      el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), el('span', '', '[Ctrl + LPM] Dla kolegi'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), this.closeBtn)),
+      el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), act('[⌫] Oddaj wszystko', () => this.refundAll()), el('span', '', '[Ctrl + LPM] Dla kolegi'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), this.closeBtn)),
     );
   }
 
@@ -106,7 +106,14 @@ export class BuyMenu {
     return id && (isGun(id) || isNade(id)) ? id : this.me!.arms.active;
   }
 
-  show(match: Match, me: Combatant): void {
+  /** Zakup jednym klawiszem bez otwierania sklepu. */
+  quick(match: Match, me: Combatant, code: string): void {
+    this.enter(match, me);
+    this.key(code);
+  }
+
+  /** Przygotowuje ofertę i listę zakupów tej rundy. */
+  private enter(match: Match, me: Combatant): void {
     this.match = match;
     this.me = me;
     if (this.team !== me.team || this.built !== this.arsenal()) this.build();
@@ -116,6 +123,10 @@ export class BuyMenu {
       this.bought = { match, round: match.round, list: [] };
     }
     setClass(this.againBtn, 'off', this.last.length === 0);
+  }
+
+  show(match: Match, me: Combatant): void {
+    this.enter(match, me);
     this.open = true;
     this.setCat(-1);
     this.root.classList.add('on');
@@ -221,6 +232,19 @@ export class BuyMenu {
     this.refresh(true);
   }
 
+  /** Oddaje wszystko, co kupione w tej rundzie i jeszcze nieużyte. */
+  private refundAll(): void {
+    let any = false;
+    for (let i = this.bought.list.length - 1; i >= 0; i--) {
+      const id = this.bought.list[i];
+      if (!this.canReturn(id) || !this.match!.refund(this.me!, id)) continue;
+      this.bought.list.splice(i, 1);
+      any = true;
+    }
+    this.onBuy(any);
+    this.refresh(true);
+  }
+
   /** To samo co w ostatniej rundzie z zakupami; po zmianie stron z odpowiednikami drugiej drużyny. */
   private rebuy(): void {
     const c = this.me!;
@@ -257,6 +281,10 @@ export class BuyMenu {
   key(code: string): boolean {
     if (code === 'KeyR' || code === 'F4') {
       this.rebuy();
+      return true;
+    }
+    if (code === 'Backspace') {
+      this.refundAll();
       return true;
     }
     if (code === 'KeyF' || code === 'F3') {

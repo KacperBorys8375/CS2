@@ -10,7 +10,8 @@ const FIXED: [string[], string][] = [
   [['Enter'], 'Zakończ rozgrzewkę'],
   [['1–5'], 'W sklepie: kolumna, potem przedmiot'],
   [['F', 'R'], 'W sklepie: kup zestaw, powtórz zakup'],
-  [['PPM'], 'W sklepie: zwróć zakup z tej rundy'],
+  [['PPM', '⌫'], 'W sklepie: zwróć zakup, oddaj wszystko'],
+  [['F3', 'F4'], 'Kup zestaw i powtórz zakup bez sklepu'],
 ];
 
 interface PageDeps {

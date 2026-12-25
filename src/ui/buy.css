@@ -32,6 +32,7 @@
 .card .art .ico { width: 2.125em; height: 2.125em; }
 .card .art .ico + .ico { width: 2.375em; height: 2.375em; }
 .why { position: absolute; right: 0.5em; bottom: 0.1875em; font-size: max(0.8125em, 11px); font-weight: 600; color: #d6dadd; }
+.why:not(:empty) ~ .price { visibility: hidden; }
 .dots { position: absolute; left: 0.5em; bottom: 0.5em; display: flex; gap: 0.25em; }
 .dots i { width: 0.3125em; height: 0.3125em; border-radius: 50%; background: #fff; }
 .card.owned { color: #a9aeb2; box-shadow: inset 0 0 0 0.09375em rgba(255, 255, 255, 0.82); }

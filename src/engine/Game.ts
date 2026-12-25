@@ -912,6 +912,8 @@ export class Game {
       window.setTimeout(() => this.chat.show(does('teamchat')), 0);
       return;
     }
+    // Szybki zakup działa także przy zamkniętym sklepie.
+    if ((code === 'F3' || code === 'F4') && !acts.length && me && !this.buy.open && me.alive && this.match.canBuy(me)) return this.buy.quick(this.match, me, code);
     if (does('buy') && me) {
       if (this.buy.open) this.closeBuy();
       else if (this.match.canBuy(me)) this.buy.show(this.match, me);
