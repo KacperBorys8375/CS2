@@ -56,6 +56,8 @@ export interface HudView {
   /** Zawodnik pod celownikiem, jeśli naprawdę go widać. */
   aimed: Combatant | null;
   mode: 'play' | 'death' | 'spectate';
+  /** Obserwowanie zza pleców: bez celownika. */
+  chase: boolean;
   scoped: boolean;
   smokeInside: number;
   fps: number;
@@ -164,7 +166,7 @@ export class Hud {
   private readonly bossName = el('b');
   private readonly boss = el('div', 'boss', this.bossName, el('div', 'bar', this.bossBar));
   private readonly spec = el('div', 'spec', el('div', 'spec-card', this.specWho, this.specGun, this.specHpBox),
-    el('div', 'spec-keys', el('kbd', '', 'LPM'), 'następny', el('kbd', '', 'PPM'), 'poprzedni', this.specTake, this.specFast));
+    el('div', 'spec-keys', el('kbd', '', 'LPM'), 'następny', el('kbd', '', 'PPM'), 'poprzedni', el('span', '', keycap('crouch'), 'zza pleców'), this.specTake, this.specFast));
   /** Odliczanie do powrotu w trybach z odradzaniem. */
   private readonly reborn = el('div', 'reborn');
   /** Wyścig zbrojeń: poziom i następna broń. */
@@ -522,7 +524,7 @@ export class Hud {
     // Snajperki bez lunety nie mają celownika — jak w CS.
     const gun = c ? activeGun(c) : null;
     const sniper = gun !== null && GUNS[gun.id].kind === 'sniper';
-    this.crosshair.update(s, v.spreadPx, live && !v.scoped && !sniper && !v.buyOpen && !v.board, dt);
+    this.crosshair.update(s, v.spreadPx, live && !v.chase && !v.scoped && !sniper && !v.buyOpen && !v.board, dt);
     const lining = s.nadeLineup && live && c.arms.nadeState === 1 && m.now - c.arms.nadePullAt > LINEUP_DELAY;
     setClass(this.lineup, 'on', lining);
     if (lining) setStyle(this.lineup, 'color', s.xhColor);

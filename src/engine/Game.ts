@@ -50,7 +50,7 @@ import { GLOVE_LOOKS } from '../weapons/models/Gloves';
 import { loadDetail } from '../weapons/models/Materials';
 import { paintLayer, paints } from '../weapons/models/Paints';
 import { TABLE, VIEW_JOLT, VIEW_JOLT_DECAY, VIEW_SHARE } from '../weapons/Recoil';
-import { GUNS } from '../weapons/WeaponDefs';
+import { GUNS, type NadeId } from '../weapons/WeaponDefs';
 import type { Loadout } from '../weapons/Skins';
 import { currentInaccuracy } from '../weapons/WeaponSystem';
 import { measureRefresh } from './AdaptiveScale';
@@ -64,6 +64,11 @@ import { DEG, clamp, damp, dirFromAngles, lerp, smoothstep, wrapAngle } from './
 
 /** Cisza z serwera, po której mówimy graczowi o problemie z łączem (s). */
 const LINK_QUIET = 1.2;
+/** Okrzyk kolegi, który rzuca granat: po „Flash!” można zdążyć się odwrócić. */
+const NADE_CALL: Record<NadeId, string> = { he: 'Rzucam granat!', flash: 'Flash!', smoke: 'Rzucam dym!', molotov: 'Rzucam ogień!', decoy: 'Rzucam pozorujący!' };
+/** Kamera zza pleców obserwowanego: odległość (m) i pochylenie na start (rad). */
+const CHASE_DIST = 2.6;
+const CHASE_PITCH = -0.16;
 /** Czynności, które wybierają broń. */
 const SELECTS: Partial<Record<Action, NonNullable<UserCmd['select']>>> = {
   primary: 'primary', secondary: 'secondary', knife: 'knife', nades: 'nade', c4: 'c4',
@@ -935,6 +940,12 @@ export class Game {
       return;
     }
     if (does('use') && this.mode === 'spectate' && this.takeOver()) return;
+    if (does('crouch') && this.mode === 'spectate') {
+      this.chase = !this.chase;
+      this.orbit.yaw = 0;
+      this.orbit.pitch = CHASE_PITCH;
+      return;
+    }
     const drill = this.trainer.key(code);
     if (drill) {
       if (drill !== true && me?.alive) this.standAt(me, drill);
@@ -1052,6 +1063,11 @@ export class Game {
       this.chat.radio(shownName(who), who.team.toLowerCase(), RADIO_TEXT[line](place));
       this.audio.ui('ui_radio', 0.5);
     });
+    bus.on('nadeThrow', ({ who, nade }) => {
+      if (this.state === 'menu' || !match.human || who === match.human || who.team !== match.human.team) return;
+      this.chat.radio(shownName(who), who.team.toLowerCase(), NADE_CALL[nade]);
+      this.audio.ui('ui_radio', 0.22);
+    });
     bus.on('point', ({ who, pos, enemy }) => {
       if (this.state === 'menu' || (match.human && who.team !== match.human.team)) return;
       if (this.points.length >= 4) this.points.shift();
@@ -1130,7 +1146,12 @@ export class Game {
   }
 
   private firstPerson(c: Combatant): boolean {
-    return c === this.target && this.mode !== 'death' && this.state !== 'menu';
+    return c === this.target && this.mode !== 'death' && this.state !== 'menu' && !this.chasing;
+  }
+
+  /** Obserwowanie zza pleców zamiast oczami kolegi. */
+  private get chasing(): boolean {
+    return this.chase && this.mode === 'spectate' && this.target !== null && !(this.match instanceof Replay);
   }
 
   /** Punkt z układu viewmodelu (inny FOV) na odpowiadające mu miejsce w świecie. */
@@ -1189,7 +1210,7 @@ export class Game {
       }
 
     const t = this.target;
-    const fp = t !== null && t.alive && this.mode !== 'death' && this.state !== 'menu' && !this.parade.on;
+    const fp = t !== null && t.alive && this.mode !== 'death' && this.state !== 'menu' && !this.parade.on && !this.chasing;
     this.gr.drawViewmodel = fp && t.arms.zoom === 0;
     if (fp) {
       this.vm.update(t, lerp(now - m.step, now, alpha), simDt, mouse, this.camPunch, this.ownKills(t));
@@ -1232,6 +1253,9 @@ export class Game {
     }
   }
 
+  private chase = false;
+  private readonly orbit = { yaw: 0, pitch: CHASE_PITCH };
+
   private camYaw(): number {
     const e = this.gr.camera.matrixWorld.elements;
     return Math.atan2(e[8], e[10]);
@@ -1244,8 +1268,14 @@ export class Game {
       mouse.x = mouse.y = 0;
       return;
     }
-    if (this.mode !== 'play' || !this.match.human?.alive) return;
     const s = this.store.data;
+    if (this.chasing) {
+      const k = s.sensitivity * M_YAW * DEG;
+      this.orbit.yaw = wrapAngle(this.orbit.yaw - mouse.x * k);
+      this.orbit.pitch = clamp(this.orbit.pitch - mouse.y * k, -1.2, 0.5);
+      return;
+    }
+    if (this.mode !== 'play' || !this.match.human?.alive) return;
     // W lunecie czułość skaluje się z polem widzenia, żeby ruch na ekranie był stały.
     const zoom = this.match.human.arms.zoom;
     const g = activeGun(this.match.human);
@@ -1355,6 +1385,10 @@ export class Game {
       this.specYaw += wrapAngle(c.yaw - this.specYaw) * (1 - Math.exp(-22 * dt));
       this.specPitch = damp(this.specPitch, c.pitch, 22, dt);
     }
+    if (this.chasing) {
+      this.chaseCamera(c, alpha);
+      return;
+    }
     const p = c.arms.punch;
     this.jolt *= Math.exp(-VIEW_JOLT_DECAY * simDt);
     this.joltSeen = damp(this.joltSeen, this.jolt, 60, simDt);
@@ -1378,6 +1412,22 @@ export class Game {
       roll + sh.z * 0.6,
       'YXZ',
     );
+  }
+
+  /** Zza pleców obserwowanego: mysz obraca widok wokół niego, a ściana przysuwa kamerę. */
+  private chaseCamera(c: Combatant, alpha: number): void {
+    const cam = this.gr.camera;
+    this.gr.setFov(this.store.data.fov);
+    const yaw = this.specYaw + this.orbit.yaw;
+    const pitch = clamp(this.specPitch * 0.5 + this.orbit.pitch, -1.3, 0.6);
+    const head = v1.lerpVectors(c.prevPos, c.body.pos, alpha);
+    head.y += lerp(c.prevHeight, c.body.height, alpha) - 0.05 - this.stepOff;
+    const flat = Math.cos(pitch);
+    const want = v2.set(head.x + Math.sin(yaw) * flat * CHASE_DIST, head.y - Math.sin(pitch) * CHASE_DIST + 0.25, head.z + Math.cos(yaw) * flat * CHASE_DIST);
+    this.map.collision.raycast(head, want, SOLID_PLAYER, trace);
+    if (trace.fraction < 1) want.lerpVectors(head, want, Math.max(0.05, trace.fraction - 0.1));
+    cam.position.copy(want);
+    cam.rotation.set(pitch, yaw, 0, 'YXZ');
   }
 
   /** Po śmierci: odjazd znad ciała z widokiem na zabójcę. */
@@ -1426,7 +1476,7 @@ export class Game {
       this.contact.end();
       return;
     }
-    const hide = this.state !== 'menu' && this.mode !== 'death' ? this.target : null;
+    const hide = this.state !== 'menu' && this.mode !== 'death' && !this.chasing ? this.target : null;
     for (const c of m.combatants) {
       if (c === hide && c.alive) continue;
       // Wróg, który jeszcze nie wszedł na mapę.
@@ -1437,13 +1487,13 @@ export class Game {
       // Znacznik nad kolegą z drużyny — łatwo odróżnić swoich od wrogów.
       if (m.human && c.team === m.human.team && c.alive && this.state !== 'menu') {
         const d = v1.distanceTo(this.gr.camera.position);
-        if (d < 45) ch.putMarker(v2.copy(v1).setY(v1.y + c.body.height + 0.34), c.team === 'T' ? 0xf0b04a : 0x7fb9ee, 0);
+        if (d < 90 && !(this.chasing && c === this.target)) ch.putMarker(v2.copy(v1).setY(v1.y + c.body.height + 0.34), c.team === 'T' ? 0xf0b04a : 0x7fb9ee, 0, d);
       }
     }
     for (let i = this.points.length - 1; i >= 0; i--) {
       const p = this.points[i];
       if (m.now > p.until) this.points.splice(i, 1);
-      else ch.putMarker(v1.copy(p.pos).setY(p.pos.y + 0.3), p.enemy ? 0xff5a48 : 0xffe27a, Math.abs(Math.sin(m.now * 4)) * 0.12);
+      else ch.putMarker(v1.copy(p.pos).setY(p.pos.y + 0.3), p.enemy ? 0xff5a48 : 0xffe27a, Math.abs(Math.sin(m.now * 4)) * 0.12, p.pos.distanceTo(this.gr.camera.position));
     }
     for (const d of m.drops) {
       // W locie broń koziołkuje; obrót zależy od wysokości, więc zawsze kończy na płasko.
@@ -1546,7 +1596,7 @@ export class Game {
         {
           aimed: fp && c && !film ? this.lookFor(c) : null,
           target: c, camYaw: this.camYaw(), camX: this.gr.camera.position.x, camZ: this.gr.camera.position.z,
-          spreadPx: Math.tan(inacc) * focal, recoilX: (punch.yaw - this.camPunch.yaw) * DEG * focal, recoilY: (this.camPunch.pitch - punch.pitch) * DEG * focal, mode: this.mode, scoped: fp && c !== null && c.arms.zoom > 0, smokeInside: m.grenades.smokeDensityAt(this.gr.camera.position) * SMOKE_VEIL * (1 - 0.8 * m.grenades.smokePocketAt(this.gr.camera.position)), fps: this.fps, buyOpen: this.buy.open, board,
+          spreadPx: Math.tan(inacc) * focal, recoilX: (punch.yaw - this.camPunch.yaw) * DEG * focal, recoilY: (this.camPunch.pitch - punch.pitch) * DEG * focal, mode: this.mode, chase: this.chasing, scoped: fp && c !== null && c.arms.zoom > 0, smokeInside: m.grenades.smokeDensityAt(this.gr.camera.position) * SMOKE_VEIL * (1 - 0.8 * m.grenades.smokePocketAt(this.gr.camera.position)), fps: this.fps, buyOpen: this.buy.open, board,
           covered: this.buy.open || board || this.state === 'paused',
         },
         dt,

@@ -51,6 +51,7 @@ interface Actor {
 const m = new Matrix4();
 const q = new Quaternion();
 const p0 = new Vector3();
+const size = new Vector3();
 const ONE = new Vector3(1, 1, 1);
 const UP = new Vector3(0, 1, 0);
 const tmpColor = new Color();
@@ -266,10 +267,12 @@ export class CharacterRenderer {
     a.needsUpdate = t.needsUpdate = true;
   }
 
-  putMarker(pos: Vector3, color: number, bob: number): void {
+  /** Znacznik widoczny przez ściany. `dist` — odległość od kamery: z daleka rośnie, żeby na ekranie miał stałą wielkość. */
+  putMarker(pos: Vector3, color: number, bob: number, dist = 0): void {
     const i = this.counts.get(this.marker) ?? 0;
     if (i >= CAP) return;
-    m.compose(p0.copy(pos).setY(pos.y + bob), q.identity(), ONE);
+    const k = Math.min(5, Math.max(1, dist / 9));
+    m.compose(p0.copy(pos).setY(pos.y + bob + (k - 1) * 0.07), q.identity(), size.setScalar(k));
     this.marker.setColorAt(i, tmpColor.setHex(color));
     if (this.marker.instanceColor) this.marker.instanceColor.needsUpdate = true;
     this.put(this.marker, m);
