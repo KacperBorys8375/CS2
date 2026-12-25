@@ -42,6 +42,8 @@ try {
   if (dev) check('lista widoczności pasuje do mapy', await js('!!game.world.views'), 'gdy nie: node tools/bake-visible.mjs');
   await clickText('Graj');
   check('mysz przejęta po „Graj”', await until(`document.pointerLockElement!==null`, 6000), await js(`__lock.join(', ')`));
+  // Gdy menu pokazuje inną mapę niż wybrana, po „Graj” gra jeszcze ją wczytuje.
+  if (dev) await until(`game.state==='playing'`, 8000);
   await sleep(700);
   if (dev) {
     // Rozgrzewka z darmową bronią, Enter ją kończy, a prezentację drużyny pomija Spacja.

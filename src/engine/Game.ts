@@ -219,7 +219,9 @@ export class Game {
     const detail = loadDetail();
     await step(0.05, 'Mapa');
     const asked = new URLSearchParams(location.search).get('mapa');
-    this.show(this.ground(MAP_IDS.find((id) => id === asked) ?? 'piaskowiec').map);
+    // Od razu mapa z ustawień, żeby „Graj” nie musiało wczytywać drugiej.
+    const { mode, map: chosen } = this.store.data;
+    this.show(this.ground(MAP_IDS.find((id) => id === asked) ?? mapFor(mode, chosen)).map);
     await step(0.1, 'Budynki');
     this.volume.load(this.map);
     this.gr.world.uVol.value = this.volume.texture;
