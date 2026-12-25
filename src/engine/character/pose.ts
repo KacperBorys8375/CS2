@@ -5,11 +5,11 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { SOLID_PLAYER, createTrace, type CollisionWorld } from '../../physics/CollisionWorld';
 import type { Combatant } from '../../state/Combatant';
+import { createStep, runOf, stance, stepAt, strideRate } from '../../state/Gait';
+import { BLADE, squareOf, type HoldKind } from '../../weapons/Hitboxes';
 import { DEG, clamp, damp, lerp, smoothstep, wrapAngle } from '../math';
 import { GRIP_WRIST } from './body';
 import { B, BIND, BONES, ELBOW, FARM, ORIGIN, SHIN, THIGH, UARM, WRIST, handBind, sideBones, vec, type Side } from './rig';
-
-export type HoldKind = 'rifle' | 'sniper' | 'smg' | 'pistol' | 'knife' | 'nade' | 'c4';
 
 /** Punkty chwytu broni w jej układzie. */
 export interface Hold {
@@ -201,31 +201,23 @@ const frac = (x: number): number => x - Math.floor(x);
 // --- nogi -----------------------------------------------------------------------------------
 
 /** Pozycje spoczynkowe stóp [x, z przegubu palców, obrót, pięta]: bokiem do celu, na wprost i w przyklęku. */
-const STANCE = side2((s) => (s < 0
-  ? { bladed: [-0.12, -0.235, 0.1, 0], square: [-0.145, -0.18, 0.18, 0], kneel: [-0.14, -0.4, 0.08, 0] }
-  : { bladed: [0.15, 0.09, -0.62, 0.05], square: [0.15, -0.02, -0.38, 0.05], kneel: [0.125, 0.15, -0.1, 1.12] }));
-function stance(s: Side, duck: number, square: number, out: number[]): void {
-  const t = STANCE[s];
-  for (let i = 0; i < 4; i++) out[i] = lerp(lerp(t.bladed[i], t.square[i], square), t.kneel[i], duck);
-}
 const st4 = [0, 0, 0, 0];
+const step = createStep();
 
 function legs(a: Anim, c: Combatant, pos: Vector3, speed: number, lx: number, lz: number, duck: number, square: number, dt: number, world: CollisionWorld): void {
   const sin = Math.sin(c.yaw), cos = Math.cos(c.yaw);
   const ground = c.body.onGround;
   const moving = speed > 0.3;
-  const run = smoothstep(1.4, 5, speed);
-  // W biegu stopa ląduje bliżej ciała, a wybija się daleko za nim.
-  const lead = lerp(0.47, 0.39, run);
+  const run = runOf(speed);
   const mx = moving ? lx / speed : 0, mz = moving ? lz / speed : -1;
   const hs = Math.sin(a.hip), hc = Math.cos(a.hip);
   // Udział ruchu zgodnego z przodem miednicy: przy biegu tyłem stopa ląduje na palcach.
   const fwd = -(mx * hs + mz * hc);
-  // Bokiem i tyłem kroki są krótsze i szybsze.
-  const freq = (1.3 + 0.09 * speed) * lerp(1.14, 1, clamp(fwd, 0, 1));
-  const duty = clamp(0.6 - 0.061 * speed, 0.26, 0.58) * lerp(0.92, 1, clamp(fwd, 0, 1));
-  const travel = (speed / freq) * duty;
-  if (moving && ground) a.phase = frac(a.phase + freq * dt);
+  // Fazę kroku prowadzi symulacja, bo od niej zależą hitboxy nóg; obraz płynnie ją dogania.
+  if (moving && ground) {
+    a.phase += strideRate(speed, fwd) * dt;
+    a.phase = frac(a.phase + (frac(c.stride - a.phase + 0.5) - 0.5) * (1 - Math.exp(-14 * dt)));
+  }
   const bodySin = Math.sin(a.bodyYaw), bodyCos = Math.cos(a.bodyYaw);
   const maxMove = (speed + 11) * dt;
   for (let i = 0; i < 2; i++) {
@@ -250,23 +242,9 @@ function legs(a: Anim, c: Combatant, pos: Vector3, speed: number, lx: number, lz
       f.step = -1;
       a.settle = true;
     } else if (moving) {
-      const p = frac(a.phase + (s > 0 ? 0.5 : 0));
-      let along: number;
-      if (p < duty) {
-        const u = p / duty;
-        along = travel * (lead - u);
-        const roll = smoothstep(0.45, 1, u);
-        heel = roll * lerp(0.5, 0.85, run) - (1 - smoothstep(0, 0.16, u)) * 0.16 * Math.max(0, fwd);
-      } else {
-        const u = (p - duty) / (1 - duty);
-        const b = (lead - 1) * travel, e = lead * travel, m = -travel * 0.75;
-        const u2 = u * u, u3 = u2 * u;
-        along = (2 * u3 - 3 * u2 + 1) * b + (u3 - 2 * u2 + u) * m + (3 * u2 - 2 * u3) * e + (u3 - u2) * m;
-        lift = Math.sin(Math.PI * u ** 0.8) * (0.07 + 0.2 * run) * (1 - 0.45 * duck) * lerp(0.6, 1, Math.max(0, fwd));
-        heel = lerp(lerp(0.5, 0.85, run), -0.16 * Math.max(0, fwd), smoothstep(0.1, 0.95, u)) + Math.sin(Math.PI * Math.min(1, u * 1.6)) * 0.5 * run * Math.max(0, fwd);
-        toe = Math.max(0, heel) * Math.sin(Math.PI * u) * 0.7;
-      }
-      heel *= lerp(0.55, 1, Math.max(0, fwd));
+      stepAt(frac(a.phase + (s > 0 ? 0.5 : 0)), speed, fwd, duck, step);
+      ({ lift, heel, toe } = step);
+      const along = step.along;
       const bx = s * lerp(0.105, 0.07, run) * (1 + duck * 0.25), bz = -0.09;
       tx = bx * hc + bz * hs + mx * along;
       tz = -bx * hs + bz * hc + mz * along;
@@ -281,7 +259,7 @@ function legs(a: Anim, c: Combatant, pos: Vector3, speed: number, lx: number, lz
       a.settle = true;
     } else {
       // Postój: stopy stoją w świecie, a zbyt odległa robi krok do pozycji.
-      stance(s, duck, square, st4);
+      stance(i, duck, square, st4);
       // Patrząc w dół tułów cofa biodra, więc i stopy stają trochę dalej.
       st4[1] += Math.max(0, -c.pitch) * 0.09;
       const wx = pos.x + st4[0] * bodyCos + st4[1] * bodySin, wz = pos.z - st4[0] * bodySin + st4[1] * bodyCos;
@@ -431,7 +409,6 @@ function wristFor(s: Side, rot: Quaternion, grip: Vector3): void {
 const KICK: Record<HoldKind, [back: number, up: number]> = {
   rifle: [0.02, 0.028], sniper: [0.05, 0.11], smg: [0.012, 0.016], pistol: [0.026, 0.16], knife: [0, 0], nade: [0, 0], c4: [0, 0],
 };
-const BLADE: Record<HoldKind, number> = { rifle: -0.5, sniper: -0.62, smg: -0.42, pistol: -0.12, knife: -0.35, nade: -0.4, c4: -0.05 };
 const pouch = new Vector3(), magAt = new Vector3(), boltAt = new Vector3(), leftAt = new Vector3(), grab = new Vector3();
 const lq = new Quaternion();
 
@@ -463,13 +440,13 @@ export function solvePose(a: Anim, c: Combatant, h: Hold, pos: Vector3, height: 
   const ground = c.body.onGround;
   const jumped = Math.hypot(pos.x - a.px, pos.z - a.pz) > 1.2;
   const busy = c.planting > 0 || c.defusing > 0;
-  const square = h.kind === 'pistol' || h.kind === 'c4' ? 1 : h.kind === 'smg' ? 0.4 : 0;
+  const square = squareOf(h.kind);
   if (a.fresh || jumped) {
     a.fresh = false;
     a.bodyYaw = c.yaw;
     for (let i = 0; i < 2; i++) {
       const f = a.feet[i];
-      stance(i ? 1 : -1, duck, square, st4);
+      stance(i, duck, square, st4);
       f.x = pos.x + st4[0] * cos + st4[1] * sin;
       f.z = pos.z - st4[0] * sin + st4[1] * cos;
       f.yaw = c.yaw + st4[2];

@@ -74,6 +74,7 @@ export const PUBLIC: readonly Field[] = [
     [(c) => c.arms.knifeStab, (c, v) => (c.arms.knifeStab = v)],
     [(c) => c.team === 'CT', (c, v) => (c.team = v ? 'CT' : 'T')],
   ]),
+  f('u8', (c) => c.stride, (c, v) => (c.stride = v), 250),
   f('u16', (c) => c.hp, (c, v) => (c.hp = v)),
   f('u16', (c) => c.maxHp, (c, v) => (c.maxHp = v)),
   f('u8', (c) => c.armor, (c, v) => (c.armor = v)),

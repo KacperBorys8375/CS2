@@ -7,62 +7,8 @@ import { heldGun, type Combatant } from '../state/Combatant';
 import { has } from '../state/Perks';
 import type { HitGroup } from '../state/Events';
 import type { SimContext } from '../state/Sim';
+import { hitboxes } from './Hitboxes';
 import type { Accuracy, GunDef } from './WeaponDefs';
-
-export interface Hitbox {
-  group: HitGroup;
-  a: Vector3;
-  b: Vector3;
-  r: number;
-}
-
-const boxes: Hitbox[] = [
-  { group: 'head', a: new Vector3(), b: new Vector3(), r: 0.135 },
-  { group: 'chest', a: new Vector3(), b: new Vector3(), r: 0.17 },
-  { group: 'chest', a: new Vector3(), b: new Vector3(), r: 0.1 },
-  { group: 'stomach', a: new Vector3(), b: new Vector3(), r: 0.17 },
-  { group: 'legs', a: new Vector3(), b: new Vector3(), r: 0.095 },
-  { group: 'legs', a: new Vector3(), b: new Vector3(), r: 0.095 },
-];
-
-/** Położenie głowy: lekko przed osią ciała, zgodnie z modelem 3D. */
-export function headPos(c: Combatant, out: Vector3): Vector3 {
-  const f = 0.06 + 0.1 * c.body.duck;
-  return out.set(
-    c.body.pos.x - Math.sin(c.yaw) * f,
-    c.body.pos.y + c.body.height - 0.16,
-    c.body.pos.z - Math.cos(c.yaw) * f,
-  );
-}
-
-/** Zwraca współdzieloną tablicę — nie przechowywać referencji. */
-export function hitboxes(c: Combatant): readonly Hitbox[] {
-  const { pos, height: h, duck } = c.body;
-  const fx = -Math.sin(c.yaw);
-  const fz = -Math.cos(c.yaw);
-  const rx = Math.cos(c.yaw);
-  const rz = -Math.sin(c.yaw);
-  const set = (v: Vector3, right: number, up: number, fwd: number): void => {
-    v.set(pos.x + rx * right + fx * fwd, pos.y + up, pos.z + rz * right + fz * fwd);
-  };
-  headPos(c, boxes[0].a);
-  boxes[0].b.copy(boxes[0].a);
-  boxes[0].b.y += 0.04;
-  const lean = 0.03 + 0.08 * duck;
-  const hip = h * 0.53 - 0.1 * duck;
-  set(boxes[1].a, 0, h - 0.46, lean);
-  set(boxes[1].b, 0, hip + 0.28, lean * 0.6);
-  set(boxes[2].a, -0.2, h - 0.42, lean);
-  set(boxes[2].b, 0.2, h - 0.42, lean);
-  set(boxes[3].a, 0, hip + 0.14, 0);
-  set(boxes[3].b, 0, hip, 0);
-  const knee = 0.18 * duck;
-  set(boxes[4].a, -0.11, hip - 0.08, knee);
-  set(boxes[4].b, -0.12, 0.08, -0.05 * duck);
-  set(boxes[5].a, 0.11, hip - 0.08, knee);
-  set(boxes[5].b, 0.12, 0.08, -0.05 * duck);
-  return boxes;
-}
 
 /** Przecięcie promienia z kapsułą; zwraca odległość lub -1. */
 export function rayCapsule(o: Vector3, d: Vector3, a: Vector3, b: Vector3, r: number): number {
@@ -104,7 +50,7 @@ export interface BodyHit {
   group: HitGroup;
 }
 
-/** Trafienie w postać: głowa ma pierwszeństwo, gdy promień przechodzi przez nią i tors na podobnej głębokości. */
+/** Trafienie w postać: głowa ma pierwszeństwo przed resztą ciała. */
 export function rayCombatant(o: Vector3, d: Vector3, c: Combatant, inflate = 0): BodyHit | null {
   const cx = c.body.pos.x - o.x;
   const cy = c.body.pos.y + c.body.height / 2 - o.y;
@@ -114,18 +60,21 @@ export function rayCombatant(o: Vector3, d: Vector3, c: Combatant, inflate = 0):
   const px = cx - d.x * along, py = cy - d.y * along, pz = cz - d.z * along;
   if (px * px + py * py + pz * pz > 1.5) return null;
   let best = Infinity;
+  let at = 0;
   let group: HitGroup = 'chest';
   for (const hb of hitboxes(c)) {
     const t = rayCapsule(o, d, hb.a, hb.b, hb.r + inflate);
     if (t < 0) continue;
-    const bias = hb.group === 'head' ? t - 0.2 : t;
+    // Kula lecąca przez głowę liczy się jako głowa, choćby po drodze musnęła rękę albo bark.
+    const bias = hb.group === 'head' ? t - 1 : t;
     if (bias < best) {
       best = bias;
+      at = t;
       group = hb.group;
     }
   }
   if (best === Infinity) return null;
-  return { t: Math.max(0, best), group };
+  return { t: Math.max(0, at), group };
 }
 
 const RANGE = 180;

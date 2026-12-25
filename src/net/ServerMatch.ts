@@ -49,16 +49,39 @@ const SLIP_MAX = 8 * TICK;
 const atRest = ({ arms: a, planting, defusing }: Combatant, now: number): boolean =>
   a.nextAttack < now - 0.1 && a.readyAt < now - 0.1 && a.reloadEnd === 0 && a.burstLeft === 0 && a.nadeState === 0 && a.cockAt === 0 && planting === 0 && defusing === 0;
 
+/** Postawa postaci w danej chwili: wszystko, od czego zależą jej hitboxy. */
 interface Past {
   t: number;
   x: number;
   y: number;
   z: number;
+  vx: number;
+  vy: number;
+  vz: number;
   height: number;
   duck: number;
   yaw: number;
+  pitch: number;
+  stride: number;
+  ground: boolean;
   alive: boolean;
 }
+
+const pastOf = (c: Combatant, t: number): Past => {
+  const { pos, vel, height, duck, onGround } = c.body;
+  return { t, x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vy: vel.y, vz: vel.z, height, duck, yaw: c.yaw, pitch: c.pitch, stride: c.stride, ground: onGround, alive: c.alive };
+};
+
+const restore = (c: Combatant, p: Past): void => {
+  c.body.pos.set(p.x, p.y, p.z);
+  c.body.vel.set(p.vx, p.vy, p.vz);
+  c.body.height = p.height;
+  c.body.duck = p.duck;
+  c.body.onGround = p.ground;
+  c.yaw = p.yaw;
+  c.pitch = p.pitch;
+  c.stride = p.stride;
+};
 
 interface Recorded {
   bytes: Uint8Array;
@@ -233,20 +256,15 @@ export class ServerMatch extends Match {
     this.runCommand(c, net.cmd, dt, frozen);
     this.now = now;
     if (saved) {
-      for (const s of saved) {
-        s.c.body.pos.set(s.x, s.y, s.z);
-        s.c.body.height = s.height;
-        s.c.body.duck = s.duck;
-        s.c.yaw = s.yaw;
-      }
+      for (const s of saved) restore(s.c, s.p);
     }
     this.rng = rng;
   }
 
   /** Ustawia innych tam, gdzie strzelający widział ich na swoim ekranie; kolegów tylko wtedy, gdy można ich trafić. */
-  private rewind(shooter: Combatant, view: number): (Past & { c: Combatant })[] {
+  private rewind(shooter: Combatant, view: number): { c: Combatant; p: Past }[] {
     const t = Math.min(this.now, Math.max(this.now - MAX_REWIND, view));
-    const saved: (Past & { c: Combatant })[] = [];
+    const saved: { c: Combatant; p: Past }[] = [];
     for (const c of this.combatants) {
       if (c === shooter || !c.alive || (c.team === shooter.team && !this.teamFire)) continue;
       const list = this.past[c.id];
@@ -254,14 +272,14 @@ export class ServerMatch extends Match {
       while (i > 0 && list[i].t > t) i--;
       const a = list[i];
       if (!a || !a.alive || a.t > t) continue;
-      const b = list[i + 1] ?? { ...a, t: this.now, x: c.body.pos.x, y: c.body.pos.y, z: c.body.pos.z, height: c.body.height, duck: c.body.duck, yaw: c.yaw };
+      const now = pastOf(c, this.now);
+      const b = list[i + 1] ?? now;
       const k = b.t > a.t ? Math.min(1, (t - a.t) / (b.t - a.t)) : 0;
-      const p = c.body.pos;
-      saved.push({ c, t: 0, x: p.x, y: p.y, z: p.z, height: c.body.height, duck: c.body.duck, yaw: c.yaw, alive: true });
-      p.set(lerp(a.x, b.x, k), lerp(a.y, b.y, k), lerp(a.z, b.z, k));
-      c.body.height = lerp(a.height, b.height, k);
-      c.body.duck = lerp(a.duck, b.duck, k);
-      c.yaw = a.yaw + wrapAngle(b.yaw - a.yaw) * k;
+      saved.push({ c, p: now });
+      restore(c, {
+        ...a, x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k), height: lerp(a.height, b.height, k), duck: lerp(a.duck, b.duck, k),
+        yaw: a.yaw + wrapAngle(b.yaw - a.yaw) * k, pitch: lerp(a.pitch, b.pitch, k), stride: (a.stride + ((b.stride - a.stride + 1) % 1) * k) % 1,
+      });
     }
     return saved;
   }
@@ -280,8 +298,7 @@ export class ServerMatch extends Match {
     if (this.phase === 'matchEnd') for (const p of this.pilots.values()) this.idle(p.c);
     for (const c of this.combatants) {
       const l = this.past[c.id];
-      const p = c.body.pos;
-      l.push({ t: this.now, x: p.x, y: p.y, z: p.z, height: c.body.height, duck: c.body.duck, yaw: c.yaw, alive: c.alive });
+      l.push(pastOf(c, this.now));
       if (l.length > HISTORY) l.shift();
     }
   }

@@ -5,6 +5,7 @@ import type { NetMatch } from '../src/net/NetMatch';
 import { createCmd, type Combatant } from '../src/state/Combatant';
 import type { GameEvents } from '../src/state/Events';
 import { MSG_CMD, PROTOCOL, writeCmd } from '../src/net/wire';
+import { hitboxes } from '../src/weapons/Hitboxes';
 import { place } from './helpers';
 import { FakeClient, Net, type Link } from './net-helpers';
 
@@ -172,9 +173,12 @@ describe('multiplayer', () => {
       const seen = at(m, foe);
       const my = m.human!;
       const p = seen.prevPos.clone().lerp(seen.body.pos, m.viewAlpha);
-      m.humanCmd.yaw = Math.atan2(my.body.pos.x - p.x, my.body.pos.z - p.z);
       const d = Math.hypot(p.x - my.body.pos.x, p.z - my.body.pos.z);
-      m.humanCmd.pitch = Math.atan2(p.y + 1.15 - (my.body.pos.y + 1.63), d);
+      // Na ekranie widać klatkę piersiową, a nie punkt nad stopami: w biegu tułów jest pochylony.
+      const ribs = hitboxes(seen)[3];
+      const chest = ribs.a.clone().add(ribs.b).multiplyScalar(0.5).sub(seen.body.pos).add(p);
+      m.humanCmd.yaw = Math.atan2(my.body.pos.x - chest.x, my.body.pos.z - chest.z);
+      m.humanCmd.pitch = Math.atan2(chest.y - (my.body.pos.y + 1.63), d);
       m.humanCmd.attack = Math.floor(net.time * 2.5) % 2 === 0;
     };
     net.run(8);

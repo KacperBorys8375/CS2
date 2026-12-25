@@ -6,7 +6,7 @@ import { EYE_BELOW_TOP, HULL_RADIUS, STAND_HEIGHT } from '../physics/PlayerMovem
 import { activeGun, blindness, createCmd, eyePos, type Combatant, type UserCmd } from '../state/Combatant';
 import type { Match } from '../state/Match';
 import type { SiteId, Spot } from '../map/MapData';
-import { headPos } from '../weapons/Ballistics';
+import { headPos } from '../weapons/Hitboxes';
 import { FIRE_DPS } from '../weapons/Fire';
 import { predictThrow } from '../weapons/Grenades';
 import { GUNS, NADES, isNade, type GunDef, type NadeId } from '../weapons/WeaponDefs';

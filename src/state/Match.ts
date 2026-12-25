@@ -1,6 +1,6 @@
 /** Mecz: rundy MR12, bomba, ekonomia, obrażenia i tick wszystkich podsystemów. */
 import { Vector3 } from 'three';
-import { Rng, clamp, dirFromAngles } from '../engine/math';
+import { Rng, clamp, dirFromAngles, wrapAngle } from '../engine/math';
 import { SOLID_PLAYER, SOLID_SIGHT, createTrace, type CollisionWorld } from '../physics/CollisionWorld';
 import { HULL_RADIUS, PlayerMovement, U, createBody } from '../physics/PlayerMovement';
 import { calloutAt, inRect, type MapDef, type SiteId, type Spawn, type Team } from '../map/MapData';
@@ -20,6 +20,7 @@ import {
   denyGift, giftable, priceFor,
 } from './Economy';
 import { EventBus, type RoundEndReason } from './Events';
+import { hipTurn, strideRate } from './Gait';
 import { MODES, type ModeDef, type ModeId } from './Modes';
 import { KITS, dealKits, kitArms, planRetake, rollTier } from './Retake';
 import { HEAL_DELAY, HEAL_STEP, WAVE_MONEY, WAVE_SLOTS, armFoe, foeDamage, rollFoe, waveOf, waveReward } from './Waves';
@@ -907,6 +908,11 @@ export class Match implements SimContext {
     }
     if (c.body.onGround) {
       const sp = Math.hypot(c.body.vel.x, c.body.vel.z);
+      if (sp > 0.3) {
+        const theta = wrapAngle(Math.atan2(-c.body.vel.x, -c.body.vel.z) - c.yaw);
+        const fwd = Math.cos(theta - hipTurn(theta, Math.abs(theta) > 1.65, c.body.duck));
+        c.stride = (c.stride + strideRate(sp, fwd) * dt) % 1;
+      }
       c.stepDist += sp * dt;
       const loud = sp > 145 * U ? 1 : 0.1;
       if (c.stepDist > (loud === 1 ? 2.05 : 1.5) && sp > 0.7) {

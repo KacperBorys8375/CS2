@@ -4,7 +4,7 @@ import { buildMap } from '../src/map/MapData';
 import { NavGrid } from '../src/map/NavGrid';
 import { Match, type MatchConfig } from '../src/state/Match';
 import { createCmd, eyePos, freshGun, type Combatant, type UserCmd } from '../src/state/Combatant';
-import { headPos } from '../src/weapons/Ballistics';
+import { headPos } from '../src/weapons/Hitboxes';
 import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
 
 export const DT = 1 / 64;

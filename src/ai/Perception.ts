@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import { SOLID_SIGHT } from '../physics/CollisionWorld';
 import { blindness, eyePos, type Combatant } from '../state/Combatant';
 import type { SimContext } from '../state/Sim';
-import { headPos } from '../weapons/Ballistics';
+import { headPos } from '../weapons/Hitboxes';
 import { dirFromAngles } from '../engine/math';
 
 export interface Sight {

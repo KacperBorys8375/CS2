@@ -128,6 +128,8 @@ export interface Combatant {
   planting: number;
   defusing: number;
   stepDist: number;
+  /** Faza kroku 0..1: według niej ruszają się nogi modelu i ich hitboxy. */
+  stride: number;
   /** Do kiedy zawodnik jest widoczny na radarze przeciwników. */
   spottedUntil: number;
   spottedPos: Vector3;
@@ -245,6 +247,7 @@ export function createCombatant(id: number, name: string, team: Team, human: boo
     planting: 0,
     defusing: 0,
     stepDist: 0,
+    stride: 0,
     spottedUntil: 0,
     spottedPos: new Vector3(),
     diedAt: 0,

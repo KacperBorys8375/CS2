@@ -8,7 +8,8 @@ import type { Team } from '../map/MapData';
 import type { CollisionWorld } from '../physics/CollisionWorld';
 import { heldGun, type Combatant, type GunState } from '../state/Combatant';
 import { ALL_MODELS, agentOf, isKnifeModel, modelOf, unpackTune, type ModelId } from '../weapons/Skins';
-import { GUNS, isGun, isNade, type WeaponId } from '../weapons/WeaponDefs';
+import { holdKind } from '../weapons/Hitboxes';
+import { GUNS, isGun, type WeaponId } from '../weapons/WeaponDefs';
 import { pairSide } from '../weapons/SidearmMoves';
 import { createWeaponModel, worldWeaponGeometry, type PropId } from '../weapons/WeaponModels';
 import { paintFit, paintLayer, paintTones, patchWorldPaint, wearLevel, type Extent } from '../weapons/models/Paints';
@@ -441,7 +442,7 @@ function holdOf(id: ModelId, geo: BufferGeometry): Hold {
       hi = Math.max(hi, p.getY(i));
     }
   const def = isGun(id) ? GUNS[id] : null;
-  const kind = def ? (def.kind === 'shotgun' || def.kind === 'mg' ? 'rifle' : def.kind === 'taser' ? 'pistol' : def.kind) : isNade(id) ? 'nade' : isKnifeModel(id) ? 'knife' : 'c4';
+  const kind = isKnifeModel(id) ? 'knife' : holdKind(id as WeaponId);
   return {
     kind, right: w.right.clone(), left: w.leftStyle === 'none' ? null : w.left.clone(), under: w.leftStyle === 'under', muzzle: w.muzzle.clone(), eject: w.eject.clone(),
     buttY: (lo + hi) / 2, buttZ: back, shell: def?.shellReload ?? false, claw: w.grip.ring !== undefined, dual: w.twin,
