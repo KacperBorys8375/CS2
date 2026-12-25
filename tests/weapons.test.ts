@@ -8,7 +8,7 @@ import { Match, type MatchConfig } from '../src/state/Match';
 import { createCombatant, type Combatant, type UserCmd } from '../src/state/Combatant';
 import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
 import { currentInaccuracy, maxSpeedOf } from '../src/weapons/WeaponSystem';
-import { sprayPath } from '../src/weapons/Recoil';
+import { hitPunch, sprayPath } from '../src/weapons/Recoil';
 import { U } from '../src/physics/PlayerMovement';
 import { aimAt, arm, map, nav, place, puppetMatch, run, runUntil, type Script } from './helpers';
 
@@ -40,6 +40,22 @@ function shootOnce(d: Duel, gun: GunId, part: 'head' | 'chest'): number {
   d.m.tick(1 / 64);
   return before - d.ct.hp;
 }
+
+describe('celownik po trafieniu', () => {
+  it('kamizelka i hełm trzymają celownik, bez nich trafienie go podrywa', () => {
+    expect(hitPunch('chest', true, 30)).toBe(0);
+    expect(hitPunch('chest', false, 30)).toBeCloseTo(3);
+    expect(hitPunch('head', false, 80)).toBeGreaterThan(hitPunch('head', true, 80));
+    expect(hitPunch('legs', false, 60)).toBe(0);
+    const { m, ct: me, t: foe } = duel(12, false);
+    for (let i = 0; i < 6; i++) m.damage(me, foe, { amount: 14, group: 'chest', armorPen: 0.5, weapon: 'glock', dir: new Vector3(0, 0, 1) });
+    // Seria nie wyrzuca celownika w niebo, a po chwili wraca on na miejsce.
+    expect(me.arms.punch.pitch).toBeGreaterThan(3);
+    expect(me.arms.punch.pitch).toBeLessThanOrEqual(7);
+    run(m, 0.8);
+    expect(Math.abs(me.arms.punch.pitch)).toBeLessThan(0.05);
+  });
+});
 
 describe('obrażenia', () => {
   it('AK zabija jednym strzałem w głowę przez hełm, M4 i pistolety startowe nie', () => {

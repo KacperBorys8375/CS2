@@ -315,10 +315,14 @@ export class CharacterRenderer {
     return pairSide(a.anim && n > a.anim.shots ? n - 1 : n) < 0;
   }
 
-  hurt(c: Combatant, now: number): void {
+  /** Ciało ugina się zależnie od tego, w co i z której strony trafiła kula. */
+  hurt(c: Combatant, from: Combatant | null, group: string, now: number): void {
     const a = this.actor(c).anim!;
     a.hitAt = now;
-    a.hitSide = Math.random() < 0.5 ? -1 : 1;
+    a.hitPart = group === 'head' ? 'head' : group === 'legs' ? 'legs' : 'body';
+    const turn = from && from !== c ? Math.atan2(c.body.pos.x - from.body.pos.x, c.body.pos.z - from.body.pos.z) - c.yaw : Math.random() * 6.28;
+    a.hitFront = Math.cos(turn);
+    a.hitSide = Math.sin(turn) + (Math.random() - 0.5) * 0.7;
   }
 
   private actor(c: Combatant): Actor {

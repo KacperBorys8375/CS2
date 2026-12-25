@@ -1078,7 +1078,7 @@ export class Game {
     bus.on('impact', (e) => this.fx.impact(e.pos, e.normal, e.mat, e.exit));
     bus.on('blood', (e) => this.fx.blood(match, e.pos, e.dir, e.head));
     bus.on('hurt', (e) => {
-      this.chars.hurt(e.victim, match.now);
+      this.chars.hurt(e.victim, e.attacker, e.group, match.now);
       if (e.weapon === 'zeus' && !this.firstPerson(e.victim)) this.fx.shock(e.victim.body.pos.clone().setY(e.victim.body.pos.y + 1.2));
       if (e.group === 'head' && e.armorHit && !this.firstPerson(e.victim)) this.fx.helmet(eyePos(e.victim, new Vector3()).add(v1.set(0, 0.09, 0)));
       if (this.firstPerson(e.victim)) {

@@ -4,6 +4,7 @@
  * Wzór serii jest więc zawsze ten sam, ale zależy też od tempa ognia i przerw między strzałami.
  */
 import { DEG } from '../engine/math';
+import type { HitGroup } from '../state/Events';
 
 /** Opis odrzutu jednego trybu ognia: kąt i siła kopnięcia oraz ich wahania. */
 export interface RecoilSpec {
@@ -94,6 +95,13 @@ export function applyKick(vel: Punch, k: Kick, scale = 1): void {
   const v = k.power * SCALE * scale;
   vel.yaw += Math.sin(k.angle * DEG) * v;
   vel.pitch += Math.cos(k.angle * DEG) * v;
+}
+
+/** O ile stopni trafienie podrywa celownik. Kamizelka i hełm przed tym chronią, dlatego bez nich pierwszy celny strzał zwykle wygrywa pojedynek. */
+export function hitPunch(group: HitGroup, armored: boolean, damage: number): number {
+  if (group === 'legs') return 0;
+  if (group === 'head') return armored ? Math.min(3, damage * 0.08) : Math.min(6, damage * 0.2);
+  return armored ? 0 : Math.min(4, damage * 0.1);
 }
 
 /** Ruch lufy w jednym kroku symulacji. */

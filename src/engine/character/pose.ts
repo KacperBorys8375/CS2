@@ -61,7 +61,10 @@ export interface Anim {
   shots: number;
   shotAt: number;
   hitAt: number;
+  /** Skąd padł strzał: `hitFront` 1 = z przodu, −1 = w plecy; `hitSide` ku bokowi, na który leci ciało. */
+  hitFront: number;
   hitSide: number;
+  hitPart: 'head' | 'body' | 'legs';
   feet: [Foot, Foot];
   px: number;
   pz: number;
@@ -89,7 +92,7 @@ const foot = (): Foot => ({ x: 0, z: 0, lift: 0, yaw: 0, heel: 0, ground: 0, ste
 export function createAnim(c: Combatant): Anim {
   return {
     phase: Math.random(), move: 0, hip: 0, bodyYaw: c.yaw, back: false, settle: false, air: 0, land: 0, vy: 0, lean: 0, side: 0, blade: -0.4,
-    shots: c.arms.shots, shotAt: -10, hitAt: -10, hitSide: 1, feet: [foot(), foot()], px: 0, pz: 0, fresh: true, rh: new Vector3(), lh: new Vector3(),
+    shots: c.arms.shots, shotAt: -10, hitAt: -10, hitFront: 1, hitSide: 1, hitPart: 'body', feet: [foot(), foot()], px: 0, pz: 0, fresh: true, rh: new Vector3(), lh: new Vector3(),
     p: Array.from({ length: BONES }, () => new Vector3()), q: Array.from({ length: BONES }, () => new Quaternion()),
     wp: new Vector3(), wq: new Quaternion(), wp2: new Vector3(), wq2: new Quaternion(), weaponShown: true, slung: false, drop: 0,
   };
@@ -493,8 +496,11 @@ export function solvePose(a: Anim, c: Combatant, h: Hold, pos: Vector3, height: 
   const stride = Math.sin(a.phase * Math.PI * 2);
   const bounce = Math.cos(a.phase * Math.PI * 4 + 0.6) * a.move;
   const breath = Math.sin(now * 1.7 + c.id * 1.3);
-  const flinch = Math.max(0, 1 - (now - a.hitAt) / 0.24);
+  const flinch = Math.max(0, 1 - (now - a.hitAt) / 0.3);
   const hit = flinch * flinch * Math.min(1, (now - a.hitAt) / 0.03);
+  // W głowę: odrzuca ją od strzału. W tułów: z przodu zgina, z tyłu wygina. W nogi: ciało siada na trafionym boku.
+  const jolt = a.hitPart === 'head' ? hit : 0;
+  const gut = a.hitPart === 'body' ? hit : a.hitPart === 'legs' ? hit * 0.7 : hit * 0.35;
 
   // --- tułów zawieszony na głowie
   const pitch = clamp(c.pitch + (arms.punch.pitch * DEG) * 0.5, -1.45, 1.45);
@@ -507,8 +513,8 @@ export function solvePose(a: Anim, c: Combatant, h: Hold, pos: Vector3, height: 
   } else if (h.kind === 'knife' && now - arms.knifeSwing < 0.3) blade = 0.1;
   if (busy) blade = -0.08;
   a.blade = damp(a.blade, blade, 12, dt);
-  const chestPitch = -lean * 1.15 + pitch * (pitch > 0 ? 0.27 : 0.2) - hit * 0.16;
-  const roll = a.side + hit * 0.1 * a.hitSide;
+  const chestPitch = -lean * 1.15 + pitch * (pitch > 0 ? 0.27 : 0.2) - gut * 0.2 * (a.hitFront > 0 ? 1 : -0.8);
+  const roll = a.side + gut * 0.17 * a.hitSide;
 
   // R = pochylenie w układzie celowania × obrót tułowia.
   a.q[B.pelvis].setFromAxisAngle(X, -lean * 0.45 + pitch * 0.06).multiply(q0.setFromAxisAngle(Z, a.side * 0.6 + stride * 0.045 * a.move)).multiply(q0.setFromAxisAngle(Y, a.hip + twist));
@@ -516,7 +522,7 @@ export function solvePose(a: Anim, c: Combatant, h: Hold, pos: Vector3, height: 
   a.q[B.spine].copy(a.q[B.pelvis]).slerp(a.q[B.chest], 0.5);
   const shouldered = h.kind === 'rifle' || h.kind === 'sniper' || h.kind === 'smg';
   const lookDown = busy ? -0.45 : 0;
-  a.q[B.head].setFromAxisAngle(X, clamp(pitch * (pitch > 0 ? 0.8 : 0.74) + lookDown, -0.95, 0.95) - hit * 0.12).multiply(q0.setFromAxisAngle(Z, (shouldered ? -0.13 : 0) + hit * 0.16 * a.hitSide)).multiply(q0.setFromAxisAngle(Y, shouldered ? -0.05 : 0));
+  a.q[B.head].setFromAxisAngle(X, clamp(pitch * (pitch > 0 ? 0.8 : 0.74) + lookDown, -0.95, 0.95) + jolt * 0.42 * a.hitFront - gut * 0.1).multiply(q0.setFromAxisAngle(Z, (shouldered ? -0.13 : 0) + (jolt * 0.34 + gut * 0.1) * a.hitSide)).multiply(q0.setFromAxisAngle(Y, shouldered ? -0.05 : 0));
   a.q[B.neck].copy(a.q[B.chest]).slerp(a.q[B.head], 0.55);
 
   // Środek głowy pokrywa się z hitboxem (kapsuła od h−0.16 do h−0.12).

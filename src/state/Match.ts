@@ -6,6 +6,7 @@ import { HULL_RADIUS, PlayerMovement, U, createBody } from '../physics/PlayerMov
 import { calloutAt, inRect, type MapDef, type SiteId, type Spawn, type Team } from '../map/MapData';
 import type { NavGrid } from '../map/NavGrid';
 import { GrenadeSystem } from '../weapons/Grenades';
+import { hitPunch } from '../weapons/Recoil';
 import { bestWeapon, landPenalty, maxSpeedOf, switchTo, updateWeapon } from '../weapons/WeaponSystem';
 import { GUNS, GUN_SLOTS, NADES, NADE_LIMIT, NADE_ORDER, isGun, isNade, startPistol, type GunId, type NadeId } from '../weapons/WeaponDefs';
 import { Perception } from '../ai/Perception';
@@ -111,6 +112,8 @@ const BOMB_RADIUS = 1.7;
 /** Część obrażeń, którą dostaje kolega z drużyny, i kara za jego śmierć (`ff_damage_reduction_*` i `cash_player_killed_teammate` z trybu turniejowego CS2). */
 const MATE_BULLET = 0.33;
 const MATE_HE = 0.85;
+/** Seria trafień nie podrywa celownika wyżej niż na tyle stopni. */
+const MAX_HIT_PUNCH = 7;
 const MATE_OTHER = 0.4;
 const MATE_KILL_FINE = 300;
 /** Tak oślepiony strzelec dostaje znaczek przy zabójstwie. */
@@ -1445,6 +1448,10 @@ export class Match implements SimContext {
       victim.damageFrom.set(attacker.id, (victim.damageFrom.get(attacker.id) ?? 0) + dealt);
     }
     if (info.tag !== undefined) victim.body.velModifier = Math.min(victim.body.velModifier, info.tag);
+    if (info.weapon !== 'bomb' && info.weapon !== 'fall' && isGun(info.weapon)) {
+      const { punch } = victim.arms;
+      punch.pitch = Math.max(punch.pitch, Math.min(MAX_HIT_PUNCH, punch.pitch + hitPunch(info.group, armorHit, dealt)));
+    }
     this.bus.emit('hurt', { victim, attacker, damage: dealt, group: info.group, armorHit, weapon: info.weapon });
     this.director.onHurt(victim, attacker);
     if (victim.hp <= 0) this.kill(victim, attacker, info);
