@@ -182,11 +182,38 @@ export class NavGrid {
       const t = steps === 0 ? 0 : s / steps;
       const i = this.index(ax + (bx - ax) * t, az + (bz - az) * t);
       if (i === prev) continue;
+      // Stoi przyklejony do ściany, czyli na polu, które siatka uważa za zajęte: liczy się dopiero to, dokąd z niego zejdzie.
+      if (prev < 0 && i >= 0 && !this.walkable[i] && t * dist < NAV_CELL) continue;
       if (i < 0 || !this.walkable[i] || this.clearance[i] < minClear) return false;
       if (prev >= 0 && Math.abs(this.height[i] - this.height[prev]) > STEP_HEIGHT * 1.6) return false;
       prev = i;
     }
     return true;
+  }
+
+  /**
+   * Najbliższe pole spełniające `safe`, licząc drogą, a nie w linii prostej. W `out` zapisuje najdalsze miejsce tej drogi,
+   * do którego można iść na wprost. Zwraca false, gdy w promieniu kilku metrów takiego pola nie ma.
+   */
+  wayOut(from: Vector3, safe: (x: number, y: number, z: number) => boolean, out: Vector3): boolean {
+    const start = this.nearest(from.x, from.z, from.y);
+    if (start < 0) return false;
+    const { w } = this;
+    const prev = new Map<number, number>([[start, -1]]);
+    for (const i of prev.keys()) {
+      if (prev.size > 700) return false;
+      this.centerOf(i, out);
+      if (safe(out.x, out.y, out.z)) {
+        for (let k = i; k >= 0; k = prev.get(k)!) {
+          this.centerOf(k, out);
+          if (this.lineWalkable(from.x, from.z, out.x, out.z, 0)) break;
+        }
+        return true;
+      }
+      for (const k of [i - 1, i + 1, i - w, i + w])
+        if (this.walkable[k] === 1 && !prev.has(k) && Math.abs(this.height[k] - this.height[i]) <= STEP_HEIGHT * 1.2) prev.set(k, i);
+    }
+    return false;
   }
 
   /**

@@ -136,6 +136,26 @@ describe('granaty botów', () => {
   });
 });
 
+describe('ucieczka z ognia', () => {
+  it('przyciśnięty do rogu w ślepym kącie znajduje wyjście z płomieni', () => {
+    const { m, bots, foes } = scene('T', { teamSize: 1 });
+    foes.forEach((c) => place(c, 10, 90));
+    const b = bots[0];
+    idle(b);
+    // Wnęka drzwi przy bombsite'cie A: jedyna droga prowadzi z powrotem, przez ogień i za róg.
+    place(b.c, 93.62, 14.62, 0, 2);
+    const p = m.grenades.throw(m, foes[0], 'molotov', 1);
+    p.pos.set(92.4 - 48, 2.3, 12.6 - 48);
+    p.prev.copy(p.pos);
+    p.vel.set(0, -2, 0);
+    const burning = (): boolean => m.grenades.fireAt(b.c.body.pos, 0) !== null;
+    expect(runUntil(m, 2, burning)).toBe(true);
+    // Podskok w miejscu też na chwilę wynosi go z ognia, dlatego liczy się dopiero odejście.
+    expect(runUntil(m, 2, () => !burning() && Math.hypot(b.c.body.pos.x - 45.62, b.c.body.pos.z + 33.38) > 2)).toBe(true);
+    expect(b.c.hp).toBeGreaterThan(50);
+  });
+});
+
 describe('ucieczka przed bombą', () => {
   it('schronienie leży poza zasięgiem fali i da się tam dobiec', () => {
     for (const site of ['A', 'B'] as const) {

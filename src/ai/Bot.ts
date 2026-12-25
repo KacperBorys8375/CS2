@@ -157,12 +157,16 @@ export class Bot {
   private walked = 0;
   private unstickUntil = 0;
   private unstickDir = 1;
+  /** Do kiedy bot po próbie odklejenia się po prostu idzie nową trasą. */
+  private unstickRest = 0;
   private jumpNow = false;
   /** Krótki ogień na pamięć w dym albo za róg. */
   private readonly spamAt = new Vector3();
   private spamUntil = 0;
   private readonly fleeTo = new Vector3();
   private fleeUntil = 0;
+  /** Biegnie do zakrętu w ogniu, a nie od razu do bezpiecznego miejsca. */
+  private fleeHop = false;
   /** Od kiedy stoi przed ogniem, który zagradza drogę. */
   private fireWait = 0;
   private readonly lastPos = new Vector3();
@@ -220,7 +224,7 @@ export class Bot {
     this.glanceUntil = 0;
     this.strafeUntil = 0;
     this.stuckTime = 0;
-    this.unstickUntil = 0;
+    this.unstickUntil = this.unstickRest = 0;
     this.thinkAt = 0;
     this.spamUntil = 0;
     this.fleeUntil = 0;
@@ -425,7 +429,8 @@ export class Bot {
       // Rozbrojenie kończymy w ogniu tylko wtedy, gdy starczy na to zdrowia.
       const left = c.defusing > 0 ? match.defuseTime(c) - c.defusing : c.planting > 0 ? match.plantTime(c) - c.planting : Infinity;
       if (left * FIRE_DPS < c.hp - 12) return;
-      if (now > this.fleeUntil || gr.fireAt(this.fleeTo, 0.2)) this.findExit();
+      const there = Math.hypot(this.fleeTo.x - c.body.pos.x, this.fleeTo.z - c.body.pos.z) < 0.4;
+      if (now > this.fleeUntil || there || (!this.fleeHop && gr.fireAt(this.fleeTo, 0.2))) this.findExit();
       cmd.use = false;
       cmd.crouch = false;
       cmd.walk = false;
@@ -461,6 +466,7 @@ export class Bot {
     const p = c.body.pos;
     let best = Infinity;
     this.fleeUntil = match.now + 0.8;
+    this.fleeHop = false;
     this.fleeTo.copy(p);
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2;
@@ -479,10 +485,8 @@ export class Bot {
         break;
       }
     }
-    if (best === Infinity) {
-      const f = match.grenades.fireAt(p, 0.2);
-      if (f) this.fleeTo.set(p.x * 2 - f.pos.x, p.y, p.z * 2 - f.pos.z);
-    }
+    // Na wprost sam ogień: wyjście jest za rogiem, a droga do niego prowadzi przez płomienie.
+    if (best === Infinity) this.fleeHop = match.nav.wayOut(p, (x, y, z) => !match.grenades.fireAt(v.set(x, y, z), 0.35), this.fleeTo);
   }
 
   private freezeLook(dt: number): void {
@@ -1634,7 +1638,9 @@ export class Bot {
     this.stuckTime = tried && moved < 0.45 && span < 1 ? this.stuckTime + span : 0;
     this.lastPos.copy(c.body.pos);
     this.lastPosAt = now;
+    if (now < this.unstickRest) return;
     if (this.stuckTime > 0.9) {
+      this.unstickRest = now + 1.4;
       this.unstickDir = this.freeSide();
       this.unstickUntil = now + 0.45;
       this.jumpNow = this.stuckTime > 1.4;
