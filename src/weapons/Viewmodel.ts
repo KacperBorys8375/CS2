@@ -7,6 +7,7 @@ import { heldGun, type Combatant } from '../state/Combatant';
 import { ALL_MODELS, hasCounter, isKnifeModel, modelOf, type ModelId } from './Skins';
 import { DRAW_OTHER, GUNS, isGun, isNade, type GunDef } from './WeaponDefs';
 import { createWeaponModel, placeGroup, weaponHands, type WeaponModel } from './WeaponModels';
+import { inspectPose, type Pose6 } from './InspectMoves';
 import { KnifeMoves } from './KnifeMoves';
 import { feedBelt, rackBelt, reloadBelt, setBelt } from './BeltReload';
 import type { HandSet, Placed } from './models/Grips';
@@ -992,6 +993,15 @@ export class Viewmodel {
 
     const gun = isGun(id);
     const pistol = gun && (GUNS[id].kind === 'pistol' || GUNS[id].kind === 'taser');
+    if (gun && !pistol && inspectPose(GUNS[id].kind, t, seenPose)) {
+      rot.x += seenPose[0];
+      rot.y += seenPose[1];
+      rot.z += seenPose[2];
+      pos.x += seenPose[3];
+      pos.y += seenPose[4];
+      pos.z += seenPose[5];
+      return;
+    }
     // Najpierw prawy bok broni, potem lewy.
     rot.y += k * lerp(pistol ? 0.95 : 0.62, pistol ? -0.5 : -0.12, flip) + drift * k;
     rot.x += k * lerp(0.2, 0.42, flip);
@@ -1011,6 +1021,7 @@ export class Viewmodel {
 }
 
 const INSPECT = 4.2;
+const seenPose: Pose6 = [0, 0, 0, 0, 0, 0];
 /** Bronie, których części ruchome mają własną animację zamiast cyklu zamka. */
 /** Broń z magazynkiem w gnieździe pod komorą, który po strzale ma prawo drgnąć. */
 const LOOSE_MAG = new Set<ReloadStyle>(['ak', 'ar', 'side', 'top', 'hk', 'bolt', 'mp5']);
