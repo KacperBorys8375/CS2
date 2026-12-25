@@ -60,6 +60,8 @@ const MAX_VOICES = 44;
 /** Wysokość, z której niosą się udawane strzały granatu pozorującego — jak broń stojącego człowieka. */
 const DECOY_UP = 1.3;
 const SPEED_OF_SOUND = 340;
+/** Jak daleko na boki od źródła (m) szukamy drogi, którą dźwięk omija przeszkodę. */
+const SIDE = 1.5;
 
 interface Foley {
   weapon: GunId;
@@ -268,10 +270,27 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Ile dźwięku dochodzi z miejsca `p`: 1 = nic nie zasłania, 0 = gruby mur ze wszystkich stron.
+   * Źródło tuż za rogiem, nad murkiem albo za skrzynią słychać prawie czysto, bo dźwięk omija krawędź.
+   */
+  private openness(p: Vector3, lift: number): number {
+    const { collision, ear } = this;
+    if (collision.clear(ear, tmp.copy(p).setY(p.y + lift), SOLID_SIGHT)) return 1;
+    const d = Math.hypot(p.x - ear.x, p.z - ear.z) || 1;
+    const sx = (-(p.z - ear.z) / d) * SIDE;
+    const sz = ((p.x - ear.x) / d) * SIDE;
+    let n = 0;
+    if (collision.clear(ear, tmp.set(p.x + sx, p.y + lift, p.z + sz), SOLID_SIGHT)) n++;
+    if (collision.clear(ear, tmp.set(p.x - sx, p.y + lift, p.z - sz), SOLID_SIGHT)) n++;
+    if (collision.clear(ear, tmp.set(p.x, p.y + lift + 1.6, p.z), SOLID_SIGHT)) n++;
+    return n * 0.24;
+  }
+
   private occlude(s: Loop, t: number): void {
-    const open = this.collision.clear(this.ear, tmp.copy(s.pos).setY(s.pos.y + 0.6), SOLID_SIGHT);
-    s.filter.frequency.setTargetAtTime(open ? 14000 : 1500, t, 0.1);
-    s.gain.gain.setTargetAtTime(s.level * loudness(RANGES[s.range], s.pos.distanceTo(this.ear)) * (open ? 1 : 0.7), t, 0.1);
+    const open = this.openness(s.pos, 0.6);
+    s.filter.frequency.setTargetAtTime(1500 * (14000 / 1500) ** open, t, 0.1);
+    s.gain.gain.setTargetAtTime(s.level * loudness(RANGES[s.range], s.pos.distanceTo(this.ear)) * (0.7 + 0.3 * open), t, 0.1);
   }
 
   /** Dźwięk ciągły w miejscu; gra do `stopLoop`. */
@@ -340,12 +359,12 @@ export class AudioEngine {
       gain *= loudness(RANGES[o.range ?? 'hit'], d);
       if (gain < 0.006 || (this.voices >= MAX_VOICES && gain < 0.25)) return;
       delay += d / SPEED_OF_SOUND;
-      const blocked = d > 1.5 && !this.collision.clear(this.ear, tmp.copy(o.pos).setY(o.pos.y + 0.25), SOLID_SIGHT);
+      const open = d > 1.5 ? this.openness(o.pos, 0.25) : 1;
       // Ściana tłumi, ale kroki za rogiem mają być dalej czytelne.
-      if (blocked) gain *= 0.78;
+      gain *= 0.78 + 0.22 * open;
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
-      f.frequency.value = Math.max(500, (blocked ? 3600 : 19000) * Math.exp(-d / (blocked ? 70 : 42)));
+      f.frequency.value = Math.max(500, 3600 * (19000 / 3600) ** open * Math.exp(-d / (70 - 28 * open)));
       f.Q.value = 0.3;
       const p = ctx.createPanner();
       p.panningModel = d < 40 ? 'HRTF' : 'equalpower';
@@ -365,9 +384,14 @@ export class AudioEngine {
     const wet = o.wet ?? 0;
     if (wet > 0) {
       const sky = Math.min(this.vol.sample(wetPos.x, wetPos.z).sky, this.vol.sample(this.ear.x, this.ear.z).sky);
-      const s = ctx.createGain();
-      s.gain.value = wet;
-      g.connect(s).connect(sky < 0.55 ? this.tunnel : this.outdoor);
+      // W bramie i na progu słychać oba pogłosy naraz, więc przejście między nimi nie przeskakuje.
+      const out = Math.min(1, Math.max(0, (sky - 0.38) / 0.34));
+      for (const [room, part] of [[this.outdoor, out], [this.tunnel, 1 - out]] as const) {
+        if (part <= 0) continue;
+        const s = ctx.createGain();
+        s.gain.value = wet * Math.sqrt(part);
+        g.connect(s).connect(room);
+      }
     }
     this.voices++;
     src.onended = () => {
