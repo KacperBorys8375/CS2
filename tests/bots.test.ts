@@ -361,7 +361,8 @@ describe('uczciwość', () => {
     const command = m.director.command.bind(m.director);
     m.director.command = (c, dt) => (c.team === 'CT' ? command(c, dt) : { ...createCmd(), yaw: c.yaw });
     const cts = m.team('CT');
-    for (const c of cts) m.director.bots.get(c.id)!.diff.discipline = 3;
+    // Decyzja bywa losowa, a tu sprawdzamy, co dzieje się po niej.
+    (m.director as unknown as { shouldCede(hot: string, attackers: number): boolean }).shouldCede = (_hot, attackers) => attackers >= 3;
     run(m, 6);
     // Cała drużyna T stoi na A, a strzały nikogo nie zabijają: liczy się sama decyzja.
     const goal = map.plantSpots.A[0];
@@ -389,6 +390,25 @@ describe('uczciwość', () => {
       m.tick(DT);
     }
     expect(orders()).toContain('hold');
+  });
+
+  it('doświadczeni obrońcy we dwóch nie uciekają przed czterema, a sam na czterech bywa, że tak', () => {
+    const m = played({ difficulty: 'expert', playerTeam: null });
+    const d = m.director as unknown as { shouldCede(hot: 'A', attackers: number, bots: unknown[]): boolean; cedeKey: string };
+    const bots = m.team('CT').map((c) => m.director.bots.get(c.id)!);
+    const at = map.plantSpots.A[0];
+    const asked = (near: number): number => {
+      bots.forEach((b, i) => (i < near ? place(b.c, at.x + 48 + i, at.z + 48, 0, at.y) : place(b.c, 48, 80 + i)));
+      let n = 0;
+      for (let i = 0; i < 200; i++) {
+        d.cedeKey = '';
+        if (d.shouldCede('A', 4, bots)) n++;
+      }
+      return n;
+    };
+    expect(asked(2)).toBe(0);
+    expect(asked(1)).toBeGreaterThan(20);
+    expect(asked(1)).toBeLessThan(80);
   });
 
   it('pojedynek: bot nie kampi — sam szuka gracza albo podkłada bombę', () => {

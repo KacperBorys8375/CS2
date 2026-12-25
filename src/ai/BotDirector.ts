@@ -1044,7 +1044,9 @@ export class BotDirector {
     this.cedeKey = key;
     // Z graczem na bombsite'cie nikt go nie zostawia, a na małej mapie nie ma dokąd się cofnąć.
     if (match.map.siteIds.length < 2 || this.humansIn('CT').some((c) => this.areaOf(c.body.pos) === hot)) return false;
-    return attackers - near.length >= 2 && match.rng.chance(0.1 + 0.35 * (near[0] ?? bots[0]).diff.discipline);
+    // Oddany bombsite to zwykle przegrana runda, więc doświadczony obrońca wycofuje się dopiero sam na czterech.
+    const { discipline } = (near[0] ?? bots[0]).diff;
+    return attackers - near.length >= (near.length && discipline > 0.5 ? 3 : 2) && match.rng.chance(0.32 - 0.1 * discipline);
   }
 
   private cede(site: SiteId, bots: Bot[]): void {
