@@ -1,14 +1,15 @@
-/** Stała lista broni pod klawiszami 1–5 w prawym dolnym rogu i amunicja tuż obok środka ekranu, jak w CS2. */
+/** Stała lista broni z ich klawiszami w prawym dolnym rogu i amunicja tuż obok środka ekranu, jak w CS2. */
+import { keys, type Action } from '../engine/Keys';
 import { activeGun, type Combatant } from '../state/Combatant';
-import { GUNS, NADE_ORDER, weaponName, type NadeId, type WeaponId } from '../weapons/WeaponDefs';
+import { GUNS, NADE_ORDER, weaponName, type WeaponId } from '../weapons/WeaponDefs';
 import { magOf } from '../state/Perks';
 import { ICON, el, setClass, setStyle, setText, svg } from './dom';
 import { KNIVES, modelOf } from '../weapons/Skins';
 import { weaponIcon } from './WeaponArt';
 import type { WeaponIcons } from './WeaponIcons';
 
-/** Klawisze, które od razu wyciągają dany granat. */
-const NADE_KEYS: Record<NadeId, string> = { he: '6', flash: '7', smoke: '8', molotov: '9', decoy: '0' };
+/** Czynności, które wyciągają to, co leży w kolejnych wierszach. */
+const ROW_KEYS: readonly Action[] = ['primary', 'secondary', 'knife', 'nades', 'c4'];
 
 /** Jak długo (ms) lista jest jaśniejsza i ma podpis po zmianie broni. */
 const OPEN_MS = 2200;
@@ -27,6 +28,7 @@ export class WeaponPanel {
   private openUntil = 0;
 
   constructor(private readonly icons: WeaponIcons) {
+    keys.onChange(() => (this.key = ''));
     this.root = el('div', 'arms', ...this.rows);
   }
 
@@ -66,7 +68,7 @@ export class WeaponPanel {
       return e;
     };
     // Pod każdym granatem jego własny klawisz; czwórka przechodzi po kolei przez wszystkie.
-    const nades = NADE_ORDER.flatMap((id) => Array.from({ length: a.nades[id] }, (_, k) => el('span', a.active === id && k === 0 ? 'nade on' : 'nade', small(id, a.active === id && k === 0), el('small', '', k ? '' : NADE_KEYS[id]))));
+    const nades = NADE_ORDER.flatMap((id) => Array.from({ length: a.nades[id] }, (_, k) => el('span', a.active === id && k === 0 ? 'nade on' : 'nade', small(id, a.active === id && k === 0), el('small', '', k ? '' : keys.label(id)))));
     const held = NADE_ORDER.find((id) => id === a.active);
     if (held) nades.unshift(el('span', 'nm', weaponName(held)));
     const knife = gun('knife', KNIVES[c.loadout.knife].name);
@@ -84,7 +86,7 @@ export class WeaponPanel {
       setClass(row, 'on', on);
       setClass(row, 'split', i === 3 || (i === 2 && a.taser !== null));
       // Zestaw do rozbrajania tylko się ma, nie wybiera się go klawiszem.
-      row.replaceChildren(...items, el('kbd', '', i === 4 && !a.c4 ? '' : String(i + 1)));
+      row.replaceChildren(...items, el('kbd', '', i === 4 && !a.c4 ? '' : keys.label(ROW_KEYS[i])));
     });
   }
 }

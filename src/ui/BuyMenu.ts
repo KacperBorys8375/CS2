@@ -1,4 +1,5 @@
-/** Sklep pod B: klawisze 1–5 (kolumna, potem przedmiot), mysz przez wirtualny kursor, więc Pointer Lock nie jest zrywany. Broń w kolumnach pochodzi z zestawu wybranego w menu. */
+/** Sklep: klawisze 1–5 (kolumna, potem przedmiot), mysz przez wirtualny kursor, więc Pointer Lock nie jest zrywany. Broń w kolumnach pochodzi z zestawu wybranego w menu. */
+import { keys } from '../engine/Keys';
 import type { Combatant } from '../state/Combatant';
 import { ARSENAL_ROWS, type Arsenal, type ArsenalCol } from '../state/Arsenal';
 import { MAX_MONEY, SHOP, denyReason, lossBonus, moneyRules, priceFor, shopItem, unused, type ItemId, type ShopItem } from '../state/Economy';
@@ -72,6 +73,7 @@ export class BuyMenu {
   /** Zakupy bieżącej rundy i poprzedniej rundy z zakupami. */
   private bought: { match: Match | null; round: number; list: ItemId[] } = { match: null, round: 0, list: [] };
   private last: ItemId[] = [];
+  private readonly closeBtn = el('button', 'buy-act');
   private readonly againBtn = el('button', 'buy-act', '[F4] Powtórz zakup');
   onBuy: (ok: boolean) => void = () => {};
   onHover: () => void = () => {};
@@ -84,13 +86,17 @@ export class BuyMenu {
       b.addEventListener('click', run);
       return b;
     };
-    this.againBtn.type = 'button';
+    this.closeBtn.type = this.againBtn.type = 'button';
+    const name = (): void => setText(this.closeBtn, `[${keys.label('buy')}] Zamknij`);
+    name();
+    keys.onChange(name);
+    this.closeBtn.addEventListener('click', () => this.onClose());
     this.againBtn.addEventListener('click', () => this.rebuy());
     this.root.append(
       el('div', 'buy-panel',
         el('header', '', this.money, el('span', 'buy-time', this.timeLabel, this.time), this.later),
         this.cols, this.detail),
-      el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), el('span', '', '[Ctrl + LPM] Dla kolegi'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), act('[B] Zamknij', () => this.onClose()))),
+      el('div', 'buy-foot', this.bigMoney, el('div', 'buy-keys', el('span', '', '[PPM] Zwrot'), el('span', '', '[Ctrl + LPM] Dla kolegi'), this.againBtn, act('[F3] Kup zestaw', () => this.autoBuy()), this.closeBtn)),
     );
   }
 

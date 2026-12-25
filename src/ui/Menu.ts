@@ -1,5 +1,6 @@
 /** Menu główne i pauza w układzie CS2: ekran startowy z agentem, pasek zakładek u góry, wybór trybu, ustawienia z podzakładkami, sterowanie. */
 import { DIFFICULTIES, type Difficulty } from '../ai/Difficulty';
+import { keys } from '../engine/Keys';
 import type { Quality } from '../engine/Renderer';
 import { MAPS, type MapId, type Team } from '../map/MapData';
 import type { Match } from '../state/Match';
@@ -18,6 +19,7 @@ import { boardBody } from './Scoreboard';
 import type { NetClient } from '../net/NetClient';
 import type { Side } from '../net/messages';
 import type { Inventory } from './Inventory';
+import { KeysPage } from './KeysPage';
 import { Lobby } from './Lobby';
 import { DEFAULTS, type CrosshairStyle, type Settings, type SettingsStore, type Upscale } from './Settings';
 import { weaponIcon } from './WeaponArt';
@@ -64,40 +66,6 @@ const MODE_TAGS: Record<ModeId, string[]> = {
 };
 type FlagKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
-const KEYS: [string, [string[], string][]][] = [
-  ['Ruch', [
-    [['W', 'A', 'S', 'D'], 'Ruch'],
-    [['Shift'], 'Cichy chód'],
-    [['C', 'Ctrl'], 'Kucanie'],
-    [['Spacja'], 'Skok'],
-  ]],
-  ['Walka', [
-    [['LPM'], 'Strzał, cięcie nożem, rzut granatem'],
-    [['PPM'], 'Luneta, tryb serii, pchnięcie, podrzut granatu'],
-    [['R'], 'Przeładowanie (przytrzymaj: ciche, ale dwa razy wolniejsze)'],
-    [['1', '2', '3'], 'Broń główna, pistolet, nóż i Zeus'],
-    [['4', '5'], 'Granaty, bomba'],
-    [['6', '7', '8'], 'Granat HE, flash, dymny'],
-    [['9', '0'], 'Granat zapalający, pozorujący'],
-    [['Q', 'Kółko'], 'Poprzednia broń, przewijanie'],
-    [['F'], 'Obejrzyj broń'],
-    [['G'], 'Wyrzuć broń albo granat'],
-  ]],
-  ['Mecz', [
-    [['E'], 'Podłóż lub rozbrój bombę, podnieś broń'],
-    [['E'], 'Po śmierci: przejmij oglądanego bota'],
-    [['Enter'], 'Zakończ rozgrzewkę'],
-    [['Z'], 'Rozkazy dla botów'],
-    [['ŚPM'], 'Pokaż miejsce drużynie'],
-    [['B'], 'Sklep: cyfra kategorii, potem przedmiotu'],
-    [['F', 'R'], 'W sklepie: kup zestaw, powtórz zakup'],
-    [['PPM'], 'W sklepie: zwróć zakup z tej rundy'],
-    [['Tab'], 'Tabela wyników i cała mapa'],
-    [['Y', 'U'], 'Czat: do wszystkich, do drużyny'],
-    [['Esc'], 'Pauza'],
-  ]],
-];
-
 const SECTIONS: [Section, string][] = [['game', 'Gra'], ['crosshair', 'Celownik'], ['video', 'Obraz'], ['audio', 'Dźwięk'], ['mouse', 'Mysz']];
 const COLORS: [string, string][] = [['#32fa6e', 'Zielony'], ['#32fafa', 'Cyjan'], ['#fafa32', 'Żółty'], ['#fa3232', 'Czerwony'], ['#fa5af0', 'Różowy'], ['#ffffff', 'Biały']];
 const STYLES: [CrosshairStyle, string][] = [['dynamic', 'Dynamiczny'], ['static', 'Statyczny'], ['split', 'Dzielony']];
@@ -114,6 +82,7 @@ export class Menu {
   private resumeBtn: HTMLButtonElement | null = null;
   private playBtn: HTMLButtonElement | null = null;
   private readonly lobby: Lobby;
+  private readonly keysPage: KeysPage;
   /** Ekran ekwipunku; tylko w menu głównym. */
   gear: Inventory | null = null;
   /** Liczba nieotwartych skrzynek przy zakładce ekwipunku. */
@@ -127,6 +96,7 @@ export class Menu {
     private readonly profile: Profile,
   ) {
     this.lobby = new Lobby(net, store, (t, c, fn) => this.btn(t, c, fn), () => this.act.resume());
+    this.keysPage = new KeysPage(store, { wire: (b, fn) => this.wire(b, fn), toggle: (label, key) => this.toggle(label, key) });
     this.arsenal = new ArsenalPage(store, icons, {
       wire: (b, fn) => this.wire(b, fn),
       hold: (team, gun) => this.act.scene({ team, gun, x: 0.47, close: true }),
@@ -220,6 +190,7 @@ export class Menu {
   }
 
   private render(): void {
+    this.keysPage.cancel();
     this.resumeBtn = this.playBtn = null;
     const nav = el('nav');
     const main = this.mode === 'main';
@@ -236,7 +207,7 @@ export class Menu {
     };
     this.countCrates();
     if (this.tab === 'multi') this.lobby.update();
-    const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.controlsPage() : this.tab === 'home' ? this.homePage() : this.tab === 'arsenal' ? this.arsenal.root : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons, this.btn('Wymaż pamięć', 'small', () => {
+    const page = this.tab === 'multi' ? this.lobby.root : this.tab === 'gear' && this.gear ? this.gear.root : this.tab === 'settings' ? this.settingsPage() : this.tab === 'controls' ? this.keysPage.build() : this.tab === 'home' ? this.homePage() : this.tab === 'arsenal' ? this.arsenal.root : this.tab === 'profile' ? profilePage(this.profile, this.store.data.name, this.icons, this.btn('Wymaż pamięć', 'small', () => {
       this.profile.forget();
       this.render();
     })) : this.mode === 'main' ? this.mainPage() : this.pausePage();
@@ -317,12 +288,6 @@ export class Menu {
         !online && this.profile.leaveCosts(m) && el('p', 'dim', 'Mecz liczy się do rangi, więc wyjście to przegrana.'),
         this.btn('Ustawienia', 'wide', () => this.open('settings')), this.btn(online ? 'Wyjdź z pokoju' : 'Zakończ mecz i wróć do menu', 'wide quit', () => this.act.quit())),
       el('div', 'board-panel', el('header', '', el('b', '', m.map.name), el('span', '', m.mode.respawn || m.mode.waves ? m.mode.name : `Do ${m.roundsToWin} wygranych`), !m.mode.respawn && el('span', 'right', `Runda ${m.round}`)), boardBody(m)));
-  }
-
-  private controlsPage(): HTMLElement {
-    return el('main', 'm-panel', el('div', 'keys', ...KEYS.map(([title, list]) =>
-      el('section', '', el('h3', '', title), ...list.map(([k, d]) => el('div', 'key-row', el('span', 'combo', ...k.map((x) => el('kbd', '', x))), el('span', '', d)))))),
-      el('p', 'note', 'Ctrl + W zamyka kartę przeglądarki. W trybie pełnoekranowym gra blokuje ten skrót, a poza nim kucaj klawiszem C.'));
   }
 
   // --- pola -------------------------------------------------------------------
@@ -412,7 +377,7 @@ export class Menu {
       this.slider('Pole widzenia', 'fov', 75, 105, 1, (v) => `${v}°`),
       this.slider('Pole widzenia broni', 'vmFov', 50, 62, 1, (v) => `${v}°`, 'Większa wartość odsuwa i zmniejsza broń.'),
       this.choice<'vmPos'>('Położenie broni', 'vmPos', [['desktop', 'Z boku'], ['couch', 'Bliżej środka'], ['classic', 'Klasyczne']]),
-      this.choice<'hand'>('Ręka z bronią', 'hand', [['right', 'Prawa'], ['left', 'Lewa']], 'W grze zmienia ją klawisz H.'),
+      this.choice<'hand'>('Ręka z bronią', 'hand', [['right', 'Prawa'], ['left', 'Lewa']], `W grze zmienia ją klawisz ${keys.label('hand')}.`),
       this.choice<'upscale'>('Skalowanie obrazu', 'upscale', [['off', 'Wył.'], ['ultra', '77%'], ['quality', '67%'], ['balanced', '59%'], ['fast', '50%']] as [Upscale, string][], 'Jak FSR w CS2: gra rysuje mniejszy obraz i ostro go powiększa. Im mniej, tym więcej FPS.'),
       this.toggle('Pilnuj 60 FPS', 'dynRes', 'Obniża rozdzielczość, gdy karta nie nadąża.'),
       this.toggle('Pełny ekran w grze', 'fullscreen'),

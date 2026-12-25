@@ -75,7 +75,7 @@ export async function boot(team = 'CT', opening = false) {
     n.vel.set(0, 0, 0);
     n.born = g.match.now - 10;
   };
-  w.fire = (sec) => { g.input.left = true; w.step(sec); g.input.left = false; };
+  w.fire = (sec) => { g.input.keys.add('Mouse0'); w.step(sec); g.input.keys.delete('Mouse0'); };
   const gl = g.gr.renderer.getContext();
   const px = new Uint8Array(4);
   // Odczyt piksela po każdej klatce zawyżał wynik 2–3 razy (karta schodziła z taktowania), dlatego czekamy co 10 klatek.

@@ -10,7 +10,7 @@ import { mapFor, seatsOf } from '../state/Modes';
 import { NavGrid } from '../map/NavGrid';
 import { CollisionWorld, SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
 import { EYE_BELOW_TOP } from '../physics/PlayerMovement';
-import { activeGun, blindness, createCmd, eyePos, shownName, type Combatant } from '../state/Combatant';
+import { activeGun, blindness, createCmd, eyePos, shownName, type Combatant, type UserCmd } from '../state/Combatant';
 import { altMode, rayCombatant } from '../weapons/Ballistics';
 import { INTRO_TIME, Match, type Drop } from '../state/Match';
 import { NetClient, lastRoom } from '../net/NetClient';
@@ -50,7 +50,7 @@ import { GLOVE_LOOKS } from '../weapons/models/Gloves';
 import { loadDetail } from '../weapons/models/Materials';
 import { paintLayer, paints } from '../weapons/models/Paints';
 import { TABLE, VIEW_JOLT, VIEW_JOLT_DECAY, VIEW_SHARE } from '../weapons/Recoil';
-import { GUNS, type Slot } from '../weapons/WeaponDefs';
+import { GUNS } from '../weapons/WeaponDefs';
 import type { Loadout } from '../weapons/Skins';
 import { currentInaccuracy } from '../weapons/WeaponSystem';
 import { measureRefresh } from './AdaptiveScale';
@@ -58,11 +58,17 @@ import { CharacterRenderer } from './CharacterRenderer';
 import { ContactShadows } from './ContactShadows';
 import { Effects } from './Effects';
 import { Input } from './Input';
+import { keys, type Action, type KeyMap } from './Keys';
 import { SUN_DIR, GameRenderer } from './Renderer';
 import { DEG, clamp, damp, dirFromAngles, lerp, smoothstep, wrapAngle } from './math';
 
 /** Cisza z serwera, po której mówimy graczowi o problemie z łączem (s). */
 const LINK_QUIET = 1.2;
+/** Czynności, które wybierają broń. */
+const SELECTS: Partial<Record<Action, NonNullable<UserCmd['select']>>> = {
+  primary: 'primary', secondary: 'secondary', knife: 'knife', nades: 'nade', c4: 'c4',
+  he: 'he', flash: 'flash', smoke: 'smoke', molotov: 'molotov', decoy: 'decoy', last: 'last', next: 'next', prev: 'prev',
+};
 const MAX_FRAME = 0.1;
 /** Stopnie obrotu na jednostkę ruchu myszy przy czułości 1 — wartość z CS. */
 const M_YAW = 0.022;
@@ -99,6 +105,7 @@ export class Game {
   readonly profile = new Profile(localStorage, [this.store.data.loadout, ...this.store.data.sets]);
   readonly gr: GameRenderer;
   readonly input: Input;
+  private keyMap: KeyMap | null = null;
   /** Opis mapy, którą widać. Obiekt jest stały, a jego zawartość podmienia `stage()`. */
   readonly map = {} as MapDef;
   match!: Match;
@@ -188,7 +195,7 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, private readonly ui: HTMLElement) {
     this.gr = new GameRenderer(canvas);
-    this.input = new Input(canvas);
+    this.input = new Input(canvas, keys);
   }
 
   /** Buduje świat krok po kroku, oddając sterowanie przeglądarce między etapami. */
@@ -296,7 +303,7 @@ export class Game {
     this.buy.onClose = () => {
       this.closeBuy();
       // Kliknięcie w przycisk „Zamknij” nie może być zarazem strzałem.
-      this.input.left = false;
+      this.input.release('attack');
       this.input.forget();
     };
     this.fx.litter.ejectPort = (c) => {
@@ -309,7 +316,7 @@ export class Game {
     this.fx.onWave = (k) => this.audio.play('blastwave', { gain: 0.5 + k });
     this.fx.litter.onLand = (pos, kind, mat, bounce) => this.audio.landed(kind, pos, mat, bounce);
 
-    this.input.onKey = (c) => this.onKey(c);
+    this.input.onKey = (c, acts) => this.onKey(c, acts);
     this.input.onClick = (b) => this.onClick(b);
     this.input.onLockChange = (l) => {
       if (!l && this.state === 'playing') this.pause();
@@ -568,6 +575,9 @@ export class Game {
   }
 
   private applySettings(): void {
+    const { crouchToggle, walkToggle, keys: map } = this.store.data;
+    if (map !== this.keyMap) keys.load((this.keyMap = map));
+    for (const [a, on] of [['crouch', crouchToggle], ['walk', walkToggle]] as const) on ? this.input.toggles.add(a) : this.input.toggles.delete(a);
     this.net.equip(this.gear());
     const s = this.store.data;
     if (this.gr.getQuality() !== s.quality) {
@@ -686,7 +696,7 @@ export class Game {
         await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
         // W pełnym ekranie Chromium pozwala przechwycić Ctrl+W i inne skróty kolidujące z kucaniem.
         const kb = (navigator as { keyboard?: { lock?: (k: string[]) => Promise<void> } }).keyboard;
-        await kb?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyQ', 'KeyE', 'KeyF', 'KeyG', 'ControlLeft', 'Tab']);
+        await kb?.lock?.([...new Set([...keys.codes, 'ControlLeft'])]);
       } catch {
         // Brak zgody na pełny ekran nie blokuje gry.
       }
@@ -881,7 +891,8 @@ export class Game {
 
   // --- wejście -------------------------------------------------------------------
 
-  private onKey(code: string): void {
+  private onKey(code: string, acts: readonly Action[]): void {
+    const does = (a: Action): boolean => acts.includes(a);
     if (this.state === 'replay') {
       if ((code === 'Space' || code === 'Enter' || code === 'Escape') && this.filmTime > SKIP_AFTER) this.stopReplay();
       return;
@@ -894,14 +905,14 @@ export class Game {
     }
     if (code === 'Enter' && this.match.phase === 'warmup') return this.online ? this.net.ready() : this.match.skipWarmup();
     const me = this.match.human;
-    if (this.online && (code === 'KeyY' || code === 'KeyU')) {
+    if (this.online && (does('chat') || does('teamchat'))) {
       this.closeBuy();
       this.input.active = false;
       // Otwarcie w trakcie keydown wpisałoby „y” do pola.
-      window.setTimeout(() => this.chat.show(code === 'KeyU'), 0);
+      window.setTimeout(() => this.chat.show(does('teamchat')), 0);
       return;
     }
-    if (code === 'KeyB' && me) {
+    if (does('buy') && me) {
       if (this.buy.open) this.closeBuy();
       else if (this.match.canBuy(me)) this.buy.show(this.match, me);
       else {
@@ -917,27 +928,24 @@ export class Game {
       if (this.match.choose(me, card)) this.audio.ui('buy', 0.7);
       return;
     }
-    if (code === 'KeyZ' && me?.alive && this.match.team(me.team).length > 1) {
+    if (does('radio') && me?.alive && this.match.team(me.team).length > 1) {
       this.radio.toggle();
       return;
     }
-    if (code === 'KeyE' && this.mode === 'spectate' && this.takeOver()) return;
+    if (does('use') && this.mode === 'spectate' && this.takeOver()) return;
     const drill = this.trainer.key(code);
     if (drill) {
       if (drill !== true && me?.alive) this.standAt(me, drill);
       return;
     }
-    if (code === 'KeyH' && this.target) return this.store.set('hand', this.store.data.hand === 'left' ? 'right' : 'left');
-    const slots: Record<string, Slot> = { Digit1: 'primary', Digit2: 'secondary', Digit3: 'knife', Digit4: 'nade', Digit5: 'c4' };
-    if (slots[code]) this.input.select = slots[code];
-    else if (code === 'Digit6') this.input.select = 'he';
-    else if (code === 'Digit7') this.input.select = 'flash';
-    else if (code === 'Digit8') this.input.select = 'smoke';
-    else if (code === 'Digit9') this.input.select = 'molotov';
-    else if (code === 'Digit0') this.input.select = 'decoy';
-    else if (code === 'KeyQ') this.input.select = 'last';
-    else if (code === 'KeyG') this.input.drop = true;
-    else if (code === 'KeyF' && this.target) this.vm.inspect();
+    if (does('hand') && this.target) this.store.set('hand', this.store.data.hand === 'left' ? 'right' : 'left');
+    for (const a of acts) if (SELECTS[a]) this.input.select = SELECTS[a];
+    if (does('drop')) this.input.drop = true;
+    if (does('inspect') && this.target) this.vm.inspect();
+    if (does('ping') && me) {
+      if (this.online) this.net.point();
+      else this.match.point(me);
+    }
   }
 
   private onClick(button: number): void {
@@ -947,12 +955,7 @@ export class Game {
       else if (button === 2) this.buy.refund();
       return;
     }
-    if (button === 1) {
-      const h = this.match.human;
-      if (this.online) this.net.point();
-      else if (h) this.match.point(h);
-      return;
-    }
+    if (button !== 0 && button !== 2) return;
     if (this.mode === 'spectate') this.cycleTarget(button === 2 ? -1 : 1);
     else if (this.mode === 'death' && this.match.now - this.deathAt > 0.6) this.deathAt = -100;
   }
@@ -1154,7 +1157,7 @@ export class Game {
     const vista = this.state === 'menu' && this.vista.on;
     const running = (this.state !== 'paused' || online !== null) && !vista;
     if (running) {
-      const fast = !online && this.state === 'playing' && this.mode === 'spectate' && this.input.keys.has('Space') ? 3 : 1;
+      const fast = !online && this.state === 'playing' && this.mode === 'spectate' && this.input.held('jump') ? 3 : 1;
       this.simulate(dt * fast * m.pace);
       this.watchLink();
     }
@@ -1531,7 +1534,7 @@ export class Game {
     const film = this.state === 'replay';
     const inGame = this.state === 'playing' || this.state === 'paused' || film;
     this.hud.root.classList.toggle('on', (this.state === 'playing' && !this.parade.on) || film);
-    const board = this.state === 'playing' && !this.parade.on && (this.input.keys.has('Tab') || m.halfBreak);
+    const board = this.state === 'playing' && !this.parade.on && (this.input.held('score') || m.halfBreak);
     if (inGame) {
       const c = this.target;
       const inacc = c ? currentInaccuracy(c) : 0;

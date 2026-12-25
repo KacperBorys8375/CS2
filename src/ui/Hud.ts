@@ -12,6 +12,7 @@ import { DamageLog } from './DamageLog';
 import { ICON, el, plural, replay, setClass, setStyle, setText, svg } from './dom';
 import { medalIcon } from './Medal';
 import { MEDALS, type MedalId } from '../state/Medals';
+import { keycap } from './Keycap';
 import { KillCards } from './KillCards';
 import { KillFeed } from './KillFeed';
 import { BOSS_HP, FOES, waveOf } from '../state/Waves';
@@ -107,7 +108,7 @@ export class Hud {
   private readonly phaseTitle = el('b');
   private readonly phaseText = el('span');
   private readonly phaseBuyTime = el('span');
-  private readonly phaseBuy = el('span', 'phase-buy', el('kbd', '', 'B'), 'Sklep', this.phaseBuyTime);
+  private readonly phaseBuy = el('span', 'phase-buy', keycap('buy'), 'Sklep', this.phaseBuyTime);
   private readonly phase = el('div', 'phase', this.phaseTitle, this.phaseText, this.phaseBuy);
   private readonly noticeIco = svg('', 'ico');
   private readonly noticeTitle = el('b');
@@ -117,7 +118,7 @@ export class Hud {
   private readonly win = new RoundEnd();
   private readonly story = new RoundStory();
 
-  private readonly hintKey = el('kbd', '', 'E');
+  private readonly hintKey = keycap('use');
   private readonly hintText = el('span');
   private readonly hint = el('div', 'hint', this.hintKey, this.hintText);
   private readonly progress = el('i');
@@ -148,8 +149,8 @@ export class Hud {
   private readonly specBar = el('i');
   private readonly specHpBox = el('div', 'spec-hp', this.specHp, el('div', 'bar', this.specBar));
   private readonly specGun = el('div', 'spec-gun');
-  private readonly specTake = el('span', 'take', el('kbd', '', 'E'), 'przejmij bota');
-  private readonly specFast = el('span', '', el('kbd', '', 'Spacja'), 'przyspiesz ×3');
+  private readonly specTake = el('span', 'take', keycap('use'), 'przejmij bota');
+  private readonly specFast = el('span', '', keycap('jump'), 'przyspiesz ×3');
   /** Brak wieści z serwera w meczu sieciowym. */
   private readonly link = el('div', 'net-lost');
   readonly offer: OfferPanel;

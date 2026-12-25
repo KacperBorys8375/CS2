@@ -1,5 +1,6 @@
 /** Ustawienia gracza zapisywane w localStorage. */
 import type { Difficulty } from '../ai/Difficulty';
+import { cleanKeys, type KeyMap } from '../engine/Keys';
 import type { Quality } from '../engine/Renderer';
 import { MAP_IDS, type MapId, type Team } from '../map/MapData';
 import { DEFAULT_ARSENAL, cleanArsenal, type Arsenal } from '../state/Arsenal';
@@ -38,7 +39,12 @@ export interface Settings {
   /** Broń na ekranie: pole widzenia (większe = mniejsza broń) i położenie, jak `viewmodel_fov` i `viewmodel_presetpos`. */
   vmFov: number;
   vmPos: ViewmodelPos;
-  /** W której ręce jest broń; w grze zmienia to klawisz H. */
+  /** Klawisze zmienione przez gracza; reszta ma domyślne. */
+  keys: KeyMap;
+  /** Kucanie i chód na przełącznik zamiast trzymania klawisza. */
+  crouchToggle: boolean;
+  walkToggle: boolean;
+  /** W której ręce jest broń; w grze można ją zmienić klawiszem. */
   hand: 'right' | 'left';
   volume: number;
   /** Muzyka rund i menu oraz lektor (głos z systemu). */
@@ -106,6 +112,9 @@ export const DEFAULTS: Settings = {
   fov: 90,
   vmFov: 55,
   vmPos: 'desktop',
+  keys: {},
+  crouchToggle: false,
+  walkToggle: false,
   hand: 'right',
   volume: 0.7,
   music: 0.4,
@@ -200,6 +209,7 @@ export class SettingsStore {
       }
       this.data.arsenal = cleanArsenal(raw.arsenal);
       this.data.agents = cleanAgents(raw.agents);
+      this.data.keys = cleanKeys(raw.keys);
       if (raw.loadout) this.data.loadout = cleanLoadout(raw.loadout);
       const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
       this.data.sets = list(raw.sets).slice(0, SET_COUNT).map((v) => (v ? cleanLoadout(v) : null));

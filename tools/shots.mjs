@@ -51,7 +51,7 @@ const VIEWS = {
   ...arsenal('p2000', 2.27, 0.55), ...arsenal('dualies', 3.77, 0.16), ...arsenal('cz75', 2.83, 0.36), ...arsenal('r8', 2.27, 0.54), ...arsenal('zeus'),
   ...arsenal('mp7', 3.13, 0.56), ...arsenal('mp5sd', 2.97, 0.14), ...arsenal('bizon', 2.43, 0.25),
   r8_cock: `give(H(),'r8'); ${HAND}; fire(.17)`,
-  r8_fan: `give(H(),'r8'); ${HAND}; game.input.right=true; step(1/60); game.input.right=false`,
+  r8_fan: `give(H(),'r8'); ${HAND}; game.input.keys.add('Mouse2'); step(1/60); game.input.keys.delete('Mouse2')`,
   dualies_left: `give(H(),'dualies'); ${HAND}; fire(1/60); step(.3); fire(1/60)`,
   zeus_empty: `give(H(),'zeus'); ${HAND}; fire(1/60); step(9.1)`,
   zeus_hit: `give(H(),'zeus'); tp(H(),49,72,0); const z_=M().combatants.find((c)=>c.team!==H().team); z_.hp=900; tp(z_,49,68.6,Math.PI); step(1.6); fire(1/60)`,
