@@ -42,7 +42,7 @@ Port i adres nasłuchu zmieniają zmienne `PORT` i `HOST`. Sam katalog `dist` to
 | Wyścig zbrojeń | Każdy frag daje następną broń, wygrywa zabójstwo nożem |
 | Strzelnica | Nieskończona amunicja, ślady serii, tor lotu granatów, gotowe rzuty |
 
-**Przejmowanie botów:** po śmierci oglądasz kolegów. Klawisz E przejmuje oglądanego bota do końca rundy; zabójstwa idą na Twoje konto.
+**Przejmowanie botów:** po śmierci oglądasz kolegów. Klawisz kucania przełącza widok zza pleców, a E przejmuje oglądanego bota do końca rundy; zabójstwa idą na Twoje konto.
 
 **Rozkazy:** klawisz Z otwiera listę (za mną, atak na A lub B, trzymać pozycję, rozejść się, rzuć broń), a środkowy przycisk myszy pokazuje drużynie miejsce.
 
@@ -109,27 +109,29 @@ Gra działa na Twoim komputerze, a tunel Cloudflare daje jej tymczasowy adres HT
 
 ## Sterowanie
 
+Domyślne klawisze. Każdy można zmienić w menu na stronie „Sterowanie”, także na boczne przyciski myszy i kółko.
+
 | Klawisz | Akcja |
 | --- | --- |
 | W A S D, mysz | Ruch i rozglądanie |
 | Shift | Cichy chód |
 | C lub Ctrl | Kucanie |
 | Spacja | Skok |
-| LPM | Strzał, cięcie nożem, rzut granatem |
-| PPM | Luneta, tryb serii (Glock, FAMAS), pchnięcie nożem, podrzut granatu |
+| LPM | Strzał, cięcie nożem, daleki rzut granatem |
+| PPM | Luneta, tryb serii (Glock, FAMAS), pchnięcie nożem, krótki rzut granatem (oba przyciski naraz: średni) |
 | 1 2 3 4 5 | Broń główna, pistolet, nóż i Zeus, granaty, bomba |
 | 6 7 8 9 0 | Granat HE, flash, dymny, zapalający, pozorujący |
 | Q, kółko | Poprzednia broń, przewijanie |
 | R, G, F | Przeładowanie (przytrzymane R: ciche, ale prawie dwa razy wolniejsze), wyrzucenie broni, obejrzenie broni |
 | E | Podłożenie lub rozbrojenie bomby, podniesienie broni, po śmierci przejęcie bota |
 | Z, środkowy przycisk | Rozkazy dla botów, wskazanie miejsca drużynie |
-| B | Sklep: cyfry wybierają kolumnę i przedmiot, F lub F3 kupuje zestaw, R lub F4 powtarza zakup, PPM zwraca, Ctrl i kliknięcie kupuje dla kolegi |
+| B | Sklep: cyfry wybierają kolumnę i przedmiot, F lub F3 kupuje zestaw, R lub F4 powtarza zakup (F3 i F4 także bez otwierania sklepu), PPM zwraca, Backspace oddaje wszystko, Ctrl i kliknięcie kupuje dla kolegi |
 | Y, U | Czat do wszystkich, czat do drużyny (gra sieciowa) |
 | Tab, Esc | Tabela wyników, pauza |
 | H | Broń w drugiej ręce |
 | N, J, X | Strzelnica: następny rzut, czyszczenie śladów, cele stoją lub chodzą |
 
-Ctrl+W zamyka kartę przeglądarki. W trybie pełnoekranowym gra blokuje ten skrót, a poza nim kucaj klawiszem C.
+Ctrl+W zamyka kartę przeglądarki. W trybie pełnoekranowym gra blokuje ten skrót, a poza nim kucaj klawiszem C. Kucanie i cichy chód można też przestawić na przełącznik.
 
 ## Testy i narzędzia
 

@@ -4,6 +4,19 @@ Dziennik bieżącej rundy zmian. Najnowsze na górze każdej listy.
 
 ## Zrobione
 
+- **Widok zza pleców.** Oglądając kolegę po śmierci, klawisz kucania przełącza kamerę za jego plecy, a mysz obraca widok.
+- **Przeciwnik jest jak ściana.** Nie da się go już przepychać ani przez niego przejść. Koledzy dalej ustępują z drogi.
+- **Drużynę widać i słychać.** Znacznik kolegi za ścianą ma stałą wielkość na ekranie, a przy rzucie granatem kolega woła „Flash!” albo „Rzucam dym!”.
+- **Szybki zakup.** F3 i F4 działają bez otwierania sklepu, a Backspace oddaje wszystko, co kupione w tej rundzie.
+- **Dźwięk omija przeszkody.** Zza rogu i zza skrzyni słychać wyraźniej niż przez gruby mur, a pogłos na progu budynku zmienia się płynnie.
+- **Reakcja na trafienie.** Bez kamizelki albo hełmu trafienie podrywa celownik, a postać ugina się zależnie od tego, skąd i w co dostała.
+- **Boty wychodzą z ognia** także za róg i nie podskakują już w miejscu przy ścianie.
+- **Równy balans.** Doświadczeni obrońcy nie oddają bombsite'u bez potrzeby. Na Piaskowcu i Medynie T wygrywają 45–57% rund na każdym z czterech poziomów (wcześniej do 65%).
+- **Własne klawisze.** Każda czynność ma klawisz główny i zapasowy, także na bocznych przyciskach myszy i kółku. Kucanie i chód mogą działać na przełącznik, a podpowiedzi w grze pokazują aktualny klawisz.
+- **Hitboxy zgodne z sylwetką.** Kule trafiają w ręce, rozstawione nogi i krok w biegu, bo model i hitboxy liczą się z tego samego chodu (`state/Gait.ts`). Z boku poza hitboxem zostaje 7–12% sylwetki zamiast 42–50%.
+- **Pewny strzał.** Klik tuż przed gotowością broni nie przepada, naboje wpadają w chwili wpięcia magazynka, pusta broń ładuje się sama po puszczeniu spustu, a kula leci dokładnie tam, gdzie celownik.
+- **Boty rzucają granaty z głową**: nie oślepiają swoich, nie przerywają podkładania, mierzą na stojąco i zużywają to, co kupiły. Uciekają przed bombą na czas i wracają do rozbrajania po odwołanym „save”.
+- **Granaty jak w CS2.** Dym wypełnia miejsce i gasi ogień, flash zależy od kąta i odległości, HE od pancerza i ścian, a mołotow rozlewa się po ziemi. Rzut LPM, PPM i oba naraz, z pędem gracza i powtarzalnym rzutem z wyskoku.
 - **Nowa mapa Medyna.** Trzy linie w układzie klasycznych map: na A prowadzą rampa pod górę, pałac z balkonem i łącznik z mida, na B ciasne apartamenty i kładka. CT mają okno na mid i skrót przez kuchnię na B. Skrzynie mają jedną miarę (połówka, niska, wysoka), a boty grają na niej równo (52% rund dla T).
 - **Boty nie drżą i nie gubią się po strzelaninie.** Oślepiony bot przy ścianie zmieniał kierunek co klatkę, a postój na strzelanie liczył się jako zacięcie. Mecze są przy tym bardziej wyrównane: T wygrywa 43–56% rund.
 - **Sieć bez szarpnięć po krótkiej przerwie.** Serwer za wcześnie hamował postać gracza, którego komendy się spóźniły; skok kamery sięgał 30 cm.
@@ -39,42 +52,42 @@ Trzy niezależne audyty (strzelanie i ruch, boty i rundy, odczucia i interfejs).
 
 Strzelanie i ruch:
 
-- [ ] Kula leci 4 cm pod celownikiem, bo kamera stoi wyżej niż oko w symulacji. Co czwarty strzał w głowę nad osłoną grzęźnie w osłonie.
-- [ ] Klik oddany ułamek sekundy przed gotowością broni przepada, nawet gdy przycisk jest nadal wciśnięty (pistolety, snajperki, granaty, luneta).
-- [ ] Z boku 42% sylwetki nie ma hitboxa: brakuje rąk, a nogi nie idą za krokiem.
-- [ ] Kula po przebiciu skrzyni przechodzi za darmo przez mur, który się z nią styka.
-- [ ] Sieć: druga i trzecia kula serii Glocka i FAMAS-a leci bez cofania przeciwników.
-- [ ] Solo po stronie CT strzał liczy się wobec wroga przesuniętego o tick dalej, niż widać.
-- [ ] Naboje wpadają dopiero na końcu animacji, a w CS2 w chwili wpięcia magazynka.
-- [ ] Pusty magazynek nie przeładowuje się sam po puszczeniu spustu.
-- [ ] Szybkie Q-Q skraca czas zamka snajperek.
-- [ ] Przeciwnika można przepychać jak wózek.
+- [x] Kula leci 4 cm pod celownikiem, bo kamera stoi wyżej niż oko w symulacji. Co czwarty strzał w głowę nad osłoną grzęźnie w osłonie.
+- [x] Klik oddany ułamek sekundy przed gotowością broni przepada, nawet gdy przycisk jest nadal wciśnięty (pistolety, snajperki, granaty, luneta).
+- [x] Z boku 42% sylwetki nie ma hitboxa: brakuje rąk, a nogi nie idą za krokiem.
+- [x] Kula po przebiciu skrzyni przechodzi za darmo przez mur, który się z nią styka.
+- [x] Sieć: druga i trzecia kula serii Glocka i FAMAS-a leci bez cofania przeciwników.
+- [x] Solo po stronie CT strzał liczy się wobec wroga przesuniętego o tick dalej, niż widać.
+- [x] Naboje wpadają dopiero na końcu animacji, a w CS2 w chwili wpięcia magazynka.
+- [x] Pusty magazynek nie przeładowuje się sam po puszczeniu spustu.
+- [x] Szybkie Q-Q skraca czas zamka snajperek.
+- [x] Przeciwnika można przepychać jak wózek.
 - [ ] Nie da się stanąć na głowie kolegi (podsadzanie).
 
 Boty i rundy:
 
-- [ ] Po odwołanym „save” rozbrajający stoi na spawnie, aż bomba wybuchnie.
-- [ ] Flash botów częściej oślepia swoich niż wrogów.
-- [ ] Bot biega z drugim granatem w ręku po rzuceniu pierwszego.
-- [ ] Bot przerywa podkładanie własnym rzutem.
-- [ ] Dymy liczone z kucki, a rzucane na stojąco, spadają za krótko.
-- [ ] CT uciekają przed wybuchem za późno i za blisko.
-- [ ] Na zbiórce boty patrzą w ścianę zamiast tam, skąd może wyjść wróg.
-- [ ] Boty zostawiają granaty w kieszeni.
-- [ ] Przejęcie bota z odbezpieczonym granatem od razu go wyrzuca.
-- [ ] Postój z granatem na oczach wroga.
+- [x] Po odwołanym „save” rozbrajający stoi na spawnie, aż bomba wybuchnie.
+- [x] Flash botów częściej oślepia swoich niż wrogów.
+- [x] Bot biega z drugim granatem w ręku po rzuceniu pierwszego.
+- [x] Bot przerywa podkładanie własnym rzutem.
+- [x] Dymy liczone z kucki, a rzucane na stojąco, spadają za krótko.
+- [x] CT uciekają przed wybuchem za późno i za blisko.
+- [x] Na zbiórce boty patrzą w ścianę zamiast tam, skąd może wyjść wróg.
+- [x] Boty zostawiają granaty w kieszeni.
+- [x] Przejęcie bota z odbezpieczonym granatem od razu go wyrzuca.
+- [x] Postój z granatem na oczach wroga.
 
 Odczucia i interfejs:
 
-- [ ] Nie da się zmienić klawiszy; boczne przyciski myszy i kółko nic nie robią.
-- [ ] Trafiony wróg zawsze reaguje tak samo, bez względu na miejsce i kierunek trafienia.
-- [ ] Kolegów przez ścianę prawie nie widać: znacznik ma 2–3 piksele.
-- [ ] Oberwanie nie rusza celownikiem.
-- [ ] Ściana tłumi dźwięk zero-jedynkowo, a pogłos przełącza się skokiem.
-- [ ] Rzut granatem z wyskoku jest niepowtarzalny.
-- [ ] Brak okrzyku przy rzucie granatem.
-- [ ] F3 i F4 działają tylko przy otwartym sklepie, brak „oddaj wszystko”.
-- [ ] Po śmierci nie ma widoku zza pleców kolegi.
+- [x] Nie da się zmienić klawiszy; boczne przyciski myszy i kółko nic nie robią.
+- [x] Trafiony wróg zawsze reaguje tak samo, bez względu na miejsce i kierunek trafienia.
+- [x] Kolegów przez ścianę prawie nie widać: znacznik ma 2–3 piksele.
+- [x] Oberwanie nie rusza celownikiem.
+- [x] Ściana tłumi dźwięk zero-jedynkowo, a pogłos przełącza się skokiem.
+- [x] Rzut granatem z wyskoku jest niepowtarzalny.
+- [x] Brak okrzyku przy rzucie granatem.
+- [x] F3 i F4 działają tylko przy otwartym sklepie, brak „oddaj wszystko”.
+- [x] Po śmierci nie ma widoku zza pleców kolegi.
 - [ ] Przeładowujący przeciwnik ma w broni magazynek, który już leży na ziemi.
 - [ ] Jedno oglądanie broni dla prawie całego arsenału.
 
