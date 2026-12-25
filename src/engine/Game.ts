@@ -9,6 +9,7 @@ import { MAPS, MAP_IDS, buildMap, type Lineup, type MapDef, type MapId, type Tea
 import { mapFor, seatsOf } from '../state/Modes';
 import { NavGrid } from '../map/NavGrid';
 import { CollisionWorld, SOLID_PLAYER, SOLID_SIGHT, createTrace } from '../physics/CollisionWorld';
+import { EYE_BELOW_TOP } from '../physics/PlayerMovement';
 import { activeGun, blindness, createCmd, eyePos, shownName, type Combatant } from '../state/Combatant';
 import { altMode, rayCombatant } from '../weapons/Ballistics';
 import { INTRO_TIME, Match, type Drop } from '../state/Match';
@@ -1361,7 +1362,7 @@ export class Game {
     this.gr.setFov(this.fov);
     const h = lerp(c.prevHeight, c.body.height, alpha);
     cam.position.lerpVectors(c.prevPos, c.body.pos, alpha);
-    cam.position.y += h - 0.16 - this.stepOff + this.dip;
+    cam.position.y += h - EYE_BELOW_TOP - this.stepOff + this.dip;
     if (own) cam.position.add(m.viewOffset);
     const sh = this.fx.shake;
     const zoomK = level / 90;

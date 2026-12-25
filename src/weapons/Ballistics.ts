@@ -247,18 +247,25 @@ function fireBullet(ctx: SimContext, who: Combatant, def: GunDef, from: Vector3)
       end.copy(tr.end);
       break;
     }
-    const brush: Brush = tr.brush;
+    let brush: Brush = tr.brush;
     end.copy(tr.end);
     if (def.kind === 'taser') break;
     ctx.bus.emit('impact', { pos: tr.end.clone(), normal: tr.normal.clone(), mat: brush.mat, exit: false });
     if (brush.penetration <= 0 || def.penetration <= 0) break;
-    const thick = ctx.world.thickness(brush, tr.end, dir);
     power *= Math.pow(def.rangeMod, wallT / FALLOFF);
-    power -= thick > MAX_DEPTH ? power : toll(power, def.penetration, thick, 1.65 / brush.penetration);
-    if (power < 1 || ++holes > MAX_HOLES) break;
+    travelled += wallT;
+    origin.copy(tr.end);
+    // Skrzynia dosunięta do muru: za nią kula trafia od razu w następną bryłę i musi przebić także ją.
+    for (let next: Brush | null = brush; next && power >= 1; next = ctx.world.brushAt(origin, SOLID_BULLET)) {
+      brush = next;
+      const thick = ctx.world.thickness(brush, origin, dir);
+      const hard = brush.penetration <= 0 || thick > MAX_DEPTH || ++holes > MAX_HOLES;
+      power = hard ? 0 : power - toll(power, def.penetration, thick, 1.65 / brush.penetration);
+      travelled += thick;
+      origin.addScaledVector(dir, thick + 0.01);
+    }
+    if (power < 1) break;
     wallbang = true;
-    travelled += wallT + thick;
-    origin.copy(tr.end).addScaledVector(dir, thick + 0.01);
     ctx.bus.emit('impact', { pos: origin.clone(), normal: dir.clone(), mat: brush.mat, exit: true });
     ignore = brush;
     end.copy(origin).addScaledVector(dir, reach - travelled);

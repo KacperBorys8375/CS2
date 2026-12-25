@@ -10,7 +10,7 @@ import { altMode, basePenalty, fireGun, inaccuracyOf, rayCombatant, type BodyHit
 import { TABLE, applyKick, stepPunch } from './Recoil';
 import {
   DRAW_OTHER, GUNS, GUN_SLOTS, KNIFE_SPEED, NADE_ORDER, NADE_SPEED, isGun, isNade,
-  type GunDef, type NadeId, type WeaponId,
+  type GunDef, type GunId, type NadeId, type WeaponId,
 } from './WeaponDefs';
 
 const eye = new Vector3();
@@ -51,14 +51,18 @@ export function bestWeapon(c: Combatant): WeaponId {
 export function switchTo(ctx: SimContext, c: Combatant, id: WeaponId): boolean {
   const a = c.arms;
   if (a.active === id || !ownedWeapons(a).includes(id)) return false;
+  const old = activeGun(c);
+  if (old) old.nextAt = a.nextAttack;
   a.last = a.active;
   a.active = id;
   a.drawStart = ctx.now;
   const d = isGun(id) ? GUNS[id].draw : DRAW_OTHER;
   a.readyAt = ctx.now + d;
-  a.nextAttack = Math.max(a.readyAt, isGun(id) ? 0 : a.nextAttack);
+  // Każda broń ma własny zegar: schowanie jej nie skraca rygla ani zamachu nożem.
+  a.nextAttack = Math.max(a.readyAt, activeGun(c)?.nextAt ?? 0, id === 'knife' ? a.knifeSwing + (a.knifeStab ? STAB : SLASH) : 0);
   a.reloadEnd = 0;
   a.reloadStart = 0;
+  a.seated = false;
   a.zoom = 0;
   a.zoomResume = 0;
   a.nadeState = 0;
@@ -123,12 +127,24 @@ export function startReload(ctx: SimContext, c: Combatant): void {
   beginReload(ctx, c, def);
 }
 
+/** Odstęp między pchnięciami i między cięciami nożem. */
+const STAB = 1;
+const SLASH = 0.48;
+
+/**
+ * W której części przeładowania nowy magazynek siedzi w broni: zgrane z ruchem dłoni i stuknięciem.
+ * Od tej chwili naboje są w środku, a resztę ruchu można przerwać zmianą broni.
+ */
+const SEATED: Partial<Record<GunId, number>> = { dualies: 0.7, cz75: 0.56, r8: 0.55 };
+export const seatedAt = (def: GunDef): number => (def.shellReload ? 1 : (SEATED[def.id] ?? (def.kind === 'mg' ? 0.62 : 0.59)));
+
 const reloadTime = (c: Combatant, def: GunDef): number => def.reload * (has(c, 'reload') ? 0.65 : 1);
 
 /** Zegar przeładowania: całego magazynka albo jednego naboju. */
 function beginReload(ctx: SimContext, c: Combatant, def: GunDef): void {
   c.arms.reloadStart = ctx.now;
   c.arms.reloadEnd = ctx.now + reloadTime(c, def);
+  c.arms.seated = false;
   ctx.bus.emit('reload', { who: c, weapon: def.id });
 }
 
@@ -192,13 +208,17 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
     if (ctx.now > a.lastShot + def.cycle * 1.1) a.recoilIndex *= Math.exp(-INDEX_DECAY * dt);
     settle(c, def, dt);
 
-    if (a.reloadEnd > 0 && ctx.now >= a.reloadEnd) {
-      const mag = magOf(c, def);
+    const mag = magOf(c, def);
+    if (a.reloadEnd > 0 && !a.seated && ctx.now >= a.reloadStart + (a.reloadEnd - a.reloadStart) * seatedAt(def)) {
       // Magazynek wymienia się w całości: naboje, które w nim zostały, przepadają.
       g.ammo = def.shellReload ? g.ammo + 1 : mag;
       g.reserve--;
+      a.seated = true;
+    }
+    if (a.reloadEnd > 0 && ctx.now >= a.reloadEnd) {
       a.reloadEnd = 0;
       a.reloadStart = 0;
+      a.seated = false;
       if (def.shellReload && g.ammo < mag && g.reserve > 0 && !cmd.attack) beginReload(ctx, c, def);
     }
     if (a.zoomResume > 0 && ctx.now >= a.nextAttack - 0.12 && a.reloadEnd === 0) {
@@ -207,15 +227,19 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
       ctx.bus.emit('zoom', { who: c });
     }
 
-    if (cmd.reload && !a.reloadHeld && !busy) startReload(ctx, c);
+    // Pusta broń przeładowuje się sama, gdy palec schodzi ze spustu.
+    const spent = g.ammo === 0 && !cmd.attack && !cmd.attack2 && a.burstLeft === 0 && ctx.now >= a.nextAttack;
+    if (((cmd.reload && !a.reloadHeld) || spent) && !busy) startReload(ctx, c);
     if (a.reloadEnd > 0) paceReload(ctx, c, def, cmd.reload && a.reloadHeld);
 
     if (def.zoom && cmd.attack2 && !a.trigger2Held && ctx.now >= a.readyAt && a.reloadEnd === 0 && !busy) {
       if (a.zoomResume > 0) a.zoomResume = (a.zoomResume + 1) % (def.zoom.levels.length + 1);
       else a.zoom = (a.zoom + 1) % (def.zoom.levels.length + 1);
+      a.trigger2Held = true;
       ctx.bus.emit('zoom', { who: c });
     } else if (def.burst && cmd.attack2 && !a.trigger2Held && ctx.now >= a.readyAt && a.burstLeft === 0) {
       g.burst = !g.burst;
+      a.trigger2Held = true;
       ctx.bus.emit('fireMode', { who: c, burst: g.burst });
     }
 
@@ -227,8 +251,11 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
       if (frozen || busy || g.ammo <= 0) a.burstLeft = 0;
       else if (ctx.now >= a.nextAttack) burstShot(ctx, c, def);
     } else if (pressed && canFire) {
+      a.triggerHeld = cmd.attack;
+      a.trigger2Held = cmd.attack2;
       a.reloadEnd = 0;
       a.reloadStart = 0;
+      a.seated = false;
       if (g.ammo > 0) {
         if (g.burst && def.burst) {
           a.burstLeft = def.burst.shots;
@@ -247,8 +274,9 @@ export function updateWeapon(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: nu
   } else if (isNade(a.active)) {
     updateNade(ctx, c, cmd, dt, frozen || busy);
   }
-  a.triggerHeld = cmd.attack;
-  a.trigger2Held = cmd.attack2;
+  // Puszczony przycisk zeruje znacznik, a wciśnięcie, które jeszcze nic nie zrobiło, czeka dalej.
+  a.triggerHeld &&= cmd.attack;
+  a.trigger2Held &&= cmd.attack2;
   a.reloadHeld = cmd.reload;
 }
 
@@ -321,7 +349,7 @@ function knife(ctx: SimContext, c: Combatant, stab: boolean): void {
   const chained = ctx.now - a.knifeSwing < 0.8;
   a.knifeSwing = ctx.now;
   a.knifeStab = stab;
-  a.nextAttack = ctx.now + (stab ? 1.0 : 0.48);
+  a.nextAttack = ctx.now + (stab ? STAB : SLASH);
   eyePos(c, eye);
   dirFromAngles(c.yaw, c.pitch, dir);
   const range = stab ? 1.35 : 1.6;
@@ -381,6 +409,8 @@ function updateNade(ctx: SimContext, c: Combatant, cmd: UserCmd, dt: number, blo
   if (a.nadeState === 0) {
     if (held && ctx.now >= a.readyAt && !a.triggerHeld && !a.trigger2Held) {
       a.nadeState = 1;
+      a.triggerHeld = cmd.attack;
+      a.trigger2Held = cmd.attack2;
       a.nadePullAt = ctx.now;
       a.nadePower = nadePower(cmd);
       ctx.bus.emit('nadePin', { who: c });
@@ -419,6 +449,7 @@ function dropActive(ctx: SimContext, c: Combatant): void {
   a.active = 'knife';
   // Gdy nóż już zostaje w ręku, `switchTo` niczego nie sprząta po wyrzuconej broni.
   a.zoom = a.zoomResume = a.reloadStart = a.reloadEnd = a.burstLeft = 0;
+  a.seated = false;
   switchTo(ctx, c, bestWeapon(c));
   if (a.last === g.id) a.last = 'knife';
 }

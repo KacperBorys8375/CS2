@@ -227,7 +227,8 @@ export class ServerMatch extends Match {
     if (Math.abs(p.time - now) > SLIP_MAX || (p.time !== now && atRest(c, p.time))) p.time = now;
     this.cmdRng.reseed(cmdSeed(c.id, net.seq));
     this.rng = this.cmdRng;
-    const saved = net.cmd.attack || net.cmd.attack2 ? this.rewind(c, net.view) : null;
+    // Dalsze strzały serii padają już po puszczeniu spustu, a też mają trafić w to, co widać.
+    const saved = net.cmd.attack || net.cmd.attack2 || c.arms.burstLeft > 0 ? this.rewind(c, net.view) : null;
     this.now = p.time;
     this.runCommand(c, net.cmd, dt, frozen);
     this.now = now;

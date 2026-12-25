@@ -806,12 +806,9 @@ export class Match implements SimContext {
     this.director.update(dt);
 
     const frozen = this.phase === 'freeze';
-    for (const c of this.combatants) {
-      c.prevPos.copy(c.body.pos);
-      c.prevHeight = c.body.height;
-      if (c.alive) this.act(c, dt, frozen);
-      else this.idle(c);
-    }
+    // Najpierw ludzie: strzelają do tego, co widzieli na ekranie, a nie do botów przesuniętych już o krok dalej.
+    for (const c of this.combatants) if (c.human) this.turn(c, dt, frozen);
+    for (const c of this.combatants) if (!c.human) this.turn(c, dt, frozen);
 
     if (this.mode.respawn > 0) this.updateRespawns();
     if (this.mode.waves) this.updateWave();
@@ -821,6 +818,13 @@ export class Match implements SimContext {
     this.updateDrops(dt);
     this.updateBomb();
     this.checkElimination();
+  }
+
+  private turn(c: Combatant, dt: number, frozen: boolean): void {
+    c.prevPos.copy(c.body.pos);
+    c.prevHeight = c.body.height;
+    if (c.alive) this.act(c, dt, frozen);
+    else this.idle(c);
   }
 
   private goLive(): void {

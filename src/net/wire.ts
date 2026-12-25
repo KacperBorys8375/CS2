@@ -12,7 +12,7 @@ import type { Reader, Writer } from './bytes';
 import { MATS, WEAPONS, weaponIndex } from './fields';
 
 /** Podbij, gdy zmienia się zapis pola. Nowe zdarzenia, bronie i przedmioty zmieniają `PROTOCOL` same. */
-const FORMAT = 10;
+const FORMAT = 11;
 export const TICK_RATE = 64;
 export const TICK = 1 / TICK_RATE;
 /** Co ile ticków serwer wysyła stan. Przy każdym ticku przeciwników widać z opóźnieniem ok. 35 ms ponad łącze, a przy co drugim było to 66 ms. */

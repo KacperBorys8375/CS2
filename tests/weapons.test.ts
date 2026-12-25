@@ -5,7 +5,7 @@ import { EventBus } from '../src/state/Events';
 import type { SimContext } from '../src/state/Sim';
 import { fireGun } from '../src/weapons/Ballistics';
 import { Match, type MatchConfig } from '../src/state/Match';
-import { createCombatant, type Combatant } from '../src/state/Combatant';
+import { createCombatant, type Combatant, type UserCmd } from '../src/state/Combatant';
 import { GUNS, type GunId } from '../src/weapons/WeaponDefs';
 import { currentInaccuracy, maxSpeedOf } from '../src/weapons/WeaponSystem';
 import { sprayPath } from '../src/weapons/Recoil';
@@ -160,10 +160,10 @@ describe('ciche przeładowanie', () => {
     const pace: boolean[] = [];
     d.m.bus.on('reloadPace', (e) => pace.push(e.quiet));
     const start = d.m.now;
-    while (g.ammo === 5 && d.m.now < start + 8) {
+    do {
       d.script.set(d.t.id, { yaw: 1.2, reload: d.m.now - start < until });
       d.m.tick(1 / 64);
-    }
+    } while (d.t.arms.reloadEnd > 0 && d.m.now < start + 8);
     expect(g.ammo).toBe(30);
     return { time: d.m.now - start, pace };
   };
@@ -181,6 +181,132 @@ describe('ciche przeładowanie', () => {
     expect(half.pace).toEqual([true, false]);
     expect(half.time).toBeGreaterThan(GUNS.ak47.reload * 1.2);
     expect(half.time).toBeLessThan(GUNS.ak47.reload * 1.75);
+  });
+});
+
+describe('pewny spust', () => {
+  /** Trzyma przycisk przez `hold` sekund, a potem puszcza; liczy strzały w `total` sekund. */
+  const click = (d: Duel, hold: number, total: number, cmd: Partial<UserCmd> = { attack: true }): number => {
+    const from = d.t.arms.shots;
+    for (let t = 0; t < total; t += 1 / 64) {
+      d.script.set(d.t.id, { yaw: 1.2, ...(t < hold ? cmd : {}) });
+      d.m.tick(1 / 64);
+    }
+    return d.t.arms.shots - from;
+  };
+  it('klik zrobiony tuż przed gotowością broni nie przepada, a jedno wciśnięcie to nadal jeden strzał', () => {
+    const d = duel();
+    arm(d.m, d.t, 'deagle');
+    d.t.arms.nextAttack = d.m.now + 0.1;
+    expect(click(d, 0.6, 1)).toBe(1);
+    // Puszczony, zanim broń była gotowa: strzału nie ma, jak w CS2.
+    d.t.arms.nextAttack = d.m.now + 0.3;
+    expect(click(d, 0.1, 0.8)).toBe(0);
+  });
+  it('spust trzymany od przed zmianą broni nie strzela z następnej', () => {
+    const d = duel();
+    arm(d.m, d.t, 'deagle');
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 0.1);
+    d.script.set(d.t.id, { yaw: 1.2, attack: true, select: 'knife' });
+    d.m.tick(1 / 64);
+    d.script.set(d.t.id, { yaw: 1.2, attack: true, select: 'secondary' });
+    d.m.tick(1 / 64);
+    expect(click(d, 2, 2)).toBe(0);
+  });
+  it('luneta i zawleczka też czekają na gotowość broni', () => {
+    const d = duel();
+    arm(d.m, d.t, 'awp');
+    d.t.arms.readyAt = d.m.now + 0.1;
+    click(d, 0.3, 0.4, { attack2: true });
+    expect(d.t.arms.zoom).toBe(1);
+    d.t.arms.nades.he = 1;
+    d.script.set(d.t.id, { yaw: 1.2, select: 'he' });
+    d.m.tick(1 / 64);
+    let pins = 0;
+    d.m.bus.on('nadePin', () => pins++);
+    run(d.m, 0.1);
+    expect(d.m.now).toBeLessThan(d.t.arms.readyAt);
+    click(d, 1.5, 1.6);
+    expect(pins).toBe(1);
+    expect(d.t.arms.nades.he).toBe(0);
+  });
+  it('pusta broń przeładowuje się sama po puszczeniu spustu', () => {
+    const d = duel();
+    arm(d.m, d.t, 'ak47');
+    const g = d.t.arms.primary!;
+    g.ammo = 3;
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    run(d.m, 0.29);
+    expect(g.ammo).toBe(0);
+    expect(d.t.arms.reloadEnd).toBe(0);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, 0.15);
+    expect(d.t.arms.reloadEnd).toBeGreaterThan(0);
+    run(d.m, GUNS.ak47.reload);
+    expect(g.ammo).toBe(30);
+  });
+  it('magazynek wskakuje w trakcie ruchu, więc resztę przeładowania można przerwać zmianą broni', () => {
+    const d = duel();
+    const swap = (part: number): number => {
+      arm(d.m, d.t, 'ak47');
+      const g = d.t.arms.primary!;
+      g.ammo = 5;
+      d.script.set(d.t.id, { yaw: 1.2, reload: true });
+      d.m.tick(1 / 64);
+      d.script.set(d.t.id, { yaw: 1.2 });
+      run(d.m, GUNS.ak47.reload * part);
+      d.script.set(d.t.id, { yaw: 1.2, select: 'knife' });
+      d.m.tick(1 / 64);
+      d.script.set(d.t.id, { yaw: 1.2 });
+      run(d.m, GUNS.ak47.reload);
+      return g.ammo;
+    };
+    expect(swap(0.5)).toBe(5);
+    expect(swap(0.65)).toBe(30);
+    // Naboje już są, ale strzelić można dopiero po dokończeniu ruchu.
+    arm(d.m, d.t, 'ak47');
+    d.t.arms.primary!.ammo = 5;
+    d.script.set(d.t.id, { yaw: 1.2, reload: true });
+    d.m.tick(1 / 64);
+    d.script.set(d.t.id, { yaw: 1.2 });
+    run(d.m, GUNS.ak47.reload * 0.7);
+    expect(d.t.arms.primary!.ammo).toBe(30);
+    expect(click(d, 0.2, 0.2)).toBe(0);
+  });
+  it('schowanie snajperki nie skraca czasu na rygiel', () => {
+    const d = duel();
+    arm(d.m, d.t, 'awp');
+    d.t.arms.zoom = 1;
+    d.script.set(d.t.id, { yaw: 1.2, attack: true });
+    d.m.tick(1 / 64);
+    const at = d.m.now;
+    for (const select of ['knife', 'primary'] as const) {
+      d.script.set(d.t.id, { yaw: 1.2, select });
+      d.m.tick(1 / 64);
+    }
+    expect(d.t.arms.nextAttack - at).toBeCloseTo(GUNS.awp.cycle, 1);
+  });
+});
+
+describe('przestrzelenia', () => {
+  it('skrzynia dosunięta do muru nie otwiera kuli drogi przez mur', () => {
+    const shot = (wall: boolean): number => {
+      const world = new CollisionWorld();
+      world.addBox(new Vector3(-10, -1, -40), new Vector3(10, 0, 10));
+      world.addBox(new Vector3(-1, 0, -3), new Vector3(1, 2, -2.7), { mat: 'wood', penetration: 1 });
+      if (wall) world.addBox(new Vector3(-1, 0, -5.5), new Vector3(1, 2, -3), { mat: 'concrete', penetration: 0.3 });
+      world.finalize();
+      let far = 0;
+      const bus = new EventBus();
+      bus.on('shot', (e) => (far = -e.to.z));
+      const who = createCombatant(0, 'T', 'T', false);
+      const ctx = { now: 0, world, bus, combatants: [], teamFire: false, rng: { next: () => 0 }, grenades: { pierceSmoke: () => {}, smokeBlocks: () => false } } as unknown as SimContext;
+      fireGun(ctx, who, GUNS.awp, new Vector3(0, 1, 0), 0, 0, 0);
+      return far;
+    };
+    expect(shot(false)).toBeGreaterThan(20);
+    expect(shot(true)).toBeLessThan(3.1);
   });
 });
 

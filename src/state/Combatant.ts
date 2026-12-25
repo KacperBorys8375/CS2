@@ -34,6 +34,8 @@ export interface GunState {
   tune: number;
   /** Tryb serii (Glock, FAMAS). */
   burst: boolean;
+  /** Kiedy ta sztuka może znów strzelić; zapamiętane przy schowaniu, żeby zmiana broni nie skracała rygla. */
+  nextAt: number;
 }
 
 export interface Arms {
@@ -65,6 +67,9 @@ export interface Arms {
   cockAt: number;
   /** Kiedy paralizator znów będzie naładowany. */
   taserAt: number;
+  /** Świeży magazynek już siedzi, trwa tylko koniec ruchu: zmiana broni go nie wyrzuci. */
+  seated: boolean;
+  /** Czy to wciśnięcie spustu już coś zrobiło. Dopóki nie, czeka na gotowość broni i zadziała od razu, gdy ta nadejdzie. */
   triggerHeld: boolean;
   trigger2Held: boolean;
   reloadHeld: boolean;
@@ -182,6 +187,7 @@ export function createArms(team: Team, loadout: Loadout = DEFAULT_LOADOUT): Arms
     burstLeft: 0,
     cockAt: 0,
     taserAt: 0,
+    seated: false,
     triggerHeld: false,
     trigger2Held: false,
     reloadHeld: false,
@@ -203,7 +209,7 @@ export interface Receipt {
 }
 
 export function freshGun(id: GunId, loadout: Loadout = DEFAULT_LOADOUT): GunState {
-  return { id, ammo: GUNS[id].mag, reserve: GUNS[id].reserve, skin: loadout.guns[id] ?? 0, tune: loadout.tune[id] ?? 0, burst: false };
+  return { id, ammo: GUNS[id].mag, reserve: GUNS[id].reserve, skin: loadout.guns[id] ?? 0, tune: loadout.tune[id] ?? 0, burst: false, nextAt: 0 };
 }
 
 export const freshStats = (): Stats => ({ kills: 0, deaths: 0, assists: 0, damage: 0, headshots: 0, mvps: 0, plants: 0, defuses: 0 });

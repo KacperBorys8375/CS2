@@ -231,6 +231,20 @@ export class CollisionWorld {
     return r.fraction >= 1 && !r.startSolid;
   }
 
+  /** Bryła, w której środku leży punkt, albo `null`. */
+  brushAt(p: Vector3, mask: number): Brush | null {
+    for (const b of this.cells[this.cz(p.z) * this.nx + this.cx(p.x)]) {
+      if ((b.mask & mask) === 0) continue;
+      let inside = true;
+      for (let i = 0; i < b.planeCount && inside; i++) {
+        const o = i * 4;
+        inside = b.planes[o] * p.x + b.planes[o + 1] * p.y + b.planes[o + 2] * p.z < b.planes[o + 3];
+      }
+      if (inside) return b;
+    }
+    return null;
+  }
+
   /** Grubość brusha wzdłuż promienia wchodzącego w punkcie `p` (do przestrzeleń). */
   thickness(b: Brush, p: Vector3, dir: Vector3): number {
     let leave = Infinity;
